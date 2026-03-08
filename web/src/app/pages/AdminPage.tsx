@@ -1,0 +1,564 @@
+import { useEffect, useState } from 'react'
+import {
+  adminGetSources, adminAddSource, adminDeleteSource,
+  adminTriggerIngest, adminSeedSources, adminGetStats, makeAdmin,
+  adminGetUsers, adminUpdateUser, adminSendNotification, adminSendAiDigest
+} from '../../lib/api'
+import { useAuthStore } from '../../store/authStore'
+import { setStoredUser } from '../../lib/api'
+import { useTranslation } from 'react-i18next'
+import {
+  Shield, Plus, Loader2, Rss, Trash2, Zap, Database,
+  Users, FileText, Activity, RefreshCw, AlertTriangle, Lock, KeyRound,
+  Bell, Send, Search, Crown
+} from 'lucide-react'
+
+interface AdminSource {
+  id: string
+  url: string
+  feed_url: string | null
+  name: string | null
+  health_score: number
+  fetch_success_rate: number | null
+  last_fetched_at: string | null
+  error_count: number
+  paywall_flag: boolean
+  is_active: boolean
+  created_at: string
+}
+
+interface Stats {
+  users: number
+  sources: number
+  active_sources: number
+  articles: number
+}
+
+export default function AdminPage() {
+  const { t } = useTranslation()
+  const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+  const [sources, setSources] = useState<AdminSource[]>([])
+  const [stats, setStats] = useState<Stats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [newUrl, setNewUrl] = useState('')
+  const [newFeedUrl, setNewFeedUrl] = useState('')
+  const [newName, setNewName] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [seeding, setSeeding] = useState(false)
+  const [ingestingIds, setIngestingIds] = useState<Set<string>>(new Set())
+  const [activeTab, setActiveTab] = useState<'sources' | 'users' | 'notifications'>('sources')
+
+  // User management state
+  const [adminUsers, setAdminUsers] = useState<any[]>([])
+  const [userSearch, setUserSearch] = useState('')
+  const [usersLoading, setUsersLoading] = useState(false)
+
+  // Notification state
+  const [notifTitle, setNotifTitle] = useState('')
+  const [notifBody, setNotifBody] = useState('')
+  const [notifSending, setNotifSending] = useState(false)
+  const [digestSending, setDigestSending] = useState(false)
+
+  // Make-admin form state
+  const [adminKey, setAdminKey] = useState('')
+  const [makingAdmin, setMakingAdmin] = useState(false)
+  const [makeAdminError, setMakeAdminError] = useState('')
+  const [makeAdminSuccess, setMakeAdminSuccess] = useState('')
+
+  const loadData = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [srcData, statsData] = await Promise.all([
+        adminGetSources(),
+        adminGetStats(),
+      ])
+      setSources(srcData)
+      setStats(statsData)
+    } catch (err: any) {
+      setError(err.message || 'Failed to load admin data')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (user?.is_admin) loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.is_admin])
+
+  const handleMakeAdmin = async () => {
+    if (!adminKey.trim()) return
+    setMakingAdmin(true)
+    setMakeAdminError('')
+    setMakeAdminSuccess('')
+    try {
+      const updatedUser = await makeAdmin(adminKey.trim())
+      // Update auth store + localStorage so admin nav appears immediately
+      const next = { ...user!, is_admin: true }
+      setUser(next)
+      setStoredUser(next)
+      setMakeAdminSuccess('Admin access granted! Reloading…')
+      setTimeout(() => window.location.reload(), 1000)
+    } catch (err: any) {
+      setMakeAdminError(err.message || 'Invalid key')
+    } finally {
+      setMakingAdmin(false)
+    }
+  }
+
+  // Non-admin gate: show unlock form instead of 403
+  if (!user?.is_admin) {
+    return (
+      <div className="max-w-md mx-auto mt-16">
+        <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-8 text-center">
+          <div className="w-12 h-12 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto mb-4">
+            <Lock className="w-6 h-6 text-[var(--color-ai-accent)]" />
+          </div>
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] mb-1">Admin Access Required</h1>
+          <p className="text-sm text-[var(--color-text-tertiary)] mb-6">
+            Enter your <code className="bg-[var(--color-surface)] px-1 py-0.5 rounded text-xs">ADMIN_SETUP_KEY</code> from <code className="bg-[var(--color-surface)] px-1 py-0.5 rounded text-xs">backend/.env</code> to promote your account.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              value={adminKey}
+              onChange={(e) => setAdminKey(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleMakeAdmin()}
+              placeholder="Admin setup key…"
+              className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+            />
+            <button
+              onClick={handleMakeAdmin}
+              disabled={makingAdmin || !adminKey.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40"
+            >
+              {makingAdmin ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+              Unlock
+            </button>
+          </div>
+          {makeAdminError && (
+            <p className="mt-3 text-sm text-[var(--color-trust-low)]">{makeAdminError}</p>
+          )}
+          {makeAdminSuccess && (
+            <p className="mt-3 text-sm text-[var(--color-trust-high)]">{makeAdminSuccess}</p>
+          )}
+          <p className="mt-6 text-xs text-[var(--color-text-tertiary)]">
+            Key is set via <code className="bg-[var(--color-surface)] px-1 rounded">ADMIN_SETUP_KEY</code> in <code className="bg-[var(--color-surface)] px-1 rounded">backend/.env</code>.
+            Default dev key: <code className="bg-[var(--color-surface)] px-1 rounded">duki-dev-admin-2026</code>
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const handleAdd = async () => {
+    if (!newUrl.trim()) return
+    setAdding(true)
+    try {
+      await adminAddSource(newUrl.trim(), newFeedUrl.trim() || undefined, newName.trim() || undefined)
+      setNewUrl('')
+      setNewFeedUrl('')
+      setNewName('')
+      await loadData()
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Deactivate this source?')) return
+    try {
+      await adminDeleteSource(id)
+      await loadData()
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
+  const handleIngest = async (id: string) => {
+    setIngestingIds((prev) => new Set(prev).add(id))
+    try {
+      await adminTriggerIngest(id)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setIngestingIds((prev) => { const next = new Set(prev); next.delete(id); return next })
+    }
+  }
+
+  const handleSeed = async () => {
+    setSeeding(true)
+    try {
+      await adminSeedSources()
+      await loadData()
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setSeeding(false)
+    }
+  }
+
+  // User management
+  const loadUsers = async (search?: string) => {
+    setUsersLoading(true)
+    try {
+      const data = await adminGetUsers(search || undefined)
+      setAdminUsers(data.users || [])
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setUsersLoading(false)
+    }
+  }
+
+  const handleUserPlanChange = async (userId: string, plan: string) => {
+    try {
+      await adminUpdateUser(userId, { plan })
+      setAdminUsers((prev) => prev.map((u) => u.id === userId ? { ...u, plan } : u))
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
+  const handleToggleUserAdmin = async (userId: string, isAdmin: boolean) => {
+    try {
+      await adminUpdateUser(userId, { is_admin: !isAdmin })
+      setAdminUsers((prev) => prev.map((u) => u.id === userId ? { ...u, is_admin: !isAdmin } : u))
+    } catch (err: any) {
+      setError(err.message)
+    }
+  }
+
+  // Notifications
+  const handleSendNotification = async () => {
+    if (!notifTitle.trim() || !notifBody.trim()) return
+    setNotifSending(true)
+    try {
+      await adminSendNotification({ title: notifTitle.trim(), body: notifBody.trim(), type: 'system' })
+      setNotifTitle('')
+      setNotifBody('')
+      setError('')
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setNotifSending(false)
+    }
+  }
+
+  const handleSendDigest = async () => {
+    setDigestSending(true)
+    try {
+      await adminSendAiDigest()
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setDigestSending(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-text-tertiary)]" />
+      </div>
+    )
+  }
+
+  if (error && !sources.length) {
+    return (
+      <div className="max-w-4xl mx-auto">
+        <div className="bg-red-50 text-[var(--color-trust-low)] p-5 rounded-2xl border border-red-100 flex items-center gap-2">
+          <AlertTriangle className="w-5 h-5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight flex items-center gap-2">
+            <Shield className="w-6 h-6 text-[var(--color-ai-accent)]" /> {t('admin.title')}
+          </h1>
+          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('admin.subtitle')}</p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={handleSeed} disabled={seeding} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] disabled:opacity-40">
+            {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+            Seed defaults
+          </button>
+          <button onClick={loadData} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]">
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-4 text-sm text-[var(--color-trust-low)] bg-red-50 p-3 rounded-xl border border-red-100">
+          {error}
+        </div>
+      )}
+
+      {/* Stats */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+          {[
+            { label: 'Users', value: stats.users, icon: Users, color: 'var(--color-ai-accent)' },
+            { label: 'Sources', value: stats.sources, icon: Rss, color: 'var(--color-trust-high)' },
+            { label: 'Active', value: stats.active_sources, icon: Activity, color: 'var(--color-trust-mid)' },
+            { label: 'Articles', value: stats.articles, icon: FileText, color: 'var(--color-text-primary)' },
+          ].map(({ label, value, icon: Icon, color }) => (
+            <div key={label} className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4 text-center">
+              <Icon className="w-5 h-5 mx-auto mb-1" style={{ color }} />
+              <div className="text-xl font-bold text-[var(--color-text-primary)]">{value}</div>
+              <div className="text-xs text-[var(--color-text-tertiary)]">{label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Tab navigation */}
+      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
+        {([
+          { key: 'sources' as const, label: t('admin.sourceList'), icon: Rss },
+          { key: 'users' as const, label: t('admin.userManagement'), icon: Users },
+          { key: 'notifications' as const, label: t('admin.notifications'), icon: Bell },
+        ]).map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            onClick={() => {
+              setActiveTab(key)
+              if (key === 'users' && adminUsers.length === 0) loadUsers()
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${activeTab === key
+                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+              }`}
+          >
+            <Icon className="w-3.5 h-3.5" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {/* ── SOURCES TAB ── */}
+      {activeTab === 'sources' && (
+        <>
+          {/* Add source form */}
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 mb-6">
+            <h2 className="font-semibold text-[var(--color-text-primary)] mb-3">Add Source</h2>
+            <div className="grid gap-2 sm:grid-cols-3 mb-3">
+              <input
+                type="text" value={newUrl} onChange={(e) => setNewUrl(e.target.value)}
+                placeholder="Site URL *"
+                className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              />
+              <input
+                type="text" value={newFeedUrl} onChange={(e) => setNewFeedUrl(e.target.value)}
+                placeholder="Feed URL (optional)"
+                className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              />
+              <input
+                type="text" value={newName} onChange={(e) => setNewName(e.target.value)}
+                placeholder="Display name (optional)"
+                className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              />
+            </div>
+            <button onClick={handleAdd} disabled={adding || !newUrl.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40">
+              {adding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              Add Source
+            </button>
+          </div>
+
+          {/* Source list */}
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
+            <div className="px-5 py-3 border-b border-[var(--color-border)]">
+              <h2 className="font-semibold text-[var(--color-text-primary)]">Sources ({sources.length})</h2>
+            </div>
+            <div className="divide-y divide-[var(--color-border)]">
+              {sources.map((s) => {
+                const healthPct = Math.round((s.health_score || 0) * 100)
+                const healthColor = healthPct >= 80 ? 'var(--color-trust-high)' : healthPct >= 50 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)'
+                return (
+                  <div key={s.id} className="px-5 py-3 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`font-medium text-sm ${s.is_active ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-tertiary)] line-through'}`}>
+                          {s.name || s.url}
+                        </span>
+                        {!s.is_active && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">Inactive</span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[var(--color-text-tertiary)] truncate">{s.url}</div>
+                      <div className="flex items-center gap-3 mt-1 text-[11px] text-[var(--color-text-tertiary)]">
+                        <span style={{ color: healthColor }}>Health: {healthPct}%</span>
+                        {s.error_count > 0 && <span className="text-[var(--color-trust-low)]">Errors: {s.error_count}</span>}
+                        {s.last_fetched_at && <span>Last fetch: {new Date(s.last_fetched_at).toLocaleString()}</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleIngest(s.id)}
+                        disabled={ingestingIds.has(s.id)}
+                        className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-ai-accent)] disabled:opacity-40"
+                        title="Trigger ingestion"
+                      >
+                        {ingestingIds.has(s.id) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+                      </button>
+                      <button
+                        onClick={() => handleDelete(s.id)}
+                        className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-trust-low)]"
+                        title="Deactivate source"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+              {sources.length === 0 && (
+                <div className="px-5 py-8 text-center text-sm text-[var(--color-text-tertiary)]">
+                  No sources yet. Seed default sources or add one manually.
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── USERS TAB ── */}
+      {activeTab === 'users' && (
+        <div>
+          <div className="mb-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-tertiary)]" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => { setUserSearch(e.target.value); loadUsers(e.target.value) }}
+                placeholder={t('admin.searchUsers')}
+                className="w-full pl-10 pr-4 py-2.5 text-sm bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              />
+            </div>
+          </div>
+
+          {usersLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-tertiary)]" />
+            </div>
+          ) : (
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
+              <div className="px-5 py-3 border-b border-[var(--color-border)]">
+                <h2 className="font-semibold text-[var(--color-text-primary)]">{t('admin.users')} ({adminUsers.length})</h2>
+              </div>
+              <div className="divide-y divide-[var(--color-border)]">
+                {adminUsers.map((u) => (
+                  <div key={u.id} className="px-5 py-3 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm text-[var(--color-text-primary)]">{u.name || 'No name'}</span>
+                        {u.is_admin && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] font-medium">Admin</span>
+                        )}
+                        {u.plan !== 'free' && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)] font-medium flex items-center gap-0.5">
+                            <Crown className="w-2.5 h-2.5" /> {u.plan}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[var(--color-text-tertiary)]">{u.email}</div>
+                      <div className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">
+                        AI: {u.ai_usage_count || 0} · Q&A: {u.qa_usage_count || 0} · Joined: {new Date(u.created_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <select
+                        value={u.plan || 'free'}
+                        onChange={(e) => handleUserPlanChange(u.id, e.target.value)}
+                        className="text-xs px-2 py-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                      >
+                        <option value="free">Free</option>
+                        <option value="pro">Plus</option>
+                        <option value="enterprise">Pro</option>
+                      </select>
+                      <button
+                        onClick={() => handleToggleUserAdmin(u.id, u.is_admin)}
+                        className={`text-xs px-2 py-1 rounded-lg font-medium ${u.is_admin ? 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {adminUsers.length === 0 && (
+                  <div className="px-5 py-8 text-center text-sm text-[var(--color-text-tertiary)]">No users found</div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── NOTIFICATIONS TAB ── */}
+      {activeTab === 'notifications' && (
+        <div className="space-y-6">
+          {/* Send broadcast notification */}
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
+              <Send className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('admin.sendNotification')}
+            </h2>
+            <div className="space-y-3">
+              <input
+                type="text"
+                value={notifTitle}
+                onChange={(e) => setNotifTitle(e.target.value)}
+                placeholder="Notification title"
+                className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              />
+              <textarea
+                value={notifBody}
+                onChange={(e) => setNotifBody(e.target.value)}
+                placeholder="Notification body..."
+                rows={3}
+                className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)] resize-none"
+              />
+              <button
+                onClick={handleSendNotification}
+                disabled={notifSending || !notifTitle.trim() || !notifBody.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40"
+              >
+                {notifSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                {t('admin.sendNotification')}
+              </button>
+            </div>
+          </div>
+
+          {/* Send AI digest */}
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-2">
+              <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('admin.sendDigest')}
+            </h2>
+            <p className="text-sm text-[var(--color-text-tertiary)] mb-4">
+              Generate and send today's AI news digest to all users with notifications enabled.
+            </p>
+            <button
+              onClick={handleSendDigest}
+              disabled={digestSending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-elevated)] disabled:opacity-40"
+            >
+              {digestSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+              {t('admin.sendDigest')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

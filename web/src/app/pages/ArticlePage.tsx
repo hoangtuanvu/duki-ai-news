@@ -1,0 +1,534 @@
+import { useEffect, useState, useRef } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
+import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences } from '../../lib/api'
+import Markdown from 'react-markdown'
+import { useTranslation } from 'react-i18next'
+import {
+  ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
+  Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
+  Bookmark, BookmarkCheck, Globe, ExternalLink, MessageCircle, Send, Loader2, FileText, Zap
+} from 'lucide-react'
+
+const ANGLES = ['summary', 'context', 'implications', 'counterpoint'] as const
+const ANGLE_LABELS: Record<string, string> = {
+  summary: 'Summary',
+  context: 'Context',
+  implications: 'Implications',
+  counterpoint: 'Counterpoint',
+}
+const ANGLE_DESCRIPTIONS: Record<string, string> = {
+  summary: 'Key points from the article',
+  context: 'Background a reader needs',
+  implications: 'What this means and why it matters',
+  counterpoint: 'Alternative or opposing perspective',
+}
+
+interface ArticleData {
+  id: string
+  title: string | null
+  url: string
+  canonical_url: string | null
+  plaintext: string | null
+  source_name: string | null
+  author: string | null
+  published_at: string | null
+  trust_score: number | null
+  is_paywalled: boolean
+  extractive_summary: string | null
+  thumbnail_url: string | null
+  reading_time_minutes: number | null
+  is_bookmarked: boolean
+  angles_available: string[]
+}
+
+interface SummaryData {
+  id: string
+  angle: string
+  text: string
+  model: string | null
+  confidence: number | null
+}
+
+interface AnchorData {
+  id: string
+  sentence_index: number
+  snippet: string | null
+  confidence: number | null
+}
+
+function TrustGauge({ score }: { score: number }) {
+  const pct = Math.round(score * 100)
+  const color = pct >= 80 ? 'var(--color-trust-high)' : pct >= 50 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)'
+  const Icon = pct >= 80 ? Shield : AlertTriangle
+  return (
+    <div className="flex items-center gap-2">
+      <Icon className="w-4 h-4" style={{ color }} />
+      <div className="flex items-center gap-2">
+        <div className="w-24 h-1.5 bg-[var(--color-surface)] rounded-full overflow-hidden">
+          <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: color }} />
+        </div>
+        <span className="text-xs font-semibold" style={{ color }}>{pct}%</span>
+      </div>
+    </div>
+  )
+}
+
+/** Format extractive summary into bullet points or structured key facts */
+function FormalizedSummary({ text }: { text: string }) {
+  const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 10)
+  if (sentences.length <= 2) {
+    return (
+      <p className="text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>
+        {text}
+      </p>
+    )
+  }
+  return (
+    <ul className="space-y-2.5">
+      {sentences.map((sentence, i) => (
+        <li key={i} className="flex gap-2.5 text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>
+          <span className="text-[var(--color-ai-accent)] font-bold mt-0.5 shrink-0">•</span>
+          <span>{sentence.trim()}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+type ViewTab = 'summary' | 'original'
+
+export default function ArticlePage() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { id } = useParams<{ id: string }>()
+  const [article, setArticle] = useState<ArticleData | null>(null)
+  const [activeAngle, setActiveAngle] = useState<string>('summary')
+  const [summaries, setSummaries] = useState<Record<string, SummaryData>>({})
+  const [anchors, setAnchors] = useState<AnchorData[]>([])
+  const [loading, setLoading] = useState(true)
+  const [summaryLoading, setSummaryLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [showAnchors, setShowAnchors] = useState(false)
+  const [viewTab, setViewTab] = useState<ViewTab>('summary')
+  const [bookmarked, setBookmarked] = useState(false)
+  const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
+  const [qaInput, setQaInput] = useState('')
+  const [qaLoading, setQaLoading] = useState(false)
+  const [usageLimitHit, setUsageLimitHit] = useState(false)
+  const [preferStreaming, setPreferStreaming] = useState(false)
+  const [streamingText, setStreamingText] = useState('')
+
+  // Load streaming preference
+  useEffect(() => {
+    getPreferences().then((p: any) => {
+      if (p.prefer_streaming) setPreferStreaming(true)
+    }).catch(() => { })
+  }, [])
+
+  useEffect(() => {
+    if (!id) return
+    setLoading(true)
+    Promise.all([
+      getArticle(id),
+      getArticleAnchors(id).catch(() => []),
+    ])
+      .then(([data, anchorData]) => {
+        setArticle(data)
+        setAnchors(anchorData)
+        setBookmarked(data.is_bookmarked ?? false)
+        markSeen(id, 'web').catch(() => { })
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [id])
+
+  // Track dwell time for personalization
+  const dwellStartRef = useRef<number>(Date.now())
+  const dwellReportedRef = useRef(false)
+  useEffect(() => {
+    if (!id) return
+    dwellStartRef.current = Date.now()
+    dwellReportedRef.current = false
+    return () => {
+      if (dwellReportedRef.current) return
+      dwellReportedRef.current = true
+      const seconds = Math.round((Date.now() - dwellStartRef.current) / 1000)
+      if (seconds >= 5) {
+        reportDwellTime(id, Math.min(seconds, 7200)).catch(() => { })
+      }
+    }
+  }, [id])
+
+  const loadSummary = async (angle: string) => {
+    if (!id || summaries[angle]) {
+      setActiveAngle(angle)
+      return
+    }
+    setSummaryLoading(true)
+    setActiveAngle(angle)
+    setStreamingText('')
+    try {
+      if (preferStreaming) {
+        let accumulated = ''
+        await getArticleSummaryStream(
+          id, angle,
+          (chunk) => { accumulated += chunk; setStreamingText(accumulated) },
+          () => {
+            setSummaries((prev) => ({ ...prev, [angle]: { id: '', angle, text: accumulated, model: null, confidence: null } as SummaryData }))
+            setStreamingText('')
+          },
+          (error) => {
+            if (error.includes('limit') || error.includes('429')) setUsageLimitHit(true)
+          },
+        )
+      } else {
+        const data = await getArticleSummary(id, angle)
+        setSummaries((prev) => ({ ...prev, [angle]: data }))
+      }
+    } catch (err: any) {
+      if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) {
+        setUsageLimitHit(true)
+      }
+    } finally {
+      setSummaryLoading(false)
+    }
+  }
+
+  const handleToggleBookmark = async () => {
+    if (!id) return
+    setBookmarked((prev) => !prev)
+    try { await toggleBookmark(id) } catch { setBookmarked((prev) => !prev) }
+  }
+
+  const handleAskQuestion = async () => {
+    if (!id || !qaInput.trim() || qaLoading) return
+    const question = qaInput.trim()
+    setQaMessages((prev) => [...prev, { role: 'user', text: question }])
+    setQaInput('')
+    setQaLoading(true)
+    try {
+      if (preferStreaming) {
+        // Add placeholder assistant message for streaming
+        const msgIndex = qaMessages.length + 1 // +1 for user message just added
+        setQaMessages((prev) => [...prev, { role: 'assistant', text: '' }])
+        let accumulated = ''
+        await askAboutArticleStream(
+          id, question,
+          (chunk) => {
+            accumulated += chunk
+            setQaMessages((prev) => {
+              const updated = [...prev]
+              updated[updated.length - 1] = { role: 'assistant', text: accumulated }
+              return updated
+            })
+          },
+          () => { },
+          (error) => {
+            if (error.includes('limit') || error.includes('429')) {
+              setUsageLimitHit(true)
+              setQaMessages((prev) => {
+                const updated = [...prev]
+                updated[updated.length - 1] = { role: 'assistant', text: 'You\'ve reached your AI usage limit for this month. Upgrade your plan for more.' }
+                return updated
+              })
+            } else {
+              setQaMessages((prev) => {
+                const updated = [...prev]
+                updated[updated.length - 1] = { role: 'assistant', text: 'Sorry, I couldn\'t answer that question. Please try again.' }
+                return updated
+              })
+            }
+          },
+        )
+      } else {
+        const data = await askAboutArticle(id, question)
+        setQaMessages((prev) => [...prev, { role: 'assistant', text: data.answer }])
+      }
+    } catch (err: any) {
+      if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) {
+        setUsageLimitHit(true)
+        setQaMessages((prev) => [...prev, { role: 'assistant', text: 'You\'ve reached your AI usage limit for this month. Upgrade your plan for more.' }])
+      } else {
+        setQaMessages((prev) => [...prev, { role: 'assistant', text: err?.message?.includes('503') ? 'AI service is currently unavailable. Please try again later.' : 'Sorry, I couldn\'t answer that question. Please try again.' }])
+      }
+    } finally {
+      setQaLoading(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="max-w-2xl mx-auto animate-pulse" aria-busy="true">
+        <div className="h-4 bg-[var(--color-border)] rounded w-24 mb-8" />
+        <div className="h-8 bg-[var(--color-border)] rounded w-3/4 mb-4" />
+        <div className="h-4 bg-[var(--color-surface)] rounded w-full mb-2" />
+        <div className="h-4 bg-[var(--color-surface)] rounded w-full mb-2" />
+        <div className="h-4 bg-[var(--color-surface)] rounded w-2/3" />
+      </div>
+    )
+  }
+
+  if (error || !article) {
+    return (
+      <div className="max-w-2xl mx-auto">
+        <Link to="/" className="text-sm text-[var(--color-ai-accent)] flex items-center gap-1 mb-6 hover:underline">
+          <ArrowLeft className="w-4 h-4" /> Back to feed
+        </Link>
+        <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100" role="alert">
+          {error || 'Article not found'}
+        </div>
+      </div>
+    )
+  }
+
+  const hasAngles = article.angles_available.length > 0
+  const currentSummary = summaries[activeAngle]
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      {/* Back + bookmark bar */}
+      <div className="flex items-center justify-between mb-6">
+        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
+          <ArrowLeft className="w-4 h-4" /> Back to feed
+        </Link>
+        <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? 'Remove bookmark' : 'Save for later'}>
+          {bookmarked ? (
+            <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">Saved</span></>
+          ) : (
+            <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">Save</span></>
+          )}
+        </button>
+      </div>
+
+      {/* Hero thumbnail */}
+      {article.thumbnail_url && (
+        <div className="mb-6 rounded-2xl overflow-hidden bg-[var(--color-surface)]">
+          <img src={article.thumbnail_url} alt="" className="w-full h-48 sm:h-56 object-cover" loading="lazy" />
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="mb-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm mb-3">
+          <span className="font-semibold text-[var(--color-ai-accent)]">{article.source_name}</span>
+          {article.author && (<><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-secondary)]">{article.author}</span></>)}
+          {article.published_at && (
+            <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{new Date(article.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></>
+          )}
+          {article.reading_time_minutes != null && (
+            <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" />{article.reading_time_minutes} min read</span></>
+          )}
+        </div>
+
+        <h1 className="text-2xl sm:text-[28px] font-bold text-[var(--color-text-primary)] tracking-tight leading-tight mb-4" style={{ lineHeight: '1.15' }}>
+          {article.title || 'Untitled'}
+        </h1>
+
+        {article.trust_score != null && (
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-[var(--color-text-tertiary)]">Source trust</span>
+            <TrustGauge score={article.trust_score} />
+          </div>
+        )}
+      </div>
+
+      {/* View mode tabs: Summary | Original */}
+      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
+        {([
+          { key: 'summary' as ViewTab, icon: Sparkles, label: 'Summary' },
+          { key: 'original' as ViewTab, icon: Globe, label: 'Original' },
+        ]).map(({ key, icon: Icon, label }) => (
+          <button key={key} onClick={() => setViewTab(key)} className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${viewTab === key ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={viewTab === key}>
+            <Icon className="w-3.5 h-3.5" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {/* ── SUMMARY VIEW ── */}
+      {viewTab === 'summary' && (
+        <div className="mb-8">
+          {/* Angle sub-tabs */}
+          {hasAngles && (
+            <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-3">
+              {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
+                <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
+                  {ANGLE_LABELS[angle]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Summary card */}
+          <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
+            {summaryLoading ? (
+              <div className="py-4">
+                {streamingText ? (
+                  <div>
+                    <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                      <Markdown>{streamingText}</Markdown>
+                    </div>
+                    <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Generating…</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 justify-center">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
+                    <span className="text-sm text-[var(--color-text-tertiary)]">Generating AI summary…</span>
+                  </div>
+                )}
+              </div>
+            ) : currentSummary ? (
+              <div>
+                <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                  <Markdown>{currentSummary.text}</Markdown>
+                </div>
+                <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)]">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span className="font-medium">AI Summary</span>
+                    <span className="text-[var(--color-text-tertiary)]">· {ANGLE_DESCRIPTIONS[activeAngle]}</span>
+                  </div>
+                  {currentSummary.confidence != null && (
+                    <span className="text-[10px] text-[var(--color-text-tertiary)]">
+                      {Math.round(currentSummary.confidence * 100)}% confidence · {currentSummary.model}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : usageLimitHit ? (
+              <div className="text-center py-3">
+                <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
+                <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.usageLimitReached')}</p>
+                <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.upgradeForMore')}</p>
+                <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
+              </div>
+            ) : article.extractive_summary ? (
+              <div>
+                <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
+                  <FileText className="w-3.5 h-3.5" />
+                  <span className="font-medium">Key Facts</span>
+                </div>
+                <FormalizedSummary text={article.extractive_summary} />
+                <div className="mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
+                  <button onClick={() => loadSummary(activeAngle)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
+                    <Zap className="w-3.5 h-3.5" /> Generate AI Summary
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-3">
+                <p className="text-sm text-[var(--color-text-tertiary)] mb-3">No summary generated yet.</p>
+                <button onClick={() => loadSummary(activeAngle)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
+                  <Zap className="w-3.5 h-3.5" /> Generate AI Summary
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── ORIGINAL VIEW (iframe) ── */}
+      {viewTab === 'original' && (
+        <div className="mb-8">
+          <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] bg-[var(--color-surface)]">
+              <span className="text-xs text-[var(--color-text-tertiary)] truncate flex-1">{article.url}</span>
+              <a href={article.url} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--color-ai-accent)] flex items-center gap-1 shrink-0 ml-3 hover:underline">
+                Open in new tab <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <iframe
+              src={article.url}
+              title={article.title || 'Original article'}
+              className="w-full border-0"
+              style={{ height: '70vh' }}
+              sandbox="allow-same-origin allow-scripts allow-popups"
+              loading="lazy"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Anchors (collapsible) */}
+      {anchors.length > 0 && (
+        <div className="mb-8">
+          <button onClick={() => setShowAnchors(!showAnchors)} className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)] mb-3 hover:text-[var(--color-ai-accent)] transition-colors min-h-[44px]" aria-expanded={showAnchors}>
+            <AnchorIcon className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            Source Anchors
+            <span className="text-xs font-normal text-[var(--color-text-tertiary)]">({anchors.length} sources)</span>
+            {showAnchors ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
+          </button>
+          {showAnchors && (
+            <div className="space-y-2">
+              {anchors.map((anchor) => (
+                <div key={anchor.id} className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4">
+                  <p className="text-sm text-[var(--color-text-secondary)] italic" style={{ lineHeight: '1.6' }}>"{anchor.snippet}"</p>
+                  {anchor.confidence != null && <p className="text-[11px] text-[var(--color-text-tertiary)] mt-2">Confidence: {Math.round(anchor.confidence * 100)}%</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Q&A Section */}
+      <div className="mb-8">
+        <div className="flex items-center gap-2 mb-3">
+          <MessageCircle className="w-4 h-4 text-[var(--color-ai-accent)]" />
+          <span className="text-sm font-semibold text-[var(--color-text-primary)]">Ask about this article</span>
+        </div>
+
+        {qaMessages.length > 0 && (
+          <div className="space-y-3 mb-4 max-h-80 overflow-y-auto">
+            {qaMessages.map((msg, i) => (
+              <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm ${msg.role === 'user' ? 'bg-[var(--color-ai-accent)] text-white' : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)]'}`} style={{ lineHeight: '1.6' }}>
+                  {msg.role === 'assistant' ? (
+                    <div className="prose prose-sm max-w-none [&_p]:my-1 [&_li]:my-0.5 [&_a]:text-[var(--color-ai-accent)]">
+                      <Markdown>{msg.text}</Markdown>
+                    </div>
+                  ) : msg.text}
+                </div>
+              </div>
+            ))}
+            {qaLoading && (
+              <div className="flex justify-start">
+                <div className="px-4 py-2.5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--color-ai-accent)]" />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <form onSubmit={(e) => { e.preventDefault(); handleAskQuestion() }} className="flex gap-2">
+          <input
+            type="text"
+            value={qaInput}
+            onChange={(e) => setQaInput(e.target.value)}
+            placeholder="Ask a question about this article..."
+            maxLength={500}
+            className="flex-1 px-4 py-2.5 text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:border-[var(--color-ai-accent)] transition-colors"
+            disabled={qaLoading}
+          />
+          <button
+            type="submit"
+            disabled={qaLoading || !qaInput.trim()}
+            className="px-4 py-2.5 rounded-xl bg-[var(--color-ai-accent)] text-white disabled:opacity-40 hover:bg-[var(--color-ai-accent)]/90 transition-colors min-h-[44px]"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </form>
+      </div>
+
+      {/* Bottom bar */}
+      <div className="flex items-center gap-3 pt-6 border-t border-[var(--color-border)]">
+        <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+          <Eye className="w-3.5 h-3.5" /> Marked as seen
+        </span>
+      </div>
+    </div>
+  )
+}

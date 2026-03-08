@@ -1,0 +1,475 @@
+const API_BASE = import.meta.env.VITE_API_URL || ''
+
+let accessToken: string | null = localStorage.getItem('accessToken')
+let refreshToken: string | null = localStorage.getItem('refreshToken')
+
+export function setTokens(access: string, refresh: string) {
+  accessToken = access
+  refreshToken = refresh
+  localStorage.setItem('accessToken', access)
+  localStorage.setItem('refreshToken', refresh)
+}
+
+export function clearTokens() {
+  accessToken = null
+  refreshToken = null
+  localStorage.removeItem('accessToken')
+  localStorage.removeItem('refreshToken')
+  localStorage.removeItem('user')
+}
+
+export function getStoredUser() {
+  const raw = localStorage.getItem('user')
+  return raw ? JSON.parse(raw) : null
+}
+
+export function setStoredUser(user: { id: string; email: string; name?: string }) {
+  localStorage.setItem('user', JSON.stringify(user))
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (!refreshToken) return false
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh?refresh_token=${encodeURIComponent(refreshToken)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    })
+    if (!res.ok) { clearTokens(); return false }
+    const data = await res.json()
+    accessToken = data.access_token
+    localStorage.setItem('accessToken', data.access_token)
+    return true
+  } catch { clearTokens(); return false }
+}
+
+export async function api(path: string, options: RequestInit = {}): Promise<any> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> || {}),
+  }
+  if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
+
+  let res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+
+  if (res.status === 401 && accessToken) {
+    const ok = await refreshAccessToken()
+    if (ok) {
+      headers['Authorization'] = `Bearer ${accessToken}`
+      res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+    }
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `API error: ${res.status}`)
+  }
+  return res.json()
+}
+
+// Auth
+export async function login(email: string, password: string) {
+  const data = await api('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+  setTokens(data.access_token, data.refresh_token)
+  setStoredUser(data.user)
+  return data.user
+}
+
+export async function register(email: string, password: string, name?: string) {
+  const data = await api('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, name }),
+  })
+  setTokens(data.access_token, data.refresh_token)
+  setStoredUser(data.user)
+  return data.user
+}
+
+export function logout() {
+  clearTokens()
+  localStorage.removeItem('user')
+}
+
+// Articles
+export async function getUnseenArticles(
+  limit = 20, offset = 0, trustMin = 0,
+  sortBy = 'date', sortOrder = 'desc', sourceId?: string,
+) {
+  let url = `/api/v1/articles/unseen?limit=${limit}&offset=${offset}&trust_min=${trustMin}&sort_by=${sortBy}&sort_order=${sortOrder}`
+  if (sourceId) url += `&source_id=${encodeURIComponent(sourceId)}`
+  return api(url)
+}
+
+export async function getUnseenCount(): Promise<number> {
+  const data = await api('/api/v1/articles/unseen-count')
+  return data.unseen_count as number
+}
+
+export async function getArticle(id: string) {
+  return api(`/api/v1/articles/${encodeURIComponent(id)}`)
+}
+
+export async function markSeen(articleId: string, method = 'web') {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/mark-seen`, {
+    method: 'POST',
+    body: JSON.stringify({ method, device: 'web' }),
+  })
+}
+
+export async function bulkMarkSeen(articleIds: string[]) {
+  return api('/api/v1/articles/bulk-seen', {
+    method: 'POST',
+    body: JSON.stringify(articleIds),
+  })
+}
+
+export async function toggleBookmark(articleId: string) {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/bookmark`, { method: 'POST' })
+}
+
+export async function getBookmarks() {
+  return api('/api/v1/articles/bookmarks/list')
+}
+
+export async function searchArticles(query: string, limit = 20) {
+  return api(`/api/v1/articles/search/query?q=${encodeURIComponent(query)}&limit=${limit}`)
+}
+
+export async function getArticleSummary(articleId: string, angle = 'summary') {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/summary?angle=${angle}`)
+}
+
+export async function getArticleAnchors(articleId: string) {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/anchors`)
+}
+
+export async function askAboutArticle(articleId: string, question: string) {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/ask`, {
+    method: 'POST',
+    body: JSON.stringify({ question }),
+  })
+}
+
+export async function askAboutArticleStream(
+  articleId: string,
+  question: string,
+  onChunk: (chunk: string) => void,
+  onDone: () => void,
+  onError: (error: string) => void,
+) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
+  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/ask-stream`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ question }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `API error: ${res.status}`)
+  }
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const data = JSON.parse(line.slice(6))
+      if (data.error) { onError(data.error); return }
+      if (data.chunk) onChunk(data.chunk)
+      if (data.done) { onDone(); return }
+    }
+  }
+}
+
+export async function getArticleSummaryStream(
+  articleId: string,
+  angle: string,
+  onChunk: (chunk: string) => void,
+  onDone: () => void,
+  onError: (error: string) => void,
+) {
+  const headers: Record<string, string> = {}
+  if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
+  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/summary-stream?angle=${angle}`, {
+    headers,
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `API error: ${res.status}`)
+  }
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const data = JSON.parse(line.slice(6))
+      if (data.error) { onError(data.error); return }
+      if (data.chunk) onChunk(data.chunk)
+      if (data.done) { onDone(); return }
+    }
+  }
+}
+
+// Sources
+export async function getSources() {
+  return api('/api/v1/sources')
+}
+
+export async function createSource(url: string, feedUrl?: string, name?: string) {
+  return api('/api/v1/sources', {
+    method: 'POST',
+    body: JSON.stringify({ url, feed_url: feedUrl, name }),
+  })
+}
+
+export async function getSourceHealth(sourceId: string) {
+  return api(`/api/v1/sources/${encodeURIComponent(sourceId)}/health`)
+}
+
+export async function triggerIngestion(sourceId: string) {
+  return api(`/api/v1/sources/${encodeURIComponent(sourceId)}/ingest`, { method: 'POST' })
+}
+
+export async function deleteSource(sourceId: string) {
+  return api(`/api/v1/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
+}
+
+// NewsForge
+export async function generateDraft(prompt: string, sourceArticleIds: string[] = []) {
+  return api('/api/v1/generate', {
+    method: 'POST',
+    body: JSON.stringify({ prompt, source_article_ids: sourceArticleIds }),
+  })
+}
+
+export async function getGenerationJob(jobId: string) {
+  return api(`/api/v1/generation_jobs/${encodeURIComponent(jobId)}`)
+}
+
+export async function reviewGenerationJob(jobId: string, action: string, diff?: string) {
+  return api(`/api/v1/generation_jobs/${encodeURIComponent(jobId)}/review`, {
+    method: 'PUT',
+    body: JSON.stringify({ action, diff }),
+  })
+}
+
+export async function publishGenerationJob(jobId: string) {
+  return api(`/api/v1/generation_jobs/${encodeURIComponent(jobId)}/publish`, {
+    method: 'POST',
+  })
+}
+
+// Personalization
+export async function getPreferences() {
+  return api('/api/v1/personalization/preferences')
+}
+
+export async function updatePreferences(prefs: {
+  preferred_topics?: string[]
+  blocked_topics?: string[]
+  preferred_source_ids?: string[]
+  blocked_source_ids?: string[]
+  personalization_enabled?: boolean
+  min_trust_score?: number
+}) {
+  return api('/api/v1/personalization/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(prefs),
+  })
+}
+
+export async function reportDwellTime(articleId: string, dwellSeconds: number) {
+  return api('/api/v1/personalization/dwell', {
+    method: 'POST',
+    body: JSON.stringify({ article_id: articleId, dwell_seconds: dwellSeconds }),
+  })
+}
+
+// AI Usage
+export async function getAiUsage() {
+  return api('/api/v1/personalization/usage')
+}
+
+// Pricing (public)
+export async function getPricing() {
+  return api('/api/v1/pricing')
+}
+
+// Profile
+export async function getMe() {
+  return api('/auth/me')
+}
+
+export async function updateProfile(data: { name?: string; email?: string }) {
+  return api('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+// Onboarding
+export async function completeOnboarding(data: { preferred_topics: string[]; blocked_topics?: string[] }) {
+  return api('/auth/onboarding', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+// Admin
+export async function adminGetSources() {
+  return api('/api/v1/admin/sources')
+}
+
+export async function makeAdmin(adminKey: string) {
+  return api('/auth/make-admin', {
+    method: 'POST',
+    body: JSON.stringify({ admin_key: adminKey }),
+  })
+}
+
+export async function adminAddSource(url: string, feedUrl?: string, name?: string) {
+  return api('/api/v1/admin/sources', {
+    method: 'POST',
+    body: JSON.stringify({ url, feed_url: feedUrl, name }),
+  })
+}
+
+export async function adminDeleteSource(sourceId: string) {
+  return api(`/api/v1/admin/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
+}
+
+export async function adminTriggerIngest(sourceId: string) {
+  return api(`/api/v1/admin/sources/${encodeURIComponent(sourceId)}/ingest`, { method: 'POST' })
+}
+
+export async function adminSeedSources() {
+  return api('/api/v1/admin/seed-sources', { method: 'POST' })
+}
+
+export async function adminGetStats() {
+  return api('/api/v1/admin/stats')
+}
+
+// Google Auth
+export function getGoogleRedirectUri(): string {
+  return `${window.location.origin}/auth/google/callback`
+}
+
+export async function getGoogleAuthUrl(redirectUri?: string) {
+  const uri = redirectUri || getGoogleRedirectUri()
+  const data = await api(`/auth/google/url?redirect_uri=${encodeURIComponent(uri)}`)
+  return data.url as string
+}
+
+export async function googleAuth(code: string, redirectUri?: string) {
+  const uri = redirectUri || getGoogleRedirectUri()
+  const data = await api('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ code, redirect_uri: uri }),
+  })
+  setTokens(data.access_token, data.refresh_token)
+  setStoredUser(data.user)
+  return data.user
+}
+
+// Email verification
+export async function verifyEmail(token: string) {
+  return api('/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  })
+}
+
+export async function resendVerification() {
+  return api('/auth/resend-verification', { method: 'POST' })
+}
+
+// Password
+export async function changePassword(currentPassword: string, newPassword: string) {
+  return api('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  })
+}
+
+// Payment (LemonSqueezy)
+export async function createCheckout(planId: string) {
+  return api('/api/v1/payment/checkout', {
+    method: 'POST',
+    body: JSON.stringify({ plan_id: planId }),
+  })
+}
+
+export async function getSubscription() {
+  return api('/api/v1/payment/subscription')
+}
+
+export async function cancelSubscription() {
+  return api('/api/v1/payment/cancel', { method: 'POST' })
+}
+
+// Notifications
+export async function getNotifications(limit = 20, offset = 0) {
+  return api(`/api/v1/notifications?limit=${limit}&offset=${offset}`)
+}
+
+export async function getUnreadNotificationCount(): Promise<number> {
+  const data = await api('/api/v1/notifications/unread-count')
+  return data.count as number
+}
+
+export async function markNotificationRead(id: string) {
+  return api(`/api/v1/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' })
+}
+
+export async function markAllNotificationsRead() {
+  return api('/api/v1/notifications/mark-all-read', { method: 'POST' })
+}
+
+// Admin - Users
+export async function adminGetUsers(search?: string, limit = 50, offset = 0) {
+  let url = `/api/v1/admin/users?limit=${limit}&offset=${offset}`
+  if (search) url += `&search=${encodeURIComponent(search)}`
+  return api(url)
+}
+
+export async function adminUpdateUser(userId: string, data: { plan?: string; is_admin?: boolean }) {
+  return api(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+// Admin - Notifications
+export async function adminSendNotification(data: { user_id?: string; title: string; body: string; type?: string }) {
+  return api('/api/v1/admin/notifications/send', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function adminSendAiDigest() {
+  return api('/api/v1/admin/notifications/ai-digest', { method: 'POST' })
+}
+
+// Profile with locale/theme
+export async function updateProfileFull(data: { name?: string; email?: string; locale?: string; theme?: string }) {
+  return api('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}

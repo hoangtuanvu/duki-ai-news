@@ -1,0 +1,117 @@
+# =============================================================================
+# duki-ai-news — root .gitignore
+# Covers: Python/FastAPI backend, React/Vite web, Expo/React Native mobile,
+#         Chrome extension, Docker, deployment
+# =============================================================================
+
+# ─── Environment / secrets ───────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+.env.production
+!.env.example        # keep example files
+
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+.env/
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+
+# pytest / testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+
+# mypy / type checking
+.mypy_cache/
+.dmypy.json
+
+# Scrapy / Twisted
+.scrapy/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# ─── Node / JavaScript / TypeScript ──────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build outputs
+web/dist/
+web/.vite/
+web/tsconfig.tsbuildinfo
+web/tsconfig.node.tsbuildinfo
+web/vite.config.d.ts
+web/vite.config.js
+
+# ─── Expo / React Native ─────────────────────────────────────────────────────
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/ios/
+mobile/android/
+mobile/expo-env.d.ts
+
+# ─── Chrome extension build ──────────────────────────────────────────────────
+extension/dist/
+extension/build/
+
+# ─── Docker ──────────────────────────────────────────────────────────────────
+# Keep docker-compose files; ignore local override
+docker-compose.override.yml
+
+# ─── OS / editor ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vite/
+
+# VS Code
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# JetBrains
+.idea/
+
+# ─── Logs & temp files ───────────────────────────────────────────────────────
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+*.orig
+
+# ─── Security — never commit these ───────────────────────────────────────────
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+credentials/

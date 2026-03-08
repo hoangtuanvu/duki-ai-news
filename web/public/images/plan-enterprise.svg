@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200" viewBox="0 0 1600 1200">
+  <defs>
+    <!-- Background gradient — deep navy with warm gold undertone -->
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0A0F"/>
+      <stop offset="50%" stop-color="#1A1206"/>
+      <stop offset="100%" stop-color="#0F1A2E"/>
+    </linearGradient>
+    <!-- Gold glow -->
+    <radialGradient id="glow" cx="65%" cy="25%" r="60%">
+      <stop offset="0%" stop-color="#D97706" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Purple accent glow bottom-left -->
+    <radialGradient id="glow2" cx="15%" cy="80%" r="40%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Card gradient -->
+    <linearGradient id="card" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1C1500"/>
+      <stop offset="100%" stop-color="#0A0A0F"/>
+    </linearGradient>
+    <!-- Gold shimmer -->
+    <linearGradient id="goldShimmer" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D97706" stop-opacity="0"/>
+      <stop offset="40%" stop-color="#FCD34D" stop-opacity="1"/>
+      <stop offset="70%" stop-color="#F59E0B" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Feature row gradient -->
+    <linearGradient id="featRow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350F" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#78350F" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Crown gradient -->
+    <linearGradient id="crownGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FCD34D"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <!-- Card banner gradient -->
+    <linearGradient id="bannerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#78350F"/>
+      <stop offset="50%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+    <filter id="blur-sm">
+      <feGaussianBlur stdDeviation="40"/>
+    </filter>
+    <filter id="shadow">
+      <feDropShadow dx="0" dy="12" stdDeviation="30" flood-color="#000" flood-opacity="0.7"/>
+    </filter>
+    <filter id="shadow-gold">
+      <feDropShadow dx="0" dy="0" stdDeviation="20" flood-color="#F59E0B" flood-opacity="0.4"/>
+    </filter>
+    <filter id="glow-text">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1600" height="1200" fill="url(#bg)"/>
+  <!-- Gold glow overlay -->
+  <rect width="1600" height="1200" fill="url(#glow)"/>
+  <rect width="1600" height="1200" fill="url(#glow2)"/>
+
+  <!-- Decorative circles -->
+  <circle cx="1380" cy="160" r="400" fill="#D97706" fill-opacity="0.05" filter="url(#blur-sm)"/>
+  <circle cx="160" cy="1050" r="320" fill="#7C3AED" fill-opacity="0.07" filter="url(#blur-sm)"/>
+  <circle cx="800" cy="600" r="500" fill="#D97706" fill-opacity="0.02" filter="url(#blur-sm)"/>
+
+  <!-- Subtle grid -->
+  <g stroke="#D97706" stroke-opacity="0.05" stroke-width="1">
+    <line x1="0" y1="160" x2="1600" y2="160"/>
+    <line x1="0" y1="320" x2="1600" y2="320"/>
+    <line x1="200" y1="0" x2="200" y2="350"/>
+    <line x1="600" y1="0" x2="600" y2="350"/>
+    <line x1="1000" y1="0" x2="1000" y2="350"/>
+    <line x1="1400" y1="0" x2="1400" y2="350"/>
+  </g>
+
+  <!-- ── LEFT SECTION ── -->
+
+  <!-- Brand mark -->
+  <rect x="100" y="90" width="52" height="52" rx="14" fill="#D97706"/>
+  <text x="126" y="126" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="800" fill="white" text-anchor="middle">D</text>
+  <text x="172" y="130" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#78716C" letter-spacing="2">DukiNews</text>
+
+  <!-- ENTERPRISE badge -->
+  <rect x="100" y="180" width="200" height="38" rx="19" fill="url(#bannerGrad)"/>
+  <text x="200" y="205" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" fill="white" text-anchor="middle" letter-spacing="3">ENTERPRISE</text>
+
+  <!-- Crown icon (text-based) -->
+  <text x="100" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="54" filter="url(#shadow-gold)">👑</text>
+
+  <!-- Main headline -->
+  <text x="100" y="420" font-family="system-ui, -apple-system, sans-serif" font-size="88" font-weight="900" fill="white" filter="url(#glow-text)">Unlimited</text>
+  <text x="100" y="530" font-family="system-ui, -apple-system, sans-serif" font-size="88" font-weight="900" fill="url(#goldShimmer)">Intelligence.</text>
+
+  <!-- Subheadline -->
+  <text x="100" y="605" font-family="system-ui, -apple-system, sans-serif" font-size="28" fill="#A8A29E" font-weight="400">500 AI summaries · 200 Q&amp;A · Full platform access</text>
+
+  <!-- Gold divider -->
+  <rect x="100" y="642" width="620" height="2" rx="1" fill="url(#goldShimmer)" opacity="0.7"/>
+
+  <!-- Feature list -->
+  <g font-family="system-ui, -apple-system, sans-serif" font-size="26" fill="white">
+    <rect x="100" y="660" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="695" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="695" fill="#E7E5E4" font-weight="500">500 AI article summaries / month</text>
+
+    <rect x="100" y="727" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="762" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="762" fill="#E7E5E4" font-weight="500">200 Q&amp;A questions / month</text>
+
+    <rect x="100" y="795" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="830" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="830" fill="#E7E5E4" font-weight="500">All Pro features included</text>
+
+    <rect x="100" y="863" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="898" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="898" fill="#E7E5E4" font-weight="500">Multi-angle analysis — all 4 perspectives</text>
+
+    <rect x="100" y="931" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="966" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="966" fill="#E7E5E4" font-weight="500">Advanced NewsForge AI composer</text>
+
+    <rect x="100" y="999" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="1034" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="1034" fill="#E7E5E4" font-weight="500">Priority support + dedicated onboarding</text>
+
+    <rect x="100" y="1067" width="700" height="56" rx="10" fill="url(#featRow)"/>
+    <text x="150" y="1102" fill="#FCD34D" font-size="22" font-weight="700">★</text>
+    <text x="185" y="1102" fill="#E7E5E4" font-weight="500">Early access to new AI features</text>
+  </g>
+
+  <!-- ── RIGHT SECTION — Pricing card ── -->
+  <rect x="980" y="140" width="520" height="780" rx="28" fill="url(#card)" filter="url(#shadow)"/>
+  <!-- Card gold border -->
+  <rect x="980" y="140" width="520" height="780" rx="28" fill="none" stroke="url(#goldShimmer)" stroke-width="2"/>
+  <!-- Inner border subtle -->
+  <rect x="982" y="142" width="516" height="776" rx="27" fill="none" stroke="#D97706" stroke-width="0.5" stroke-opacity="0.3"/>
+
+  <!-- Card top banner -->
+  <rect x="980" y="140" width="520" height="72" rx="28" fill="url(#bannerGrad)"/>
+  <rect x="980" y="184" width="520" height="28" fill="url(#bannerGrad)"/>
+  <text x="1240" y="184" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="800" fill="white" text-anchor="middle" letter-spacing="2">✦  BEST VALUE  ✦</text>
+
+  <!-- Crown on card -->
+  <text x="1240" y="285" font-family="system-ui, -apple-system, sans-serif" font-size="42" text-anchor="middle">👑</text>
+
+  <!-- Plan name -->
+  <text x="1240" y="345" font-family="system-ui, -apple-system, sans-serif" font-size="38" font-weight="900" fill="white" text-anchor="middle">Enterprise Plan</text>
+
+  <!-- Price -->
+  <text x="1168" y="448" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="500" fill="#78716C">$</text>
+  <text x="1198" y="453" font-family="system-ui, -apple-system, sans-serif" font-size="100" font-weight="900" fill="url(#goldShimmer)">29</text>
+  <text x="1360" y="453" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="500" fill="#78716C">/mo</text>
+
+  <!-- Per-seat note -->
+  <text x="1240" y="490" font-family="system-ui, -apple-system, sans-serif" font-size="17" fill="#78716C" text-anchor="middle">vs $9/mo Pro</text>
+
+  <!-- Divider -->
+  <rect x="1010" y="510" width="460" height="1" fill="#D97706" fill-opacity="0.35"/>
+
+  <!-- Mini features on card -->
+  <g font-family="system-ui, -apple-system, sans-serif" font-size="21" fill="#D6D3D1">
+    <text x="1040" y="558">🚀  500 AI Summaries</text>
+    <text x="1040" y="601">💬  200 Q&amp;A Questions</text>
+    <text x="1040" y="644">🔍  Full Multi-Angle Analysis</text>
+    <text x="1040" y="687">🎯  AI Anchors + Trust Scores</text>
+    <text x="1040" y="730">✍️  Advanced NewsForge</text>
+    <text x="1040" y="773">🔔  Custom AI Digest Alerts</text>
+    <text x="1040" y="816">⭐  Early Feature Access</text>
+  </g>
+
+  <!-- CTA button -->
+  <rect x="1030" y="855" width="420" height="62" rx="16" fill="url(#bannerGrad)" filter="url(#shadow-gold)"/>
+  <rect x="1030" y="855" width="420" height="62" rx="16" fill="none" stroke="#FCD34D" stroke-width="1" stroke-opacity="0.6"/>
+  <text x="1240" y="893" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="white" text-anchor="middle">Get Enterprise →</text>
+
+  <!-- Billing note -->
+  <text x="1240" y="945" font-family="system-ui, -apple-system, sans-serif" font-size="17" fill="#57534E" text-anchor="middle">Billed monthly · Cancel anytime</text>
+
+  <!-- ── BOTTOM BAR ── -->
+  <rect x="0" y="1140" width="1600" height="60" fill="#050505" fill-opacity="0.9"/>
+  <!-- Gold accent line on bottom bar -->
+  <rect x="0" y="1140" width="1600" height="1" fill="url(#goldShimmer)" opacity="0.4"/>
+  <text x="100" y="1178" font-family="system-ui, -apple-system, sans-serif" font-size="18" fill="#57534E">dukinews.com</text>
+  <text x="800" y="1178" font-family="system-ui, -apple-system, sans-serif" font-size="18" fill="#57534E" text-anchor="middle">AI-powered · Unseen-first · Multi-angle</text>
+  <text x="1500" y="1178" font-family="system-ui, -apple-system, sans-serif" font-size="18" fill="#57534E" text-anchor="end">Secure checkout via LemonSqueezy</text>
+
+  <!-- Decorative dot grid -->
+  <g fill="#D97706" fill-opacity="0.14">
+    <circle cx="1520" cy="60" r="4"/><circle cx="1560" cy="60" r="4"/>
+    <circle cx="1520" cy="100" r="4"/><circle cx="1560" cy="100" r="4"/>
+    <circle cx="1520" cy="140" r="4"/><circle cx="1560" cy="140" r="4"/>
+    <circle cx="1480" cy="60" r="4"/><circle cx="1480" cy="100" r="4"/>
+  </g>
+  <!-- Gold sparkles -->
+  <text x="920" y="120" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#FCD34D" fill-opacity="0.4">✦</text>
+  <text x="870" y="80" font-family="system-ui, -apple-system, sans-serif" font-size="14" fill="#FCD34D" fill-opacity="0.3">✦</text>
+  <text x="945" y="60" font-family="system-ui, -apple-system, sans-serif" font-size="10" fill="#FCD34D" fill-opacity="0.25">✦</text>
+</svg>

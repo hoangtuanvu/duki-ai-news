@@ -1,0 +1,170 @@
+from contextlib import asynccontextmanager
+import asyncio
+import logging
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.api import (
+    auth,
+    articles,
+    sources,
+    newsforge,
+    personalization,
+    admin,
+    payment,
+    notifications,
+)
+from app.database import init_db, AsyncSessionLocal
+from app.config import settings
+from sqlalchemy import select
+
+logger = logging.getLogger(__name__)
+
+
+async def _auto_fetch_loop():
+    """Periodic background loop to fetch latest news from all active sources.
+
+    Each source can have its own ``fetch_interval_minutes``.  The loop
+    checks every 60 seconds whether a source is due for ingestion and
+    passes ``latest_only=True`` so only articles newer than the last
+    fetch are processed.
+    """
+    from datetime import timedelta, datetime, timezone
+    from app.models.source import Source
+    from app.services import ingestion_service
+
+    while True:
+        await asyncio.sleep(60)  # Check every minute
+        logger.info("Auto-fetch: checking sources for scheduled ingestion")
+        try:
+            async with AsyncSessionLocal() as db:
+                result = await db.execute(
+                    select(Source).where(Source.is_active == True)
+                )
+                sources_list = result.scalars().all()
+                total_articles = 0
+                now = datetime.now(timezone.utc)
+
+                for source in sources_list:
+                    interval = (
+                        source.fetch_interval_minutes
+                        or settings.AUTO_FETCH_INTERVAL_MINUTES
+                    )
+                    if source.last_fetched_at:
+                        next_fetch = source.last_fetched_at + timedelta(
+                            minutes=interval
+                        )
+                        if now < next_fetch:
+                            continue  # Not due yet
+
+                    try:
+                        articles_added = await ingestion_service.ingest_source(
+                            source,
+                            db,
+                            latest_only=True,
+                        )
+                        total_articles += len(articles_added)
+                    except Exception as e:
+                        logger.error(
+                            "Auto-fetch failed for source %s: %s", source.id, e
+                        )
+
+                await db.commit()
+                if total_articles:
+                    logger.info(
+                        "Auto-fetch: ingested %d articles from %d sources",
+                        total_articles,
+                        len(sources_list),
+                    )
+        except Exception as e:
+            logger.error("Auto-fetch loop error: %s", e)
+
+
+async def _seed_default_sources():
+    """Seed default sources on first startup if none exist."""
+    from app.models.source import Source
+    from app.api.admin import DEFAULT_SOURCES
+
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(select(Source).limit(1))
+        if result.scalar_one_or_none() is not None:
+            return  # Sources already exist
+
+        logger.info("Seeding %d default news sources", len(DEFAULT_SOURCES))
+        for src_data in DEFAULT_SOURCES:
+            source = Source(
+                url=src_data["url"],
+                feed_url=src_data["feed_url"],
+                name=src_data["name"],
+            )
+            db.add(source)
+        await db.commit()
+        logger.info("Default sources seeded successfully")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Create database tables on startup, seed sources, start auto-fetch."""
+    await init_db()
+    await _seed_default_sources()
+
+    # Start auto-fetch background task
+    fetch_task = asyncio.create_task(_auto_fetch_loop())
+    yield
+    fetch_task.cancel()
+    try:
+        await fetch_task
+    except asyncio.CancelledError:
+        pass
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="Duki AI News API",
+    description="Backend API for Duki AI News — unseen-first news delivery",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Configure properly in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router, prefix="/auth", tags=["Authentication"])
+app.include_router(articles.router, prefix="/api/v1/articles", tags=["Articles"])
+app.include_router(sources.router, prefix="/api/v1/sources", tags=["Sources"])
+app.include_router(newsforge.router, prefix="/api/v1", tags=["NewsForge"])
+app.include_router(
+    personalization.router, prefix="/api/v1/personalization", tags=["Personalization"]
+)
+app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
+app.include_router(payment.router, prefix="/api/v1/payment", tags=["Payment"])
+app.include_router(
+    notifications.router, prefix="/api/v1/notifications", tags=["Notifications"]
+)
+
+
+@app.get("/")
+async def root():
+    return {"message": "Duki AI News API", "status": "running", "version": "1.0.0"}
+
+
+@app.get("/health")
+async def health():
+    return {"status": "healthy"}
+
+
+@app.get("/api/v1/pricing")
+async def public_pricing():
+    """Public pricing endpoint."""
+    return await admin.get_pricing()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

@@ -1,0 +1,95 @@
+from pydantic_settings import BaseSettings
+from typing import Optional
+
+
+class Settings(BaseSettings):
+    """Application settings."""
+
+    # App
+    APP_NAME: str = "Duki AI News"
+    DEBUG: bool = True
+
+    # Database
+    DATABASE_URL: str = (
+        "postgresql+asyncpg://dukinews:dev_password_change_me@localhost:5433/dukinews"
+    )
+
+    # Redis
+    REDIS_URL: str = "redis://localhost:6379"
+
+    # JWT
+    SECRET_KEY: str = "your-secret-key-change-in-production-use-openssl-rand-hex-32"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # OpenAI
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4-turbo"
+    OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-large"
+    EMBEDDING_DIM: int = 1536
+
+    # S3/MinIO Storage (for article snapshots)
+    S3_ENDPOINT: str = "http://localhost:9000"
+    S3_ACCESS_KEY: str = "minioadmin"
+    S3_SECRET_KEY: str = "minioadmin"
+    S3_BUCKET: str = "duki-news"
+    S3_REGION: str = "us-east-1"
+
+    # Google OAuth
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:5173/auth/google/callback"
+
+    # Email verification
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "noreply@dukinews.com"
+    EMAIL_VERIFICATION_ENABLED: bool = False
+
+    # LemonSqueezy
+    LEMONSQUEEZY_API_KEY: str = ""
+    LEMONSQUEEZY_STORE_ID: str = ""
+    LEMONSQUEEZY_WEBHOOK_SECRET: str = ""
+    LEMONSQUEEZY_PRO_VARIANT_ID: str = ""
+    LEMONSQUEEZY_ENTERPRISE_VARIANT_ID: str = ""
+
+    # Frontend URL (for email links, OAuth redirects)
+    FRONTEND_URL: str = "http://localhost:5173"
+
+    # Bloom filter settings
+    BLOOM_CAPACITY: int = 1_000_000
+    BLOOM_ERROR_RATE: float = 0.001
+
+    # Ingestion
+    INGESTION_INTERVAL_MINUTES: int = 5
+    SNAPSHOT_RETENTION_DAYS: int = 90
+
+    # Celery
+    CELERY_BROKER_URL: Optional[str] = None  # Falls back to REDIS_URL
+
+    # AI usage limits per plan (per month)
+    AI_LIMIT_FREE: int = 10
+    AI_LIMIT_PRO: int = 100
+    AI_LIMIT_ENTERPRISE: int = 500
+
+    # Auto-fetch interval (minutes)
+    AUTO_FETCH_INTERVAL_MINUTES: int = 30
+
+    # Admin setup key — set this env var to promote a user to admin via the API.
+    # Defaults to a random key on startup, so set it explicitly in .env for predictability.
+    ADMIN_SETUP_KEY: str = "change-me-admin-setup-key"
+
+    # Q&A AI usage (separate from summary usage)
+    QA_LIMIT_FREE: int = 5
+    QA_LIMIT_PRO: int = 50
+    QA_LIMIT_ENTERPRISE: int = 200
+
+    class Config:
+        env_file = ".env"
+        case_sensitive = True
+
+
+settings = Settings()

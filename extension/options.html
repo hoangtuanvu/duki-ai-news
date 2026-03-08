@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Duki News — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg></div>
+        <span>Duki News Settings</span>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- Server Configuration -->
+      <section class="card">
+        <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><circle cx="6" cy="6" r="1"/><circle cx="6" cy="18" r="1"/></svg> Server</h2>
+        <div class="field">
+          <label for="api-url">API URL</label>
+          <div class="input-group">
+            <input type="url" id="api-url" placeholder="https://api.dukinews.com">
+            <button class="btn btn-outline" id="test-connection">Test</button>
+          </div>
+          <p class="hint">Default: <code>https://api.dukinews.com</code></p>
+        </div>
+        <div id="connection-status" class="status" hidden></div>
+      </section>
+
+      <!-- Keyboard Shortcuts -->
+      <section class="card">
+        <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg> Keyboard Shortcuts</h2>
+        <div class="shortcuts-list">
+          <div class="shortcut-row">
+            <span class="shortcut-label">Open Duki News popup</span>
+            <kbd>⌘D</kbd>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-label">Mark current page as read</span>
+            <kbd>⌘⇧R</kbd>
+          </div>
+          <div class="shortcut-row">
+            <span class="shortcut-label">Omnibox (address bar)</span>
+            <kbd>duki</kbd> <span class="shortcut-note">type in address bar</span>
+          </div>
+        </div>
+        <p class="hint">You can change shortcuts at <a href="#" id="chrome-shortcuts-link">chrome://extensions/shortcuts</a></p>
+      </section>
+
+      <!-- Account -->
+      <section class="card" id="account-section" hidden>
+        <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Account</h2>
+        <div class="account-info">
+          <div class="account-avatar" id="opts-avatar">U</div>
+          <div>
+            <div class="account-name" id="opts-name">User</div>
+            <div class="account-email" id="opts-email">user@example.com</div>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-danger" id="opts-logout">Sign Out</button>
+      </section>
+
+      <!-- About -->
+      <section class="card about">
+        <p>Duki News Extension v1.0.0</p>
+        <p>Your AI-powered news feed with trust scoring and multi-angle summaries.</p>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="api.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
