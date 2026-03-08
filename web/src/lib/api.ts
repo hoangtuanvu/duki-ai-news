@@ -437,7 +437,7 @@ export async function getNotifications(limit = 20, offset = 0) {
 
 export async function getUnreadNotificationCount(): Promise<number> {
   const data = await api('/api/v1/notifications/unread-count')
-  return data.count as number
+  return data.unread_count as number
 }
 
 export async function markNotificationRead(id: string) {
@@ -480,4 +480,14 @@ export async function updateProfileFull(data: { name?: string; email?: string; l
     method: 'PUT',
     body: JSON.stringify(data),
   })
+}
+
+// Reading Stats & Streaks
+export async function getReadingStats() {
+  return api('/api/v1/articles/stats/reading')
+}
+
+// Source subscriptions (handled automatically via createSource)
+export async function getSourceSubscriptions() {
+  return api('/api/v1/sources')
 }

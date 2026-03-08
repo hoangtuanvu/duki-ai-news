@@ -52,6 +52,14 @@ async def init_db():
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS theme VARCHAR(10) DEFAULT 'system'",
             # Make password_hash nullable for OAuth users
             "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL",
+            # Notification action_url for deep links
+            "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS action_url TEXT",
+            # Composite indexes for optimized feed queries
+            "CREATE INDEX IF NOT EXISTS ix_articles_feed ON articles (is_deleted, status, ingested_at)",
+            "CREATE INDEX IF NOT EXISTS ix_articles_source_ingested ON articles (source_id, ingested_at)",
+            "CREATE INDEX IF NOT EXISTS ix_articles_trust_ingested ON articles (trust_score, ingested_at)",
+            # User-seen composite index
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_article_seen_unique ON user_article_seen (user_id, article_id)",
         ]
         for stmt in alter_statements:
             try:

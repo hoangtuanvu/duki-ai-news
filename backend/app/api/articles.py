@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, asc, or_
+from sqlalchemy import select, func, desc, asc, or_, literal, cast
 from sqlalchemy.dialects.postgresql import JSONB
 from app.database import get_db
 from app.api.deps import get_current_user
@@ -13,6 +13,8 @@ from app.models.summary import Summary, SummaryAngle
 from app.models.source import Source
 from app.models.bookmark import Bookmark
 from app.models.user_preference import UserPreference
+from app.models.subscription import UserSourceSubscription
+from app.models.reading_streak import ReadingStreak
 from app.services import seen_service
 from app.schemas.article import ArticleResponse, UnseenResponse, MarkSeenRequest
 from app.config import settings
@@ -55,6 +57,24 @@ def _article_to_response(
     )
 
 
+async def _get_visible_source_filter(user: User, db: AsyncSession):
+    """Build source visibility filter: common + owned + subscribed sources."""
+    sub_result = await db.execute(
+        select(UserSourceSubscription.source_id).where(
+            UserSourceSubscription.user_id == user.id
+        )
+    )
+    subscribed_ids = [row[0] for row in sub_result.all()]
+
+    conditions = [
+        Source.user_id == None,        # common (global) sources
+        Source.user_id == user.id,      # user-owned sources
+    ]
+    if subscribed_ids:
+        conditions.append(Source.id.in_(subscribed_ids))  # subscribed sources
+    return or_(*conditions)
+
+
 @router.get("/unseen-count")
 async def get_unseen_count(
     current_user: User = Depends(get_current_user),
@@ -62,6 +82,7 @@ async def get_unseen_count(
 ):
     """Lightweight endpoint: returns just the count of unseen articles for polling."""
     seen_ids = await seen_service.get_seen_article_ids(current_user.id, db)
+    source_filter = await _get_visible_source_filter(current_user, db)
     query = (
         select(func.count())
         .select_from(Article)
@@ -69,7 +90,7 @@ async def get_unseen_count(
         .where(
             Article.is_deleted == False,
             Article.status != ArticleStatus.REMOVED,
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            source_filter,
         )
     )
     if seen_ids:
@@ -117,14 +138,15 @@ async def get_unseen_articles(
     ):
         effective_trust_min = user_pref.min_trust_score
 
-    # Query unseen articles (only from global or user-owned sources)
+    # Query unseen articles (global + user-owned + subscribed sources)
+    source_filter = await _get_visible_source_filter(current_user, db)
     query = (
         select(Article, Source.name)
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
             Article.status != ArticleStatus.REMOVED,
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            source_filter,
         )
     )
 
@@ -144,13 +166,13 @@ async def get_unseen_articles(
                 query = query.where(
                     or_(
                         Article.topics == None,
-                        ~Article.topics.op("@>")(func.cast(f'["{topic}"]', JSONB)),
+                        ~Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),
                     )
                 )
         # Filter by preferred topics (only show matching articles when user has preferences)
         if user_pref.preferred_topics and user_pref.personalization_enabled:
             topic_conditions = [
-                Article.topics.op("@>")(func.cast(f'["{t}"]', JSONB))
+                Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB))
                 for t in user_pref.preferred_topics
             ]
             query = query.where(or_(Article.topics == None, *topic_conditions))
@@ -195,29 +217,33 @@ async def get_unseen_articles(
     result = await db.execute(query)
     rows = result.all()
 
-    # Build responses with extractive summaries
+    # Build responses with extractive summaries (batch query to avoid N+1)
+    article_ids = [article.id for article, _ in rows]
+
+    # Batch fetch all summaries for these articles in one query
+    summaries_by_article: dict = {}
+    if article_ids:
+        all_summaries = await db.execute(
+            select(Summary.article_id, Summary.angle, Summary.text).where(
+                Summary.article_id.in_(article_ids)
+            )
+        )
+        for art_id, angle, text in all_summaries.all():
+            if art_id not in summaries_by_article:
+                summaries_by_article[art_id] = {"extractive": None, "angles": []}
+            summaries_by_article[art_id]["angles"].append(angle.value)
+            if angle == SummaryAngle.SUMMARY:
+                summaries_by_article[art_id]["extractive"] = text
+
     articles = []
     for article, source_name in rows:
-        # Get extractive summary from Summary table
-        summary_result = await db.execute(
-            select(Summary.text)
-            .where(
-                Summary.article_id == article.id,
-                Summary.angle == SummaryAngle.SUMMARY,
-            )
-            .limit(1)
-        )
-        extractive = summary_result.scalar_one_or_none()
+        summary_data = summaries_by_article.get(article.id, {})
+        extractive = summary_data.get("extractive")
+        angles = summary_data.get("angles", [])
 
         # Fallback: use metadata extractive_summary
         if not extractive and article.metadata_:
             extractive = article.metadata_.get("extractive_summary")
-
-        # Get available angles
-        angles_result = await db.execute(
-            select(Summary.angle).where(Summary.article_id == article.id)
-        )
-        angles = [row[0].value for row in angles_result.all()]
 
         articles.append(
             _article_to_response(
@@ -238,18 +264,19 @@ async def get_unseen_articles(
 
 @router.get("/{article_id}")
 async def get_article(
-    article_id: str,
+    article_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Get full article detail."""
+    source_filter = await _get_visible_source_filter(current_user, db)
     result = await db.execute(
         select(Article, Source.name)
         .join(Source, Article.source_id == Source.id)
         .where(
-            Article.id == UUID(article_id),
+            Article.id == article_id,
             Article.is_deleted == False,
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            source_filter,
         )
     )
     row = result.one_or_none()
@@ -295,13 +322,13 @@ async def get_article(
 
 @router.post("/{article_id}/mark-seen")
 async def mark_seen(
-    article_id: str,
+    article_id: UUID,
     body: MarkSeenRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Mark an article as seen."""
-    result = await db.execute(select(Article).where(Article.id == UUID(article_id)))
+    result = await db.execute(select(Article).where(Article.id == article_id))
     article = result.scalar_one_or_none()
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
@@ -314,12 +341,16 @@ async def mark_seen(
         device=body.device,
         method=body.method,
     )
+
+    # Update reading streak
+    await _update_reading_streak(current_user.id, db)
+
     return {"status": "ok"}
 
 
 @router.get("/{article_id}/summary")
 async def get_article_summary(
-    article_id: str,
+    article_id: UUID,
     angle: str = Query("summary"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -333,7 +364,7 @@ async def get_article_summary(
     # Check if summary already exists (cached)
     result = await db.execute(
         select(Summary).where(
-            Summary.article_id == UUID(article_id),
+            Summary.article_id == article_id,
             Summary.angle == summary_angle,
         )
     )
@@ -361,7 +392,7 @@ async def get_article_summary(
     # Fetch article for plaintext
     art_result = await db.execute(
         select(Article).where(
-            Article.id == UUID(article_id), Article.is_deleted == False
+            Article.id == article_id, Article.is_deleted == False
         )
     )
     article = art_result.scalar_one_or_none()
@@ -412,7 +443,7 @@ async def get_article_summary(
 
 @router.get("/{article_id}/anchors")
 async def get_article_anchors(
-    article_id: str,
+    article_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -420,7 +451,7 @@ async def get_article_anchors(
     from app.services import anchor_service
     from app.schemas.summary import AnchorResponse
 
-    anchors = await anchor_service.get_anchors_for_article(UUID(article_id), db)
+    anchors = await anchor_service.get_anchors_for_article(article_id, db)
     return [
         AnchorResponse(
             id=str(a.id),
@@ -436,16 +467,15 @@ async def get_article_anchors(
 
 @router.post("/{article_id}/bookmark")
 async def toggle_bookmark(
-    article_id: str,
+    article_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Toggle bookmark on an article. Returns new bookmark state."""
-    article_uuid = UUID(article_id)
     result = await db.execute(
         select(Bookmark).where(
             Bookmark.user_id == current_user.id,
-            Bookmark.article_id == article_uuid,
+            Bookmark.article_id == article_id,
         )
     )
     existing = result.scalar_one_or_none()
@@ -453,12 +483,12 @@ async def toggle_bookmark(
         await db.delete(existing)
         return {"bookmarked": False}
     else:
-        bookmark = Bookmark(user_id=current_user.id, article_id=article_uuid)
+        bookmark = Bookmark(user_id=current_user.id, article_id=article_id)
         db.add(bookmark)
 
         # Bookmarking is a strong interest signal — update interest profile
         article_result = await db.execute(
-            select(Article).where(Article.id == article_uuid)
+            select(Article).where(Article.id == article_id)
         )
         article = article_result.scalar_one_or_none()
         if article:
@@ -533,12 +563,13 @@ async def search_articles(
 ):
     """Search articles by title or content."""
     search_term = f"%{q}%"
+    source_filter = await _get_visible_source_filter(current_user, db)
     result = await db.execute(
         select(Article, Source.name)
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            source_filter,
             or_(
                 Article.title.ilike(search_term),
                 Article.plaintext.ilike(search_term),
@@ -560,7 +591,7 @@ async def search_articles(
 
 @router.post("/{article_id}/ask")
 async def ask_about_article(
-    article_id: str,
+    article_id: UUID,
     body: dict,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -574,7 +605,7 @@ async def ask_about_article(
 
     result = await db.execute(
         select(Article).where(
-            Article.id == UUID(article_id), Article.is_deleted == False
+            Article.id == article_id, Article.is_deleted == False
         )
     )
     article = result.scalar_one_or_none()
@@ -617,7 +648,7 @@ async def ask_about_article(
 
 @router.post("/{article_id}/ask-stream")
 async def ask_about_article_stream(
-    article_id: str,
+    article_id: UUID,
     body: dict,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -631,7 +662,7 @@ async def ask_about_article_stream(
 
     result = await db.execute(
         select(Article).where(
-            Article.id == UUID(article_id), Article.is_deleted == False
+            Article.id == article_id, Article.is_deleted == False
         )
     )
     article = result.scalar_one_or_none()
@@ -681,7 +712,7 @@ async def ask_about_article_stream(
 
 @router.get("/{article_id}/summary-stream")
 async def get_article_summary_stream(
-    article_id: str,
+    article_id: UUID,
     angle: str = Query("summary"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -695,7 +726,7 @@ async def get_article_summary_stream(
     # Check cache first
     result = await db.execute(
         select(Summary).where(
-            Summary.article_id == UUID(article_id),
+            Summary.article_id == article_id,
             Summary.angle == summary_angle,
         )
     )
@@ -715,7 +746,7 @@ async def get_article_summary_stream(
 
     art_result = await db.execute(
         select(Article).where(
-            Article.id == UUID(article_id), Article.is_deleted == False
+            Article.id == article_id, Article.is_deleted == False
         )
     )
     article = art_result.scalar_one_or_none()
@@ -767,3 +798,125 @@ async def get_article_summary_stream(
             yield f"data: {_json.dumps({'error': 'AI service unavailable'})}\n\n"
 
     return StreamingResponse(_event_stream(), media_type="text/event-stream")
+
+
+# ── Reading Streak & Stats ──────────────────────────────────────────────
+
+
+async def _update_reading_streak(user_id: UUID, db: AsyncSession):
+    """Update user's reading streak after marking an article as seen."""
+    from datetime import date as _date
+
+    today = _date.today()
+    result = await db.execute(
+        select(ReadingStreak).where(ReadingStreak.user_id == user_id)
+    )
+    streak = result.scalar_one_or_none()
+
+    if not streak:
+        streak = ReadingStreak(
+            user_id=user_id,
+            current_streak=1,
+            longest_streak=1,
+            last_read_date=today,
+            total_articles_read=1,
+            total_reading_days=1,
+        )
+        db.add(streak)
+        from app.services import notification_service
+        await notification_service.create_streak_notification(user_id, streak, db)
+        return
+
+    streak.total_articles_read = (streak.total_articles_read or 0) + 1
+
+    if streak.last_read_date == today:
+        return  # Already counted today
+
+    if streak.last_read_date and (today - streak.last_read_date).days == 1:
+        # Consecutive day
+        streak.current_streak = (streak.current_streak or 0) + 1
+    elif streak.last_read_date and (today - streak.last_read_date).days > 1:
+        # Streak broken
+        streak.current_streak = 1
+    else:
+        streak.current_streak = 1
+
+    streak.last_read_date = today
+    streak.total_reading_days = (streak.total_reading_days or 0) + 1
+    if (streak.current_streak or 0) > (streak.longest_streak or 0):
+        streak.longest_streak = streak.current_streak
+
+    from app.services import notification_service
+    await notification_service.create_streak_notification(user_id, streak, db)
+
+
+@router.get("/stats/reading")
+async def get_reading_stats(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get reading stats and streak for the current user."""
+    from app.models.seen import UserArticleSeen
+
+    # Streak
+    streak_result = await db.execute(
+        select(ReadingStreak).where(ReadingStreak.user_id == current_user.id)
+    )
+    streak = streak_result.scalar_one_or_none()
+
+    # Reading activity (articles read per day, last 30 days)
+    from datetime import datetime as _dt, timedelta, timezone as _tz
+    cutoff = _dt.now(_tz.utc) - timedelta(days=30)
+    daily_result = await db.execute(
+        select(
+            func.date_trunc("day", UserArticleSeen.seen_at).label("day"),
+            func.count().label("count"),
+        )
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+        )
+        .group_by("day")
+        .order_by("day")
+    )
+    daily_activity = [
+        {"date": row.day.isoformat() if row.day else None, "count": row.count}
+        for row in daily_result.all()
+    ]
+
+    # Total seen count
+    total_seen = (
+        await db.execute(
+            select(func.count()).select_from(UserArticleSeen).where(
+                UserArticleSeen.user_id == current_user.id
+            )
+        )
+    ).scalar() or 0
+
+    # Top sources read
+    top_sources_result = await db.execute(
+        select(Source.name, func.count().label("cnt"))
+        .join(Article, Article.source_id == Source.id)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(UserArticleSeen.user_id == current_user.id)
+        .group_by(Source.name)
+        .order_by(desc("cnt"))
+        .limit(5)
+    )
+    top_sources = [
+        {"source": row.name or "Unknown", "count": row.cnt}
+        for row in top_sources_result.all()
+    ]
+
+    return {
+        "streak": {
+            "current": streak.current_streak if streak else 0,
+            "longest": streak.longest_streak if streak else 0,
+            "last_read_date": streak.last_read_date.isoformat() if streak and streak.last_read_date else None,
+            "total_articles_read": streak.total_articles_read if streak else 0,
+            "total_reading_days": streak.total_reading_days if streak else 0,
+        },
+        "total_articles_read": total_seen,
+        "daily_activity": daily_activity,
+        "top_sources": top_sources,
+    }

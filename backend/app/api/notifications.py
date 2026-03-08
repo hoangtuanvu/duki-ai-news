@@ -41,6 +41,7 @@ async def get_notifications(
                 "title": n.title,
                 "body": n.body,
                 "is_read": n.is_read,
+                "action_url": n.action_url,
                 "created_at": n.created_at.isoformat() if n.created_at else None,
             }
             for n in notifications

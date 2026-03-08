@@ -13,6 +13,10 @@ class NotificationType(str, enum.Enum):
     SYSTEM = "system"
     USAGE_WARNING = "usage_warning"
     PLAN_UPDATE = "plan_update"
+    WELCOME = "welcome"
+    BREAKING_NEWS = "breaking_news"
+    STREAK = "streak"
+    RE_ENGAGEMENT = "re_engagement"
 
 
 class Notification(Base):
@@ -24,5 +28,6 @@ class Notification(Base):
     title = Column(String(500), nullable=False)
     body = Column(Text, nullable=True)
     is_read = Column(Boolean, default=False)
+    action_url = Column(Text, nullable=True)  # Deep-link for click-through
     metadata_ = Column("metadata", Text, nullable=True)  # JSON string for extra data
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -124,6 +124,11 @@ async def increment_usage(user: User, db: AsyncSession) -> dict:
     await db.flush()
     plan = user.plan or PlanTier.FREE.value
     limit = get_plan_limit(plan)
+
+    # Check if usage warning should be sent
+    from app.services import notification_service
+    await notification_service.create_usage_warning(user, "summary", db)
+
     return {
         "plan": plan,
         "used": user.ai_usage_count,
@@ -138,6 +143,11 @@ async def increment_qa_usage(user: User, db: AsyncSession) -> dict:
     await db.flush()
     plan = user.plan or PlanTier.FREE.value
     limit = get_qa_plan_limit(plan)
+
+    # Check if usage warning should be sent
+    from app.services import notification_service
+    await notification_service.create_usage_warning(user, "qa", db)
+
     return {
         "plan": plan,
         "used": user.qa_usage_count,

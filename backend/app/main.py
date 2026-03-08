@@ -97,6 +97,21 @@ async def _auto_fetch_loop():
             logger.error("Auto-fetch loop error: %s", e)
 
 
+async def _notification_loop():
+    """Periodic loop to generate automated notifications (digest, re-engagement)."""
+    from app.services import notification_service
+
+    while True:
+        # Run daily at ~8 AM UTC check (every hour, only processes if not already sent)
+        await asyncio.sleep(3600)
+        try:
+            async with AsyncSessionLocal() as db:
+                await notification_service.run_scheduled_notifications(db)
+                await db.commit()
+        except Exception as e:
+            logger.error("Notification loop error: %s", e)
+
+
 async def _seed_default_sources():
     """Seed default sources on first startup if none exist."""
     from app.models.source import Source
@@ -127,10 +142,17 @@ async def lifespan(app: FastAPI):
 
     # Start auto-fetch background task
     fetch_task = asyncio.create_task(_auto_fetch_loop())
+    # Start notification scheduler
+    notif_task = asyncio.create_task(_notification_loop())
     yield
     fetch_task.cancel()
+    notif_task.cancel()
     try:
         await fetch_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await notif_task
     except asyncio.CancelledError:
         pass
 

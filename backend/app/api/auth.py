@@ -114,6 +114,10 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
 
+    # Send welcome notification
+    from app.services import notification_service
+    await notification_service.create_welcome_notification(user.id, db)
+
     tokens = _issue_tokens(str(user.id))
     return {
         "user": _user_response(user),
@@ -218,6 +222,10 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
         )
         db.add(user)
         await db.flush()
+
+        # Send welcome notification for new Google users
+        from app.services import notification_service
+        await notification_service.create_welcome_notification(user.id, db)
 
     tokens = _issue_tokens(str(user.id))
     return {

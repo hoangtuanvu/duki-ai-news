@@ -2,6 +2,7 @@ import enum
 import uuid
 from sqlalchemy import (
     Column,
+    Index,
     String,
     DateTime,
     Text,
@@ -26,6 +27,12 @@ class ArticleStatus(str, enum.Enum):
 
 class Article(Base):
     __tablename__ = "articles"
+    __table_args__ = (
+        # Composite indexes for common feed queries
+        Index("ix_articles_feed", "is_deleted", "status", "ingested_at"),
+        Index("ix_articles_source_ingested", "source_id", "ingested_at"),
+        Index("ix_articles_trust_ingested", "trust_score", "ingested_at"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     source_id = Column(

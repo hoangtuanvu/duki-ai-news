@@ -7,6 +7,7 @@ from app.database import get_db, AsyncSessionLocal
 from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.source import Source
+from app.models.subscription import UserSourceSubscription
 from app.schemas.source import (
     SourceCreate,
     SourceUpdate,
@@ -26,10 +27,25 @@ async def list_sources(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """List sources visible to the current user (global + own sources)."""
+    """List sources visible to the current user (global + own + subscribed)."""
+    # Get subscribed source IDs
+    sub_result = await db.execute(
+        select(UserSourceSubscription.source_id).where(
+            UserSourceSubscription.user_id == current_user.id
+        )
+    )
+    subscribed_ids = [row[0] for row in sub_result.all()]
+
+    conditions = [
+        Source.user_id == None,
+        Source.user_id == current_user.id,
+    ]
+    if subscribed_ids:
+        conditions.append(Source.id.in_(subscribed_ids))
+
     result = await db.execute(
         select(Source)
-        .where(or_(Source.user_id == None, Source.user_id == current_user.id))
+        .where(or_(*conditions))
         .order_by(Source.created_at.desc())
     )
     sources = result.scalars().all()
@@ -59,12 +75,55 @@ async def create_source(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Onboard a new feed source."""
-    # Check for duplicate
-    existing = await db.execute(select(Source).where(Source.url == body.url))
-    if existing.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Source already exists")
+    """Onboard a new feed source or subscribe to an existing one."""
+    # Check for existing source with same URL
+    existing_result = await db.execute(select(Source).where(Source.url == body.url))
+    existing_source = existing_result.scalar_one_or_none()
 
+    if existing_source:
+        # Source URL exists — subscribe the user instead of creating duplicate
+        sub_check = await db.execute(
+            select(UserSourceSubscription).where(
+                UserSourceSubscription.user_id == current_user.id,
+                UserSourceSubscription.source_id == existing_source.id,
+            )
+        )
+        if sub_check.scalar_one_or_none():
+            raise HTTPException(
+                status_code=400,
+                detail="You are already subscribed to this source",
+            )
+
+        # Also skip if user already owns this source
+        if existing_source.user_id == current_user.id:
+            raise HTTPException(
+                status_code=400,
+                detail="You already own this source",
+            )
+
+        # Create subscription
+        sub = UserSourceSubscription(
+            user_id=current_user.id, source_id=existing_source.id
+        )
+        db.add(sub)
+        await db.flush()
+
+        return SourceResponse(
+            id=str(existing_source.id),
+            url=existing_source.url,
+            feed_url=existing_source.feed_url,
+            name=existing_source.name,
+            health_score=existing_source.health_score,
+            fetch_success_rate=existing_source.fetch_success_rate,
+            last_fetched_at=existing_source.last_fetched_at,
+            error_count=existing_source.error_count,
+            fetch_interval_minutes=existing_source.fetch_interval_minutes,
+            paywall_flag=existing_source.paywall_flag,
+            is_active=existing_source.is_active,
+            created_at=existing_source.created_at,
+        )
+
+    # New source — create and start ingestion
     source = Source(
         user_id=current_user.id,
         url=body.url,

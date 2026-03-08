@@ -8,6 +8,8 @@ from app.models.generation_job import GenerationJob
 from app.models.bookmark import Bookmark
 from app.models.user_preference import UserPreference
 from app.models.notification import Notification
+from app.models.subscription import UserSourceSubscription
+from app.models.reading_streak import ReadingStreak
 
 __all__ = [
     "User",
@@ -20,4 +22,6 @@ __all__ = [
     "Bookmark",
     "UserPreference",
     "Notification",
+    "UserSourceSubscription",
+    "ReadingStreak",
 ]
