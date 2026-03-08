@@ -160,8 +160,8 @@ export const authApi = {
 
 // --- Articles API ---
 export const articlesApi = {
-  unseen: async (params: { limit?: number; offset?: number; trust_min?: number }) => {
-    const { data } = await api.get<UnseenResponse>('/api/v1/articles/unseen', { params });
+  unseen: async (params: { limit?: number; offset?: number; trust_min?: number; sort_by?: string }) => {
+    const { data } = await api.get<UnseenResponse>('/api/v1/articles/unseen', { params: { sort_by: 'relevance', ...params } });
     return data;
   },
   get: async (id: string) => {

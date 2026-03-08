@@ -74,7 +74,7 @@ export default function FeedPage() {
   const knownCountRef = useRef<number | null>(null)
 
   // Sort & filter
-  const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>('date')
+  const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>('relevance')
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
   const [filterSource, setFilterSource] = useState<string>('')
   const [sources, setSources] = useState<SourceOption[]>([])

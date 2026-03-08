@@ -104,7 +104,7 @@ async def get_unseen_articles(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     trust_min: float = Query(0.0, ge=0.0, le=1.0),
-    sort_by: str = Query("date", pattern="^(date|trust|reading_time|relevance)$"),
+    sort_by: str = Query("relevance", pattern="^(date|trust|reading_time|relevance)$"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
     source_id: str = Query(None),
     current_user: User = Depends(get_current_user),
