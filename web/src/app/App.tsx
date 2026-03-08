@@ -1,5 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
+import { setOnLogout } from '../lib/api'
 import LoginPage from './pages/LoginPage'
 import LandingPage from './pages/LandingPage'
 import FeedPage from './pages/FeedPage'
@@ -25,6 +27,14 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+
+  // When the API clears tokens due to session expiry, clear the auth store so
+  // ProtectedRoute redirects the user back to the landing page.
+  useEffect(() => {
+    setOnLogout(() => setUser(null))
+  }, [setUser])
+
   return (
     <BrowserRouter>
       <Routes>

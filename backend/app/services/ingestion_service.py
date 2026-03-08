@@ -386,6 +386,20 @@ async def ingest_source(
         if reading_time:
             meta["reading_time_minutes"] = reading_time
 
+        # Parse published_at from feed date string (RFC 2822 or ISO 8601)
+        published_at = None
+        pub_str = item.get("published", "")
+        if pub_str:
+            try:
+                from email.utils import parsedate_to_datetime
+                published_at = parsedate_to_datetime(pub_str)
+            except Exception:
+                try:
+                    from datetime import datetime as _dt
+                    published_at = _dt.fromisoformat(pub_str)
+                except Exception:
+                    pass
+
         article = Article(
             source_id=source.id,
             url=url,
@@ -394,6 +408,7 @@ async def ingest_source(
             embedding=embedding,
             title=item.get("title"),
             author=item.get("author"),
+            published_at=published_at,
             plaintext=plaintext,
             status=ArticleStatus.READY,
             trust_score=source.health_score,

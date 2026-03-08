@@ -20,61 +20,79 @@ from sqlalchemy import select
 logger = logging.getLogger(__name__)
 
 
-async def _auto_fetch_loop():
-    """Periodic background loop to fetch latest news from all active sources.
-
-    Each source can have its own ``fetch_interval_minutes``.  The loop
-    checks every 60 seconds whether a source is due for ingestion and
-    passes ``latest_only=True`` so only articles newer than the last
-    fetch are processed.
-    """
-    from datetime import timedelta, datetime, timezone
+async def _fetch_source(source_id, *, latest_only: bool = True):
+    """Ingest one source in its own isolated session and transaction."""
+    from uuid import UUID as _UUID
     from app.models.source import Source
     from app.services import ingestion_service
 
+    async with AsyncSessionLocal() as session:
+        try:
+            result = await session.execute(
+                select(Source).where(Source.id == _UUID(str(source_id)))
+            )
+            src = result.scalar_one_or_none()
+            if not src:
+                return 0
+            articles = await ingestion_service.ingest_source(
+                src, session, latest_only=latest_only
+            )
+            await session.commit()
+            return len(articles)
+        except Exception as e:
+            await session.rollback()
+            logger.error("Auto-fetch failed for source %s: %s", source_id, e)
+            return 0
+
+
+async def _auto_fetch_loop():
+    """Periodic background loop to fetch latest news from all active sources.
+
+    Starts immediately on launch (no initial delay) so newly seeded sources
+    are ingested right away.  Each source runs in its own DB session so a
+    failure on one source never rolls back another source's articles.
+    """
+    from datetime import timedelta, datetime, timezone
+    from app.models.source import Source
+
+    first_run = True
     while True:
-        await asyncio.sleep(60)  # Check every minute
+        if not first_run:
+            await asyncio.sleep(60)  # Check every minute after the first pass
+        first_run = False
+
         logger.info("Auto-fetch: checking sources for scheduled ingestion")
         try:
+            # Read the list of due sources in a short-lived read session
             async with AsyncSessionLocal() as db:
                 result = await db.execute(
                     select(Source).where(Source.is_active == True)
                 )
                 sources_list = result.scalars().all()
-                total_articles = 0
-                now = datetime.now(timezone.utc)
 
-                for source in sources_list:
-                    interval = (
-                        source.fetch_interval_minutes
-                        or settings.AUTO_FETCH_INTERVAL_MINUTES
-                    )
-                    if source.last_fetched_at:
-                        next_fetch = source.last_fetched_at + timedelta(
-                            minutes=interval
-                        )
-                        if now < next_fetch:
-                            continue  # Not due yet
+            now = datetime.now(timezone.utc)
+            due_ids = []
+            for source in sources_list:
+                interval = (
+                    source.fetch_interval_minutes
+                    or settings.AUTO_FETCH_INTERVAL_MINUTES
+                )
+                if source.last_fetched_at:
+                    next_fetch = source.last_fetched_at + timedelta(minutes=interval)
+                    if now < next_fetch:
+                        continue  # Not due yet
+                due_ids.append(source.id)
 
-                    try:
-                        articles_added = await ingestion_service.ingest_source(
-                            source,
-                            db,
-                            latest_only=True,
-                        )
-                        total_articles += len(articles_added)
-                    except Exception as e:
-                        logger.error(
-                            "Auto-fetch failed for source %s: %s", source.id, e
-                        )
+            total_articles = 0
+            for sid in due_ids:
+                total_articles += await _fetch_source(sid, latest_only=True)
 
-                await db.commit()
-                if total_articles:
-                    logger.info(
-                        "Auto-fetch: ingested %d articles from %d sources",
-                        total_articles,
-                        len(sources_list),
-                    )
+            if total_articles:
+                logger.info(
+                    "Auto-fetch: ingested %d articles from %d sources",
+                    total_articles,
+                    len(due_ids),
+                )
         except Exception as e:
             logger.error("Auto-fetch loop error: %s", e)
 

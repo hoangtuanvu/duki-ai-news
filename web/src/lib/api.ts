@@ -3,6 +3,13 @@ const API_BASE = import.meta.env.VITE_API_URL || ''
 let accessToken: string | null = localStorage.getItem('accessToken')
 let refreshToken: string | null = localStorage.getItem('refreshToken')
 
+// Callback invoked when the session is fully signed out (e.g. token expired).
+// Register with setOnLogout() so the auth store / router can react.
+let _onLogout: (() => void) | null = null
+export function setOnLogout(cb: () => void) {
+  _onLogout = cb
+}
+
 export function setTokens(access: string, refresh: string) {
   accessToken = access
   refreshToken = refresh
@@ -16,6 +23,7 @@ export function clearTokens() {
   localStorage.removeItem('accessToken')
   localStorage.removeItem('refreshToken')
   localStorage.removeItem('user')
+  _onLogout?.()
 }
 
 export function getStoredUser() {
