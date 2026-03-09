@@ -318,6 +318,28 @@ export async function reportDwellTime(articleId: string, dwellSeconds: number) {
   })
 }
 
+export async function sendPersonalizationFeedback(
+  articleId: string,
+  action: 'more_like_this' | 'less_like_this' | 'hide_source',
+) {
+  return api('/api/v1/personalization/feedback', {
+    method: 'POST',
+    body: JSON.stringify({ article_id: articleId, action }),
+  })
+}
+
+export async function getSuggestedTopics(): Promise<{ suggestions: { topic: string; read_count: number }[] }> {
+  return api('/api/v1/personalization/suggested-topics')
+}
+
+export async function getActivitySummary(days = 30) {
+  return api(`/api/v1/personalization/activity-summary?days=${days}`)
+}
+
+export async function getSmartDigest() {
+  return api('/api/v1/personalization/smart-digest')
+}
+
 // AI Usage
 export async function getAiUsage() {
   return api('/api/v1/personalization/usage')

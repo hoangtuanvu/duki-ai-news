@@ -1,18 +1,22 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.article import Article
 from app.models.seen import UserArticleSeen
+from app.models.source import Source
 from app.services import personalization_service
 from app.schemas.personalization import (
     UserPreferenceResponse,
     UserPreferenceUpdate,
     DwellTimeReport,
+    PersonalizationFeedbackRequest,
 )
 
 router = APIRouter()
@@ -107,6 +111,290 @@ async def report_dwell_time(
             )
 
     return {"status": "ok"}
+
+
+@router.post("/feedback")
+async def submit_personalization_feedback(
+    body: PersonalizationFeedbackRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Capture explicit user feedback to improve future feed ranking and filtering."""
+    try:
+        article_id = UUID(body.article_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid article_id") from exc
+
+    article_result = await db.execute(select(Article).where(Article.id == article_id))
+    article = article_result.scalar_one_or_none()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+    preferred_topics = list(pref.preferred_topics or [])
+    blocked_topics = list(pref.blocked_topics or [])
+    preferred_sources = list(pref.preferred_source_ids or [])
+    blocked_sources = list(pref.blocked_source_ids or [])
+    article_topics = list(article.topics or [])
+    applied_changes: list[str] = []
+
+    if body.action == "more_like_this":
+        if article.source_id not in preferred_sources:
+            preferred_sources.append(article.source_id)
+            applied_changes.append("source_promoted")
+
+        for topic in article_topics[:3]:
+            if topic not in preferred_topics:
+                preferred_topics.append(topic)
+            if topic in blocked_topics:
+                blocked_topics.remove(topic)
+        if article_topics:
+            applied_changes.append("topics_promoted")
+
+        await personalization_service.update_interest_embedding(
+            current_user.id, article, db
+        )
+        applied_changes.append("interest_embedding_updated")
+
+    elif body.action == "less_like_this":
+        for topic in article_topics[:3]:
+            if topic not in blocked_topics:
+                blocked_topics.append(topic)
+            if topic in preferred_topics:
+                preferred_topics.remove(topic)
+        if article_topics:
+            applied_changes.append("topics_blocked")
+
+    elif body.action == "hide_source":
+        if article.source_id not in blocked_sources:
+            blocked_sources.append(article.source_id)
+            applied_changes.append("source_hidden")
+        if article.source_id in preferred_sources:
+            preferred_sources.remove(article.source_id)
+
+    pref.preferred_topics = preferred_topics
+    pref.blocked_topics = blocked_topics
+    pref.preferred_source_ids = preferred_sources
+    pref.blocked_source_ids = blocked_sources
+    await db.flush()
+
+    return {
+        "status": "ok",
+        "action": body.action,
+        "applied_changes": applied_changes,
+    }
+
+
+@router.get("/suggested-topics")
+async def get_suggested_topics(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return topics the user reads often but hasn't explicitly followed.
+
+    Works by tallying topic frequencies from the last 60 days of seen articles,
+    filtering out topics already in preferred_topics and blocked_topics.
+    """
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+    already_following = set(pref.preferred_topics or [])
+    blocked = set(pref.blocked_topics or [])
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=60)
+    result = await db.execute(
+        select(Article.topics)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+            Article.topics.isnot(None),
+        )
+        .limit(200)
+    )
+    topic_counter: Counter = Counter()
+    for (topics,) in result.all():
+        if isinstance(topics, list):
+            for t in topics:
+                if t not in already_following and t not in blocked:
+                    topic_counter[t] += 1
+
+    # Return top 10 implicit topics not yet followed, min 2 reads to surface
+    suggestions = [
+        {"topic": t, "read_count": c}
+        for t, c in topic_counter.most_common(10)
+        if c >= 2
+    ]
+    return {"suggestions": suggestions}
+
+
+@router.get("/activity-summary")
+async def get_activity_summary(
+    days: int = 30,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return a summary of the user's recent reading activity.
+
+    Includes: top topics read, total articles read, total dwell time,
+    and preferred vs. blocked signal strength.
+    """
+    if days > 90:
+        days = 90
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    result = await db.execute(
+        select(
+            func.count(UserArticleSeen.id),
+            func.sum(UserArticleSeen.dwell_seconds),
+        ).where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+        )
+    )
+    total_articles, total_dwell = result.one()
+    total_articles = total_articles or 0
+    total_dwell = int(total_dwell or 0)
+
+    # Top topics
+    topic_result = await db.execute(
+        select(Article.topics)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+            Article.topics.isnot(None),
+        )
+        .limit(300)
+    )
+    topic_counter: Counter = Counter()
+    for (topics,) in topic_result.all():
+        if isinstance(topics, list):
+            for t in topics:
+                topic_counter[t] += 1
+
+    top_topics = [{"topic": t, "count": c} for t, c in topic_counter.most_common(8)]
+
+    # Top sources read
+    source_result = await db.execute(
+        select(Source.id, Source.name, func.count(UserArticleSeen.id).label("count"))
+        .join(Article, Article.source_id == Source.id)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+        )
+        .group_by(Source.id, Source.name)
+        .order_by(func.count(UserArticleSeen.id).desc())
+        .limit(5)
+    )
+    top_sources = [
+        {"source_id": str(sid), "name": name, "count": count}
+        for sid, name, count in source_result.all()
+    ]
+
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+
+    return {
+        "period_days": days,
+        "total_articles_read": total_articles,
+        "total_dwell_seconds": total_dwell,
+        "top_topics": top_topics,
+        "top_sources": top_sources,
+        "following_count": len(pref.preferred_topics or []),
+        "blocked_topics_count": len(pref.blocked_topics or []),
+        "blocked_sources_count": len(pref.blocked_source_ids or []),
+        "interest_profile_strength": min(1.0, (pref.embedding_sample_count or 0) / 50),
+    }
+
+
+@router.get("/smart-digest")
+async def get_smart_digest(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return up to 5 personalized top picks for the day.
+
+    Uses pgvector cosine similarity when the user has an interest embedding,
+    falls back to preferred topics + trust score otherwise.
+    """
+    from sqlalchemy import desc, cast, literal, or_
+    from sqlalchemy.dialects.postgresql import JSONB
+    from app.models.article import ArticleStatus
+    from app.api.articles import (
+        _article_to_response,
+        _build_recommendation_reasons,
+        _get_visible_source_filter,
+    )
+
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+
+    from app.services import seen_service
+
+    seen_ids = await seen_service.get_seen_article_ids(current_user.id, db)
+
+    source_filter = await _get_visible_source_filter(current_user, db)
+
+    query = (
+        select(Article, Source.name)
+        .join(Source, Article.source_id == Source.id)
+        .where(
+            Article.is_deleted.is_(False),
+            Article.status != ArticleStatus.REMOVED,
+            source_filter,
+        )
+    )
+
+    if pref.blocked_source_ids:
+        query = query.where(Article.source_id.notin_(pref.blocked_source_ids))
+    if pref.blocked_topics:
+        for topic in pref.blocked_topics:
+            query = query.where(
+                or_(
+                    Article.topics.is_(None),
+                    ~Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),
+                )
+            )
+
+    if seen_ids:
+        query = query.where(Article.id.notin_(seen_ids))
+
+    use_relevance = pref.personalization_enabled and pref.interest_embedding is not None
+    if use_relevance:
+        distance = Article.embedding.cosine_distance(pref.interest_embedding)
+        query = query.where(Article.embedding.isnot(None))
+        query = query.order_by(distance.asc())
+    elif pref.preferred_topics and pref.personalization_enabled:
+        topic_conditions = [
+            Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB))
+            for t in pref.preferred_topics
+        ]
+        query = query.where(or_(Article.topics.is_(None), *topic_conditions))
+        query = query.order_by(desc(Article.trust_score), desc(Article.ingested_at))
+    else:
+        query = query.order_by(desc(Article.trust_score), desc(Article.ingested_at))
+
+    query = query.limit(5)
+    result = await db.execute(query)
+    rows = result.all()
+
+    articles = [
+        _article_to_response(
+            article,
+            source_name,
+            article.metadata_.get("extractive_summary") if article.metadata_ else None,
+            [],
+            recommendation_reasons=_build_recommendation_reasons(
+                article=article,
+                user_pref=pref,
+                effective_trust_min=pref.min_trust_score or 0.0,
+                use_relevance=use_relevance,
+            ),
+        )
+        for article, source_name in rows
+    ]
+    return {
+        "articles": articles,
+        "personalized": use_relevance or bool(pref.preferred_topics),
+    }
 
 
 @router.get("/usage")

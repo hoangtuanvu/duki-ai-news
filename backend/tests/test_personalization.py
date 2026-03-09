@@ -1,0 +1,470 @@
+"""Unit tests for personalization service and API endpoints."""
+
+import uuid
+import pytest
+import pytest_asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from tests.conftest import _make_article, _make_user_pref
+
+
+# ===========================================================================
+# Unit tests: _build_recommendation_reasons helper
+# ===========================================================================
+
+from app.api.articles import _build_recommendation_reasons
+
+
+class TestBuildRecommendationReasons:
+    """Pure unit tests — no DB required."""
+
+    def _article(self, topics=None, trust_score=0.8, embedding=None, source_id=None):
+        return _make_article(
+            source_id=source_id,
+            topics=topics or ["AI", "Technology"],
+            trust_score=trust_score,
+            embedding=embedding,
+        )
+
+    def test_personalization_disabled_returns_fresh_story(self):
+        pref = _make_user_pref(personalization_enabled=False)
+        article = self._article()
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert reasons == ["Fresh unseen story"]
+
+    def test_no_pref_returns_fresh_story(self):
+        reasons = _build_recommendation_reasons(self._article(), None, 0.0, False)
+        assert reasons == ["Fresh unseen story"]
+
+    def test_topic_match_returned(self):
+        pref = _make_user_pref(preferred_topics=["AI", "Finance"])
+        article = self._article(topics=["AI", "Technology"])
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert any("AI" in r for r in reasons)
+
+    def test_preferred_source_returned(self):
+        source_id = uuid.uuid4()
+        pref = _make_user_pref(preferred_source_ids=[source_id])
+        article = self._article(source_id=source_id)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert any("source you prefer" in r for r in reasons)
+
+    def test_high_trust_returned_when_above_threshold(self):
+        pref = _make_user_pref(preferred_topics=[])
+        article = self._article(trust_score=0.9)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert any("trust" in r.lower() for r in reasons)
+
+    def test_high_trust_not_returned_below_threshold(self):
+        pref = _make_user_pref(preferred_topics=[])
+        article = self._article(trust_score=0.5)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert not any("trust" in r.lower() for r in reasons)
+
+    def test_embedding_similarity_returned_when_use_relevance(self):
+        pref = _make_user_pref(preferred_topics=[])
+        article = self._article(embedding=[0.1] * 1536)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, True)
+        assert any("engaged" in r.lower() for r in reasons)
+
+    def test_fallback_reason_when_no_match(self):
+        pref = _make_user_pref(preferred_topics=["Finance"])
+        article = self._article(topics=["Sports"], trust_score=0.5)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, False)
+        assert len(reasons) >= 1
+
+    def test_max_two_reasons_returned(self):
+        source_id = uuid.uuid4()
+        pref = _make_user_pref(preferred_topics=["AI", "Technology"], preferred_source_ids=[source_id])
+        article = self._article(topics=["AI", "Technology"], trust_score=0.95, source_id=source_id, embedding=[0.1] * 1536)
+        reasons = _build_recommendation_reasons(article, pref, 0.0, True)
+        assert len(reasons) <= 2
+
+
+# ===========================================================================
+# Unit tests: personalization_service.update_interest_embedding
+# ===========================================================================
+
+@pytest.mark.asyncio
+async def test_update_interest_embedding_first_article():
+    """First article sets embedding directly."""
+    from app.services.personalization_service import update_interest_embedding
+
+    article = _make_article(embedding=[0.5] * 1536)
+    pref = _make_user_pref(embedding_sample_count=0, interest_embedding=None)
+
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=pref)))
+    db.add = MagicMock()
+    db.flush = AsyncMock()
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        await update_interest_embedding(pref.user_id, article, db)
+
+    assert pref.interest_embedding == [0.5] * 1536
+    assert pref.embedding_sample_count == 1
+
+
+@pytest.mark.asyncio
+async def test_update_interest_embedding_ema_blending():
+    """EMA blends existing embedding with new article."""
+    from app.services.personalization_service import update_interest_embedding
+
+    article = _make_article(embedding=[1.0] * 1536)
+    pref = _make_user_pref(embedding_sample_count=10, interest_embedding=[0.0] * 1536)
+
+    db = AsyncMock()
+    db.flush = AsyncMock()
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        await update_interest_embedding(pref.user_id, article, db)
+
+    # alpha = max(0.05, 1/(10+1)) = 1/11 ≈ 0.0909
+    # new_emb = (1-alpha)*0 + alpha*1 = alpha ≈ 0.0909
+    expected_alpha = max(0.05, 1.0 / 11)
+    assert abs(pref.interest_embedding[0] - expected_alpha) < 1e-6
+    assert pref.embedding_sample_count == 11
+
+
+@pytest.mark.asyncio
+async def test_update_interest_embedding_skipped_if_no_embedding():
+    """Articles without embedding are skipped gracefully."""
+    from app.services.personalization_service import update_interest_embedding
+
+    article = _make_article(embedding=None)
+    pref = _make_user_pref(embedding_sample_count=0, interest_embedding=None)
+
+    db = AsyncMock()
+    db.flush = AsyncMock()
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        await update_interest_embedding(pref.user_id, article, db)
+
+    # Nothing should have changed
+    assert pref.interest_embedding is None
+    assert pref.embedding_sample_count == 0
+
+
+# ===========================================================================
+# Integration-style tests: personalization API endpoints
+# (use FastAPI test client backed by fully mocked DB + auth)
+# ===========================================================================
+
+def _build_app_with_mocks(current_user, pref, article=None):
+    """Build a minimal FastAPI app with mocked dependencies for testing."""
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+
+    async def mock_db():
+        db = AsyncMock()
+        db.flush = AsyncMock()
+        db.execute = AsyncMock()
+        # Default: article lookup returns the provided article (or None)
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none = MagicMock(return_value=article)
+        db.execute.return_value = result_mock
+        yield db
+
+    app.dependency_overrides[get_current_user] = lambda: current_user
+    app.dependency_overrides[get_db] = mock_db
+    return app
+
+
+@pytest.mark.asyncio
+async def test_feedback_more_like_this():
+    """more_like_this promotes source + topics and updates embedding."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    source_id = uuid.uuid4()
+    article = _make_article(source_id=source_id, topics=["AI", "Finance"], embedding=[0.1] * 1536)
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.personalization_service.update_interest_embedding", AsyncMock()):
+        app = _build_app_with_mocks(user, pref, article)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": str(article.id), "action": "more_like_this"},
+            )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert data["action"] == "more_like_this"
+    assert "source_promoted" in data["applied_changes"]
+    assert "topics_promoted" in data["applied_changes"]
+    assert "interest_embedding_updated" in data["applied_changes"]
+
+
+@pytest.mark.asyncio
+async def test_feedback_less_like_this_blocks_topics():
+    """less_like_this adds article topics to blocked_topics."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    article = _make_article(topics=["Politics", "Government"])
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref, article)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": str(article.id), "action": "less_like_this"},
+            )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["action"] == "less_like_this"
+    assert "topics_blocked" in data["applied_changes"]
+    for topic in ["Politics", "Government"]:
+        assert topic in pref.blocked_topics
+
+
+@pytest.mark.asyncio
+async def test_feedback_hide_source_blocks_source():
+    """hide_source adds source_id to blocked_source_ids."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    source_id = uuid.uuid4()
+    article = _make_article(source_id=source_id, topics=[])
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref, article)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": str(article.id), "action": "hide_source"},
+            )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "source_hidden" in data["applied_changes"]
+    assert source_id in pref.blocked_source_ids
+
+
+@pytest.mark.asyncio
+async def test_feedback_invalid_action_returns_422():
+    """Unknown action values should be rejected by Pydantic validation."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    article = _make_article()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref, article)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": str(article.id), "action": "spam_me"},
+            )
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_feedback_unknown_article_returns_404():
+    """Feedback for a non-existent article should return 404."""
+    from httpx import AsyncClient, ASGITransport
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    # Article lookup returns None
+    app = _build_app_with_mocks(user, pref, article=None)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": str(uuid.uuid4()), "action": "more_like_this"},
+            )
+
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_feedback_invalid_uuid_returns_400():
+    """Malformed article_id UUID should return 400."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    app = _build_app_with_mocks(user, pref, article=None)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/feedback",
+                json={"article_id": "not-a-uuid", "action": "more_like_this"},
+            )
+
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_get_preferences_returns_defaults():
+    """GET /preferences returns the user's stored preferences."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(
+        user_id=user.id,
+        preferred_topics=["AI", "Finance"],
+        blocked_topics=["Sports"],
+        personalization_enabled=True,
+        min_trust_score=0.5,
+    )
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/preferences")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "AI" in data["preferred_topics"]
+    assert "Sports" in data["blocked_topics"]
+    assert data["personalization_enabled"] is True
+    assert abs(data["min_trust_score"] - 0.5) < 0.01
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_applies_changes():
+    """PUT /preferences updates topic lists correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=["AI"])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"preferred_topics": ["AI", "Climate", "Space"]},
+            )
+
+    assert resp.status_code == 200
+    assert pref.preferred_topics == ["AI", "Climate", "Space"]
+
+
+@pytest.mark.asyncio
+async def test_dwell_time_short_not_update_embedding():
+    """Dwell time < 10s should NOT update interest embedding."""
+    from httpx import AsyncClient, ASGITransport
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    seen_mock = MagicMock()
+    seen_mock.dwell_seconds = None
+
+    db = AsyncMock()
+    db.flush = AsyncMock()
+    seen_result = MagicMock()
+    seen_result.scalar_one_or_none = MagicMock(return_value=seen_mock)
+    db.execute = AsyncMock(return_value=seen_result)
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: db
+
+    update_called = []
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.personalization_service.update_interest_embedding",
+               AsyncMock(side_effect=lambda *a, **k: update_called.append(True))):
+        from httpx import AsyncClient, ASGITransport
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/dwell",
+                json={"article_id": str(uuid.uuid4()), "dwell_seconds": 5},
+            )
+
+    assert resp.status_code == 200
+    assert update_called == []  # embedding should NOT be updated for <10s dwell
+
+
+@pytest.mark.asyncio
+async def test_dwell_time_long_updates_embedding():
+    """Dwell time >= 10s SHOULD update interest embedding."""
+    from httpx import AsyncClient, ASGITransport
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    article = _make_article(embedding=[0.5] * 1536)
+    pref = _make_user_pref(user_id=user.id)
+
+    seen_mock = MagicMock()
+    seen_mock.dwell_seconds = None
+
+    db = AsyncMock()
+    db.flush = AsyncMock()
+
+    # First execute call = seen lookup, second = article lookup
+    seen_result = MagicMock()
+    seen_result.scalar_one_or_none = MagicMock(return_value=seen_mock)
+    art_result = MagicMock()
+    art_result.scalar_one_or_none = MagicMock(return_value=article)
+    db.execute = AsyncMock(side_effect=[seen_result, art_result])
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: db
+
+    update_called = []
+
+    async def record_update(*a, **k):
+        update_called.append(True)
+
+    with patch("app.services.personalization_service.update_interest_embedding", record_update):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post(
+                "/api/v1/personalization/dwell",
+                json={"article_id": str(article.id), "dwell_seconds": 30},
+            )
+
+    assert resp.status_code == 200
+    assert update_called == [True]

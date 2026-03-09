@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { getPreferences, updatePreferences, getSources } from '../../lib/api'
-import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check } from 'lucide-react'
+import { getPreferences, updatePreferences, getSources, getActivitySummary, getSuggestedTopics } from '../../lib/api'
+import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp } from 'lucide-react'
 
 interface Preferences {
   preferred_topics: string[]
@@ -17,6 +17,18 @@ interface SourceOption {
   url: string
 }
 
+interface ActivityData {
+  period_days: number
+  total_articles_read: number
+  total_dwell_seconds: number
+  top_topics: { topic: string; count: number }[]
+  top_sources: { source_id: string; name: string | null; count: number }[]
+  following_count: number
+  blocked_topics_count: number
+  blocked_sources_count: number
+  interest_profile_strength: number
+}
+
 const SUGGESTED_TOPICS = [
   'AI', 'Machine Learning', 'Robotics', 'Healthcare', 'Finance',
   'Climate', 'Science', 'Technology', 'Business', 'Education',
@@ -31,14 +43,20 @@ export default function PreferencesPage() {
   const [saved, setSaved] = useState(false)
   const [newTopic, setNewTopic] = useState('')
   const [newBlockedTopic, setNewBlockedTopic] = useState('')
+  const [activity, setActivity] = useState<ActivityData | null>(null)
+  const [suggestedFromActivity, setSuggestedFromActivity] = useState<{ topic: string; read_count: number }[]>([])
 
   useEffect(() => {
     Promise.all([
       getPreferences(),
       getSources().catch(() => []),
-    ]).then(([p, s]) => {
+      getActivitySummary(30).catch(() => null),
+      getSuggestedTopics().catch(() => null),
+    ]).then(([p, s, a, sugg]) => {
       setPrefs(p)
       setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url })))
+      if (a) setActivity(a)
+      if (sugg?.suggestions) setSuggestedFromActivity(sugg.suggestions)
     }).finally(() => setLoading(false))
   }, [])
 
@@ -61,6 +79,7 @@ export default function PreferencesPage() {
     if (prefs.preferred_topics.includes(t)) return
     save({ preferred_topics: [...prefs.preferred_topics, t] })
     setNewTopic('')
+    setSuggestedFromActivity((prev) => prev.filter((s) => s.topic !== t))
   }
 
   const removeTopic = (topic: string) => {
@@ -103,6 +122,12 @@ export default function PreferencesPage() {
     (t) => !prefs.preferred_topics.includes(t) && !prefs.blocked_topics.includes(t)
   )
 
+  const formatDwell = (secs: number) => {
+    if (secs < 60) return `${secs}s`
+    if (secs < 3600) return `${Math.round(secs / 60)}m`
+    return `${(secs / 3600).toFixed(1)}h`
+  }
+
   return (
     <div className="max-w-2xl mx-auto">
       <div className="flex items-center justify-between mb-6">
@@ -120,6 +145,81 @@ export default function PreferencesPage() {
       </div>
 
       <div className="space-y-6">
+
+        {/* Reading Activity Summary */}
+        {activity && activity.total_articles_read > 0 && (
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
+              <BarChart2 className="w-4 h-4 text-[var(--color-ai-accent)]" /> Your Reading Activity
+              <span className="text-xs font-normal text-[var(--color-text-tertiary)] ml-auto">Last {activity.period_days} days</span>
+            </h2>
+            <div className="grid grid-cols-3 gap-3 mb-4">
+              <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
+                <p className="text-xl font-bold text-[var(--color-text-primary)]">{activity.total_articles_read}</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">articles read</p>
+              </div>
+              <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
+                <p className="text-xl font-bold text-[var(--color-text-primary)]">{formatDwell(activity.total_dwell_seconds)}</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">reading time</p>
+              </div>
+              <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
+                <p className="text-xl font-bold text-[var(--color-text-primary)]">{Math.round(activity.interest_profile_strength * 100)}%</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">profile strength</p>
+              </div>
+            </div>
+            {activity.top_topics.length > 0 && (
+              <div className="mb-3">
+                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">Top topics you've read:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {activity.top_topics.map(({ topic, count }) => (
+                    <span key={topic} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
+                      {topic}
+                      <span className="text-[10px] opacity-60">{count}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {activity.top_sources.length > 0 && (
+              <div>
+                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">Most-read sources:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {activity.top_sources.map(({ source_id, name, count }) => (
+                    <span key={source_id} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                      {name || source_id.slice(0, 8)}
+                      <span className="text-[10px] opacity-60">{count}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Suggested topics based on reading patterns */}
+        {suggestedFromActivity.length > 0 && (
+          <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/5 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl p-5">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
+              <TrendingUp className="w-4 h-4 text-[var(--color-ai-accent)]" /> Discovered for You
+            </h2>
+            <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
+              Topics you read often but haven't followed yet — click to follow:
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {suggestedFromActivity.map(({ topic, read_count }) => (
+                <button
+                  key={topic}
+                  onClick={() => addTopic(topic)}
+                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[var(--color-ai-accent)]/6 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 hover:bg-[var(--color-ai-accent)]/15 transition-colors"
+                >
+                  <Plus className="w-3 h-3" /> {topic}
+                  <span className="text-[10px] opacity-60 ml-0.5">{read_count}×</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Personalization toggle */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <div className="flex items-center justify-between">
@@ -273,3 +373,4 @@ export default function PreferencesPage() {
     </div>
   )
 }
+

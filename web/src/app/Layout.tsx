@@ -4,7 +4,37 @@ import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell } from 'lucide-react'
+import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft } from 'lucide-react'
+
+function notifTimeAgo(dateStr: string) {
+  const diff = Date.now() - new Date(dateStr).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d ago`
+  return new Date(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function NotifIcon({ type }: { type: string }) {
+  const cfg: Record<string, { icon: React.ReactNode; bg: string; color: string }> = {
+    ai_news_digest: { icon: <Zap className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-ai-accent)]/10', color: 'text-[var(--color-ai-accent)]' },
+    breaking_news: { icon: <TrendingUp className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-low)]/10', color: 'text-[var(--color-trust-low)]' },
+    usage_warning: { icon: <AlertTriangle className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-mid)]/10', color: 'text-[var(--color-trust-mid)]' },
+    plan_update: { icon: <Gift className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-high)]/10', color: 'text-[var(--color-trust-high)]' },
+    welcome: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-yellow-400/10', color: 'text-yellow-500' },
+    streak: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-orange-400/10', color: 'text-orange-500' },
+    re_engagement: { icon: <RotateCcw className="w-3.5 h-3.5" />, bg: 'bg-purple-400/10', color: 'text-purple-500' },
+  }
+  const c = cfg[type] ?? { icon: <Bell className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-surface)]', color: 'text-[var(--color-text-tertiary)]' }
+  return (
+    <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${c.bg} ${c.color}`}>
+      {c.icon}
+    </div>
+  )
+}
 
 export default function Layout() {
   const user = useAuthStore((s) => s.user)
@@ -166,23 +196,28 @@ export default function Layout() {
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-1 w-80 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg z-50 max-h-96 overflow-hidden flex flex-col">
+                  <div className="absolute right-0 mt-1 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px' }}>
                     {selectedNotif ? (
                       /* Detail view */
                       <>
-                        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--color-border)]">
+                        <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/50 shrink-0">
                           <button
                             onClick={() => setSelectedNotif(null)}
-                            className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors"
+                            className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
                             aria-label="Back to notifications"
                           >
-                            &#8592;
+                            <ArrowLeft className="w-4 h-4" />
                           </button>
-                          <span className="text-sm font-semibold text-[var(--color-text-primary)] flex-1 truncate">{selectedNotif.title}</span>
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <NotifIcon type={selectedNotif.type} />
+                            <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{selectedNotif.title}</span>
+                          </div>
                         </div>
-                        <div className="overflow-y-auto p-4 space-y-3">
-                          <p className="text-xs text-[var(--color-text-tertiary)]">
-                            {new Date(selectedNotif.created_at).toLocaleString()}
+                        <div className="overflow-y-auto p-4 space-y-3 flex-1">
+                          <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+                            <span className="capitalize font-medium text-[var(--color-text-secondary)]">{selectedNotif.type?.replace(/_/g, ' ')}</span>
+                            <span>·</span>
+                            <span>{notifTimeAgo(selectedNotif.created_at)}</span>
                           </p>
                           <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
                           {selectedNotif.action_url && (
@@ -190,7 +225,7 @@ export default function Layout() {
                               href={selectedNotif.action_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-block text-xs text-[var(--color-ai-accent)] hover:underline mt-1"
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors mt-1"
                             >
                               View details &rarr;
                             </a>
@@ -200,39 +235,70 @@ export default function Layout() {
                     ) : (
                       /* List view */
                       <>
-                        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
-                          <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-surface)]/50">
+                          <div className="flex items-center gap-2">
+                            <Bell className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                            <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
+                            {unreadCount > 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)] text-white min-w-[18px] text-center">
+                                {unreadCount > 99 ? '99+' : unreadCount}
+                              </span>
+                            )}
+                          </div>
                           {unreadCount > 0 && (
-                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-ai-accent)] hover:underline">
+                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors">
                               {t('notifications.markAllRead')}
                             </button>
                           )}
                         </div>
-                        <div className="overflow-y-auto max-h-72">
+                        <div className="overflow-y-auto flex-1">
                           {notifications.length === 0 ? (
-                            <div className="px-4 py-8 text-center text-sm text-[var(--color-text-tertiary)]">
-                              {t('notifications.empty')}
+                            <div className="px-4 py-10 text-center">
+                              <div className="w-10 h-10 rounded-full bg-[var(--color-surface)] flex items-center justify-center mx-auto mb-3">
+                                <Bell className="w-5 h-5 text-[var(--color-text-tertiary)]" />
+                              </div>
+                              <p className="text-sm text-[var(--color-text-tertiary)]">{t('notifications.empty')}</p>
                             </div>
                           ) : (
-                            notifications.map((notif) => (
-                              <button
-                                key={notif.id}
-                                onClick={() => handleNotifClick(notif)}
-                                className={`w-full text-left px-4 py-3 border-b border-[var(--color-border)] hover:bg-[var(--color-surface)] transition-colors ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.03]' : ''
-                                  }`}
-                              >
-                                <div className="flex items-start gap-2">
-                                  {!notif.is_read && <span className="w-2 h-2 mt-1.5 bg-[var(--color-ai-accent)] rounded-full shrink-0" />}
-                                  <div className="flex-1 min-w-0">
-                                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{notif.title}</p>
-                                    <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5">{notif.body}</p>
-                                    <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">
-                                      {new Date(notif.created_at).toLocaleString()}
-                                    </p>
+                            // Sort: unread first by relevance type, then by date
+                            [...notifications]
+                              .sort((a, b) => {
+                                // Priority: breaking_news > ai_news_digest > usage_warning > others
+                                const priority: Record<string, number> = { breaking_news: 4, ai_news_digest: 3, usage_warning: 2, plan_update: 1 }
+                                if (!a.is_read && b.is_read) return -1
+                                if (a.is_read && !b.is_read) return 1
+                                const ap = priority[a.type] ?? 0
+                                const bp = priority[b.type] ?? 0
+                                if (ap !== bp) return bp - ap
+                                return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+                              })
+                              .map((notif) => (
+                                <button
+                                  key={notif.id}
+                                  onClick={() => handleNotifClick(notif)}
+                                  className={`w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
+                                >
+                                  <div className="flex items-start gap-3">
+                                    <div className="mt-0.5">
+                                      <NotifIcon type={notif.type} />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <p className={`text-sm leading-snug line-clamp-1 ${!notif.is_read ? 'font-semibold text-[var(--color-text-primary)]' : 'font-medium text-[var(--color-text-secondary)]'}`}>
+                                          {notif.title}
+                                        </p>
+                                        <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 mt-0.5">{notifTimeAgo(notif.created_at)}</span>
+                                      </div>
+                                      {notif.body && (
+                                        <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
+                                      )}
+                                    </div>
+                                    {!notif.is_read && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] shrink-0 mt-2" />
+                                    )}
                                   </div>
-                                </div>
-                              </button>
-                            ))
+                                </button>
+                              ))
                           )}
                         </div>
                       </>

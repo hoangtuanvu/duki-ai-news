@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Optional
+from typing import Literal
 
 
 class UserPreferenceResponse(BaseModel):
@@ -28,3 +29,8 @@ class UserPreferenceUpdate(BaseModel):
 class DwellTimeReport(BaseModel):
     article_id: str
     dwell_seconds: int = Field(..., ge=1, le=7200)
+
+
+class PersonalizationFeedbackRequest(BaseModel):
+    article_id: str
+    action: Literal["more_like_this", "less_like_this", "hide_source"]

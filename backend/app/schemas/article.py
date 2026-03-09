@@ -22,6 +22,7 @@ class ArticleResponse(BaseModel):
     is_bookmarked: bool = False
     topics: Optional[list[str]] = None
     relevance_score: Optional[float] = None
+    recommendation_reasons: list[str] = []
 
     class Config:
         from_attributes = True

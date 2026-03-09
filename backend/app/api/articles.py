@@ -29,6 +29,7 @@ def _article_to_response(
     angles: list[str] = None,
     is_bookmarked: bool = False,
     relevance_score: float = None,
+    recommendation_reasons: list[str] = None,
 ) -> ArticleResponse:
     thumbnail_url = None
     reading_time = None
@@ -54,7 +55,41 @@ def _article_to_response(
         is_bookmarked=is_bookmarked,
         topics=article.topics,
         relevance_score=relevance_score,
+        recommendation_reasons=recommendation_reasons or [],
     )
+
+
+def _build_recommendation_reasons(
+    article: Article,
+    user_pref: UserPreference | None,
+    effective_trust_min: float,
+    use_relevance: bool,
+) -> list[str]:
+    reasons: list[str] = []
+
+    if not user_pref or not user_pref.personalization_enabled:
+        return ["Fresh unseen story"]
+
+    preferred_topics = set(user_pref.preferred_topics or [])
+    topic_matches = [t for t in (article.topics or []) if t in preferred_topics]
+    if topic_matches:
+        reasons.append(f"Matches your topics: {', '.join(topic_matches[:2])}")
+
+    preferred_sources = set(user_pref.preferred_source_ids or [])
+    if article.source_id in preferred_sources:
+        reasons.append("From a source you prefer")
+
+    trust_score = article.trust_score or 0.0
+    if trust_score >= max(0.75, effective_trust_min):
+        reasons.append("High trust source")
+
+    if use_relevance and article.embedding is not None:
+        reasons.append("Similar to stories you engaged with")
+
+    if not reasons:
+        reasons.append("Based on your current feed settings")
+
+    return reasons[:2]
 
 
 async def _get_visible_source_filter(user: User, db: AsyncSession):
@@ -67,8 +102,8 @@ async def _get_visible_source_filter(user: User, db: AsyncSession):
     subscribed_ids = [row[0] for row in sub_result.all()]
 
     conditions = [
-        Source.user_id == None,        # common (global) sources
-        Source.user_id == user.id,      # user-owned sources
+        Source.user_id == None,  # common (global) sources
+        Source.user_id == user.id,  # user-owned sources
     ]
     if subscribed_ids:
         conditions.append(Source.id.in_(subscribed_ids))  # subscribed sources
@@ -252,6 +287,12 @@ async def get_unseen_articles(
                 extractive,
                 angles,
                 is_bookmarked=article.id in bookmarked_ids,
+                recommendation_reasons=_build_recommendation_reasons(
+                    article=article,
+                    user_pref=user_pref,
+                    effective_trust_min=effective_trust_min,
+                    use_relevance=use_relevance,
+                ),
             )
         )
 
@@ -391,9 +432,7 @@ async def get_article_summary(
 
     # Fetch article for plaintext
     art_result = await db.execute(
-        select(Article).where(
-            Article.id == article_id, Article.is_deleted == False
-        )
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
     )
     article = art_result.scalar_one_or_none()
     if not article or not article.plaintext:
@@ -604,9 +643,7 @@ async def ask_about_article(
         )
 
     result = await db.execute(
-        select(Article).where(
-            Article.id == article_id, Article.is_deleted == False
-        )
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
     )
     article = result.scalar_one_or_none()
     if not article:
@@ -661,9 +698,7 @@ async def ask_about_article_stream(
         )
 
     result = await db.execute(
-        select(Article).where(
-            Article.id == article_id, Article.is_deleted == False
-        )
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
     )
     article = result.scalar_one_or_none()
     if not article:
@@ -745,9 +780,7 @@ async def get_article_summary_stream(
     await usage_service.check_usage(current_user, db)
 
     art_result = await db.execute(
-        select(Article).where(
-            Article.id == article_id, Article.is_deleted == False
-        )
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
     )
     article = art_result.scalar_one_or_none()
     if not article or not article.plaintext:
@@ -824,6 +857,7 @@ async def _update_reading_streak(user_id: UUID, db: AsyncSession):
         )
         db.add(streak)
         from app.services import notification_service
+
         await notification_service.create_streak_notification(user_id, streak, db)
         return
 
@@ -847,6 +881,7 @@ async def _update_reading_streak(user_id: UUID, db: AsyncSession):
         streak.longest_streak = streak.current_streak
 
     from app.services import notification_service
+
     await notification_service.create_streak_notification(user_id, streak, db)
 
 
@@ -866,6 +901,7 @@ async def get_reading_stats(
 
     # Reading activity (articles read per day, last 30 days)
     from datetime import datetime as _dt, timedelta, timezone as _tz
+
     cutoff = _dt.now(_tz.utc) - timedelta(days=30)
     daily_result = await db.execute(
         select(
@@ -887,9 +923,9 @@ async def get_reading_stats(
     # Total seen count
     total_seen = (
         await db.execute(
-            select(func.count()).select_from(UserArticleSeen).where(
-                UserArticleSeen.user_id == current_user.id
-            )
+            select(func.count())
+            .select_from(UserArticleSeen)
+            .where(UserArticleSeen.user_id == current_user.id)
         )
     ).scalar() or 0
 
@@ -912,7 +948,9 @@ async def get_reading_stats(
         "streak": {
             "current": streak.current_streak if streak else 0,
             "longest": streak.longest_streak if streak else 0,
-            "last_read_date": streak.last_read_date.isoformat() if streak and streak.last_read_date else None,
+            "last_read_date": streak.last_read_date.isoformat()
+            if streak and streak.last_read_date
+            else None,
             "total_articles_read": streak.total_articles_read if streak else 0,
             "total_reading_days": streak.total_reading_days if streak else 0,
         },
