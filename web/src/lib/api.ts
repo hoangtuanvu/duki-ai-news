@@ -256,6 +256,17 @@ export async function deleteSource(sourceId: string) {
   return api(`/api/v1/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })
 }
 
+export async function unsubscribeSource(sourceId: string) {
+  return api(`/api/v1/sources/${encodeURIComponent(sourceId)}/unsubscribe`, { method: 'DELETE' })
+}
+
+export async function updateSource(sourceId: string, data: { name?: string; url?: string; feed_url?: string; is_active?: boolean; fetch_interval_minutes?: number }) {
+  return api(`/api/v1/sources/${encodeURIComponent(sourceId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
 // NewsForge
 export async function generateDraft(prompt: string, sourceArticleIds: string[] = []) {
   return api('/api/v1/generate', {
@@ -431,8 +442,9 @@ export async function cancelSubscription() {
 }
 
 // Notifications
-export async function getNotifications(limit = 20, offset = 0) {
-  return api(`/api/v1/notifications?limit=${limit}&offset=${offset}`)
+export async function getNotifications(limit = 20, offset = 0): Promise<any[]> {
+  const data = await api(`/api/v1/notifications?limit=${limit}&offset=${offset}`)
+  return data.notifications ?? []
 }
 
 export async function getUnreadNotificationCount(): Promise<number> {

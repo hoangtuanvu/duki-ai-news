@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, FormEvent } from 'react'
-import { getSources, createSource, triggerIngestion, deleteSource } from '../../lib/api'
+import { getSources, createSource, triggerIngestion, deleteSource, unsubscribeSource, updateSource } from '../../lib/api'
 import {
   Plus, Rss, Shield, AlertCircle, CheckCircle, RefreshCw,
-  AlertTriangle, Globe, Clock, Zap, Trash2
+  AlertTriangle, Globe, Clock, Zap, Trash2, ExternalLink, Edit2, X, Check
 } from 'lucide-react'
 
 interface Source {
@@ -17,6 +17,8 @@ interface Source {
   is_active: boolean
   created_at: string
   last_fetched_at: string | null
+  is_owner: boolean
+  is_subscribed: boolean
 }
 
 function timeAgo(dateStr: string | null) {
@@ -46,6 +48,12 @@ function HealthGauge({ score }: { score: number | null }) {
   )
 }
 
+interface EditState {
+  name: string
+  url: string
+  feed_url: string
+}
+
 export default function SourcesPage() {
   const [sources, setSources] = useState<Source[]>([])
   const [showAdd, setShowAdd] = useState(false)
@@ -58,6 +66,9 @@ export default function SourcesPage() {
   const [loadingSources, setLoadingSources] = useState(true)
   const [ingesting, setIngesting] = useState<Set<string>>(new Set())
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editState, setEditState] = useState<EditState>({ name: '', url: '', feed_url: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
 
   const loadSources = useCallback(async () => {
     setLoadingSources(true)
@@ -86,7 +97,6 @@ export default function SourcesPage() {
       setFeedUrl('')
       setName('')
       setShowAdd(false)
-      // Auto-dismiss success after 5s
       setTimeout(() => setSuccess(''), 5000)
     } catch (err: any) {
       setError(err.message)
@@ -125,6 +135,55 @@ export default function SourcesPage() {
     }
   }
 
+  const handleUnsubscribe = async (sourceId: string) => {
+    try {
+      await unsubscribeSource(sourceId)
+      setSources((prev) => prev.filter((s) => s.id !== sourceId))
+      setConfirmDelete(null)
+      setSuccess('Removed from your sources.')
+      setTimeout(() => setSuccess(''), 5000)
+    } catch (err: any) {
+      setError(err.message)
+      setConfirmDelete(null)
+    }
+  }
+
+  const startEdit = (source: Source) => {
+    setEditingId(source.id)
+    setEditState({
+      name: source.name || '',
+      url: source.url || '',
+      feed_url: source.feed_url || '',
+    })
+  }
+
+  const cancelEdit = () => {
+    setEditingId(null)
+  }
+
+  const handleSaveEdit = async (sourceId: string) => {
+    setSavingEdit(true)
+    try {
+      const updated = await updateSource(sourceId, {
+        name: editState.name || undefined,
+        url: editState.url || undefined,
+        feed_url: editState.feed_url || undefined,
+      })
+      setSources((prev) => prev.map((s) => s.id === sourceId ? { ...s, ...updated } : s))
+      setEditingId(null)
+      setSuccess('Source updated.')
+      setTimeout(() => setSuccess(''), 4000)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const openLink = (url: string) => {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   return (
     <div>
       {/* Header */}
@@ -152,6 +211,7 @@ export default function SourcesPage() {
       {error && (
         <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
           <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+          <button onClick={() => setError('')} className="ml-auto p-0.5 hover:opacity-70"><X className="w-3.5 h-3.5" /></button>
         </div>
       )}
 
@@ -251,64 +311,140 @@ export default function SourcesPage() {
         <div className="space-y-3">
           {sources.map((source) => (
             <div key={source.id} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] transition-all duration-150 p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
-                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
-                      {source.name || source.url}
-                    </h3>
-                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
-                      source.is_active
-                        ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
-                        : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
-                    }`}>
-                      {source.is_active ? 'Active' : 'Paused'}
-                    </span>
+              {editingId === source.id ? (
+                /* Inline edit form */
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">Display Name</label>
+                    <input
+                      type="text"
+                      value={editState.name}
+                      onChange={(e) => setEditState((s) => ({ ...s, name: e.target.value }))}
+                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                      placeholder="Display name"
+                    />
                   </div>
-                  <p className="text-xs text-[var(--color-text-tertiary)] truncate mb-2">
-                    {source.feed_url || source.url}
-                  </p>
-                  <div className="flex items-center gap-4 flex-wrap">
-                    <HealthGauge score={source.health_score} />
-                    <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> Last fetched: {timeAgo(source.last_fetched_at)}
-                    </span>
-                    {source.error_count > 0 && (
-                      <span className="text-xs text-[var(--color-trust-low)] flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" /> {source.error_count} errors
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">Site URL</label>
+                    <input
+                      type="url"
+                      value={editState.url}
+                      onChange={(e) => setEditState((s) => ({ ...s, url: e.target.value }))}
+                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                      placeholder="https://example.com"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">RSS Feed URL</label>
+                    <input
+                      type="url"
+                      value={editState.feed_url}
+                      onChange={(e) => setEditState((s) => ({ ...s, feed_url: e.target.value }))}
+                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                      placeholder="https://example.com/feed.xml"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      onClick={() => handleSaveEdit(source.id)}
+                      disabled={savingEdit}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors min-h-[36px]"
+                    >
+                      <Check className="w-3.5 h-3.5" /> {savingEdit ? 'Saving...' : 'Save'}
+                    </button>
+                    <button
+                      onClick={cancelEdit}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
+                    >
+                      <X className="w-3.5 h-3.5" /> Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
+                      <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
+                        {source.name || source.url}
+                      </h3>
+                      <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${source.is_active
+                          ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
+                          : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
+                        }`}>
+                        {source.is_active ? 'Active' : 'Paused'}
                       </span>
+                      {source.is_subscribed && !source.is_owner && (
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8">
+                          Shared
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => openLink(source.feed_url || source.url)}
+                      className="flex items-center gap-1 text-xs text-[var(--color-ai-accent)] hover:underline truncate max-w-full mb-2"
+                      title={source.feed_url || source.url}
+                    >
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{source.feed_url || source.url}</span>
+                    </button>
+                    <div className="flex items-center gap-4 flex-wrap">
+                      <HealthGauge score={source.health_score} />
+                      <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+                        <Clock className="w-3 h-3" /> Last fetched: {timeAgo(source.last_fetched_at)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      onClick={() => handleIngest(source.id)}
+                      disabled={ingesting.has(source.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px]"
+                      title="Fetch new articles now"
+                    >
+                      {ingesting.has(source.id) ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Zap className="w-3.5 h-3.5" />
+                      )}
+                      Fetch
+                    </button>
+                    {source.is_owner && (
+                      <button
+                        onClick={() => startEdit(source)}
+                        className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
+                        title="Edit source"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {confirmDelete === source.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
+                          className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          onClick={() => setConfirmDelete(null)}
+                          className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDelete(source.id)}
+                        className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors"
+                        title={source.is_owner ? 'Delete source' : 'Remove from my sources'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
-                <button
-                  onClick={() => handleIngest(source.id)}
-                  disabled={ingesting.has(source.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px] shrink-0"
-                  title="Fetch new articles now"
-                >
-                  {ingesting.has(source.id) ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Zap className="w-3.5 h-3.5" />
-                  )}
-                  Fetch
-                </button>
-                {confirmDelete === source.id ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button onClick={() => handleDelete(source.id)} className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]">
-                      Confirm
-                    </button>
-                    <button onClick={() => setConfirmDelete(null)} className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]">
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button onClick={() => setConfirmDelete(source.id)} className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors shrink-0" title="Delete source">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           ))}
         </div>

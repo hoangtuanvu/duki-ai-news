@@ -16,6 +16,7 @@ export default function Layout() {
   const [notifOpen, setNotifOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [notifications, setNotifications] = useState<any[]>([])
+  const [selectedNotif, setSelectedNotif] = useState<any | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
 
@@ -34,7 +35,7 @@ export default function Layout() {
 
   // Poll unread count
   useEffect(() => {
-    const load = () => getUnreadNotificationCount().then(setUnreadCount).catch(() => {})
+    const load = () => getUnreadNotificationCount().then(setUnreadCount).catch(() => { })
     load()
     const interval = setInterval(load, 60000)
     return () => clearInterval(interval)
@@ -45,8 +46,8 @@ export default function Layout() {
     if (!notifOpen) {
       try {
         const data = await getNotifications(10, 0)
-        setNotifications(data)
-      } catch {}
+        setNotifications(Array.isArray(data) ? data : [])
+      } catch { }
     }
   }
 
@@ -55,16 +56,18 @@ export default function Layout() {
       await markAllNotificationsRead()
       setUnreadCount(0)
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-    } catch {}
+    } catch { }
   }
 
   const handleNotifClick = async (notif: any) => {
+    setSelectedNotif(notif)
     if (!notif.is_read) {
       try {
         await markNotificationRead(notif.id)
         setUnreadCount((c) => Math.max(0, c - 1))
         setNotifications((prev) => prev.map((n) => n.id === notif.id ? { ...n, is_read: true } : n))
-      } catch {}
+        setSelectedNotif({ ...notif, is_read: true })
+      } catch { }
     }
   }
 
@@ -88,10 +91,9 @@ export default function Layout() {
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
 
   const navLink = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ${
-      isActive
-        ? 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]'
-        : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)]'
+    `flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ${isActive
+      ? 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]'
+      : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)]'
     }`
 
   return (
@@ -164,43 +166,77 @@ export default function Layout() {
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-1 w-80 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg z-50 max-h-96 overflow-hidden">
-                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)]">
-                      <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
-                      {unreadCount > 0 && (
-                        <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-ai-accent)] hover:underline">
-                          {t('notifications.markAllRead')}
-                        </button>
-                      )}
-                    </div>
-                    <div className="overflow-y-auto max-h-72">
-                      {notifications.length === 0 ? (
-                        <div className="px-4 py-8 text-center text-sm text-[var(--color-text-tertiary)]">
-                          {t('notifications.empty')}
-                        </div>
-                      ) : (
-                        notifications.map((notif) => (
+                  <div className="absolute right-0 mt-1 w-80 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg z-50 max-h-96 overflow-hidden flex flex-col">
+                    {selectedNotif ? (
+                      /* Detail view */
+                      <>
+                        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--color-border)]">
                           <button
-                            key={notif.id}
-                            onClick={() => handleNotifClick(notif)}
-                            className={`w-full text-left px-4 py-3 border-b border-[var(--color-border)] hover:bg-[var(--color-surface)] transition-colors ${
-                              !notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.03]' : ''
-                            }`}
+                            onClick={() => setSelectedNotif(null)}
+                            className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors"
+                            aria-label="Back to notifications"
                           >
-                            <div className="flex items-start gap-2">
-                              {!notif.is_read && <span className="w-2 h-2 mt-1.5 bg-[var(--color-ai-accent)] rounded-full shrink-0" />}
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{notif.title}</p>
-                                <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5">{notif.body}</p>
-                                <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">
-                                  {new Date(notif.created_at).toLocaleString()}
-                                </p>
-                              </div>
-                            </div>
+                            &#8592;
                           </button>
-                        ))
-                      )}
-                    </div>
+                          <span className="text-sm font-semibold text-[var(--color-text-primary)] flex-1 truncate">{selectedNotif.title}</span>
+                        </div>
+                        <div className="overflow-y-auto p-4 space-y-3">
+                          <p className="text-xs text-[var(--color-text-tertiary)]">
+                            {new Date(selectedNotif.created_at).toLocaleString()}
+                          </p>
+                          <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
+                          {selectedNotif.action_url && (
+                            <a
+                              href={selectedNotif.action_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block text-xs text-[var(--color-ai-accent)] hover:underline mt-1"
+                            >
+                              View details &rarr;
+                            </a>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      /* List view */
+                      <>
+                        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
+                          <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
+                          {unreadCount > 0 && (
+                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-ai-accent)] hover:underline">
+                              {t('notifications.markAllRead')}
+                            </button>
+                          )}
+                        </div>
+                        <div className="overflow-y-auto max-h-72">
+                          {notifications.length === 0 ? (
+                            <div className="px-4 py-8 text-center text-sm text-[var(--color-text-tertiary)]">
+                              {t('notifications.empty')}
+                            </div>
+                          ) : (
+                            notifications.map((notif) => (
+                              <button
+                                key={notif.id}
+                                onClick={() => handleNotifClick(notif)}
+                                className={`w-full text-left px-4 py-3 border-b border-[var(--color-border)] hover:bg-[var(--color-surface)] transition-colors ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.03]' : ''
+                                  }`}
+                              >
+                                <div className="flex items-start gap-2">
+                                  {!notif.is_read && <span className="w-2 h-2 mt-1.5 bg-[var(--color-ai-accent)] rounded-full shrink-0" />}
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{notif.title}</p>
+                                    <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5">{notif.body}</p>
+                                    <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">
+                                      {new Date(notif.created_at).toLocaleString()}
+                                    </p>
+                                  </div>
+                                </div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -279,8 +315,7 @@ export default function Layout() {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${
-                  isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
+                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
                 }`
               }
               aria-label={label}

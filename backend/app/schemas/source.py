@@ -12,6 +12,7 @@ class SourceCreate(BaseModel):
 
 class SourceUpdate(BaseModel):
     name: Optional[str] = None
+    url: Optional[str] = None
     feed_url: Optional[str] = None
     is_active: Optional[bool] = None
     fetch_interval_minutes: Optional[int] = None
@@ -30,6 +31,8 @@ class SourceResponse(BaseModel):
     paywall_flag: bool
     is_active: bool
     created_at: datetime
+    is_owner: bool = False
+    is_subscribed: bool = False
 
     class Config:
         from_attributes = True

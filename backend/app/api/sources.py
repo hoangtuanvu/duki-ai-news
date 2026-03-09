@@ -34,7 +34,7 @@ async def list_sources(
             UserSourceSubscription.user_id == current_user.id
         )
     )
-    subscribed_ids = [row[0] for row in sub_result.all()]
+    subscribed_ids = set(row[0] for row in sub_result.all())
 
     conditions = [
         Source.user_id == None,
@@ -44,9 +44,7 @@ async def list_sources(
         conditions.append(Source.id.in_(subscribed_ids))
 
     result = await db.execute(
-        select(Source)
-        .where(or_(*conditions))
-        .order_by(Source.created_at.desc())
+        select(Source).where(or_(*conditions)).order_by(Source.created_at.desc())
     )
     sources = result.scalars().all()
     return [
@@ -63,6 +61,8 @@ async def list_sources(
             paywall_flag=s.paywall_flag,
             is_active=s.is_active,
             created_at=s.created_at,
+            is_owner=s.user_id == current_user.id,
+            is_subscribed=s.id in subscribed_ids,
         )
         for s in sources
     ]
@@ -221,12 +221,16 @@ async def update_source(
 
     if body.name is not None:
         source.name = body.name
+    if body.url is not None:
+        source.url = body.url
     if body.feed_url is not None:
         source.feed_url = body.feed_url
     if body.is_active is not None:
         source.is_active = body.is_active
     if body.fetch_interval_minutes is not None:
         source.fetch_interval_minutes = body.fetch_interval_minutes
+
+    await db.flush()
 
     return SourceResponse(
         id=str(source.id),
@@ -241,6 +245,8 @@ async def update_source(
         paywall_flag=source.paywall_flag,
         is_active=source.is_active,
         created_at=source.created_at,
+        is_owner=True,
+        is_subscribed=False,
     )
 
 
@@ -372,3 +378,25 @@ async def delete_source(
 
     await db.delete(source)
     return {"status": "deleted"}
+
+
+@router.delete("/{source_id}/unsubscribe")
+async def unsubscribe_source(
+    source_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove a subscription to a shared/global source."""
+    from sqlalchemy import delete as sql_delete
+
+    result = await db.execute(
+        select(UserSourceSubscription).where(
+            UserSourceSubscription.user_id == current_user.id,
+            UserSourceSubscription.source_id == UUID(source_id),
+        )
+    )
+    sub = result.scalar_one_or_none()
+    if sub:
+        await db.delete(sub)
+    # Even if no explicit subscription row (globally visible source), we just return ok
+    return {"status": "unsubscribed"}
