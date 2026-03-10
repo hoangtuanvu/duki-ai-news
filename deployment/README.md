@@ -345,20 +345,119 @@ eas secret:create --scope project --name GOOGLE_CLIENT_ID --value <your-google-c
 
 ---
 
-## 12. Web App — Vite / React (optional CDN deploy)
+## 12. Web App — Serving at `dukiai-news.com`
 
-The web app at `web/` can be deployed to DigitalOcean App Platform or any static host:
+The React/Vite web app is served as static files directly from Nginx on the same Droplet.
 
-```bash
-cd web
-npm install
-npm run build        # outputs to web/dist/
+### 12a. Add DNS A records
 
-# Deploy dist/ to DigitalOcean App Platform, Vercel, or Nginx static dir
+In your registrar or DigitalOcean DNS:
+```
+dukiai-news.com      →  A  →  <Droplet IP>
+www.dukiai-news.com  →  A  →  <Droplet IP>
 ```
 
-Or serve it from the same Droplet by adding a static Nginx block for `dukiai-news.com`
-pointing to the built `dist/` directory.
+Verify propagation:
+```bash
+dig +short dukiai-news.com
+```
+
+### 12b. Get a TLS cert for the root domain
+
+```bash
+# Stop Nginx so port 80 is free for standalone mode
+docker compose -f /opt/duki-ai-news/deployment/docker-compose.prod.yml stop nginx
+
+docker run --rm -p 80:80 \
+    -v dukinews_certbot_conf:/etc/letsencrypt \
+    certbot/certbot certonly --standalone \
+    -d dukiai-news.com -d www.dukiai-news.com \
+    --email admin@dukiai-news.com \
+    --agree-tos --no-eff-email
+
+docker compose -f /opt/duki-ai-news/deployment/docker-compose.prod.yml start nginx
+```
+
+### 12c. Build the web app on the Droplet
+
+```bash
+cd /opt/duki-ai-news/web
+npm install
+VITE_API_URL=https://api.dukiai-news.com npm run build
+# outputs to web/dist/
+```
+
+### 12d. Mount `dist/` into Nginx
+
+Add this volume to the `nginx` service in `docker-compose.prod.yml`:
+```yaml
+      - ../web/dist:/var/www/web:ro
+```
+
+### 12e. Add the web server block to `nginx/nginx.conf`
+
+Append these two server blocks:
+```nginx
+# ── HTTP → HTTPS redirect for root domain ──────────────────────────────────
+server {
+    listen 80;
+    server_name dukiai-news.com www.dukiai-news.com;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 301 https://dukiai-news.com$request_uri;
+    }
+}
+
+# ── HTTPS Web App (React SPA) ─────────────────────────────────────────────
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name dukiai-news.com www.dukiai-news.com;
+
+    ssl_certificate     /etc/letsencrypt/live/dukiai-news.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/dukiai-news.com/privkey.pem;
+    include             /etc/nginx/options-ssl-nginx.conf;
+
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header X-Frame-Options          "SAMEORIGIN" always;
+    add_header X-Content-Type-Options   "nosniff" always;
+
+    root /var/www/web;
+    index index.html;
+
+    # SPA fallback — all routes serve index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Cache static assets aggressively
+    location ~* \.(js|css|png|jpg|jpeg|gif|svg|ico|woff2?)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+}
+```
+
+### 12f. Reload Nginx
+
+```bash
+docker compose -f /opt/duki-ai-news/deployment/docker-compose.prod.yml up -d nginx
+docker compose -f /opt/duki-ai-news/deployment/docker-compose.prod.yml exec nginx nginx -s reload
+```
+
+Visit `https://dukiai-news.com` — React app served, API calls go to `https://api.dukiai-news.com`.
+
+### Subsequent web deploys
+
+```bash
+cd /opt/duki-ai-news
+git pull
+cd web && VITE_API_URL=https://api.dukiai-news.com npm run build
+docker compose -f ../deployment/docker-compose.prod.yml exec nginx nginx -s reload
+```
 
 ---
 
@@ -381,6 +480,33 @@ $COMPOSE up -d --remove-orphans    # start / update everything
 
 ## Troubleshooting
 
+### 502 Bad Gateway
+
+502 means Nginx is up and SSL is working but FastAPI is down or not responding.
+
+```bash
+# 1. Check container status
+docker compose -f docker-compose.prod.yml ps
+
+# 2. Check API crash reason (most useful)
+docker compose -f docker-compose.prod.yml logs api --tail=50
+
+# 3. Test FastAPI directly inside the container
+docker compose -f docker-compose.prod.yml exec api curl -s http://localhost:8000/health
+
+# 4. Check dependencies are healthy
+docker compose -f docker-compose.prod.yml logs postgres --tail=20
+docker compose -f docker-compose.prod.yml logs redis --tail=20
+```
+
+| Symptom in logs | Fix |
+|---|---|
+| `could not connect to server` on Postgres | `docker compose up -d postgres`, wait, then `restart api` |
+| `password authentication failed` | `POSTGRES_PASSWORD` mismatch — see **Changing the PostgreSQL password** above |
+| `REPLACE_WITH_` in error | `.env` has unfilled placeholders — `grep REPLACE_WITH_ .env` |
+| `ModuleNotFoundError` | Image stale — `docker compose build --no-cache api && docker compose up -d api` |
+| Container keeps restarting | `docker compose logs api --tail=100` for crash traceback |
+
 ### Health check fails after deploy
 ```bash
 # Check API logs for startup errors
@@ -397,6 +523,36 @@ it won't re-run. To reset (⚠️ destructive):
 docker compose -f docker-compose.prod.yml down -v   # drops all volumes
 docker compose -f docker-compose.prod.yml up -d postgres
 ```
+
+### Changing the PostgreSQL password
+
+Updating `POSTGRES_PASSWORD` in `.env` does **not** change the password already stored in the
+data volume — you must also update it inside the running database.
+
+**1. Edit `.env`** — change `POSTGRES_PASSWORD` and update `DATABASE_URL` to match:
+```bash
+nano /opt/duki-ai-news/deployment/.env
+```
+
+**2. Change the password inside Postgres:**
+```bash
+docker compose -f docker-compose.prod.yml exec postgres \
+    psql -U dukinews -c "ALTER USER dukinews PASSWORD 'your-new-password';"
+```
+
+**3. Restart the API and Celery workers** to reconnect with the new `DATABASE_URL`:
+```bash
+docker compose -f docker-compose.prod.yml restart api celery-worker celery-beat
+```
+
+**4. Verify:**
+```bash
+curl https://api.dukiai-news.com/health
+# expect: {"status":"healthy"}
+```
+
+> **Note**: `POSTGRES_PASSWORD` in the compose file only takes effect on **first init** when
+> the volume is empty. After that, Postgres ignores it — the password lives in the data volume.
 
 ### Celery worker not consuming tasks
 ```bash

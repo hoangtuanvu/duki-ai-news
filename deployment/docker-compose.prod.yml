@@ -89,6 +89,7 @@ services:
       - ./nginx/options-ssl-nginx.conf:/etc/nginx/options-ssl-nginx.conf:ro
       - certbot_www:/var/www/certbot:ro
       - certbot_conf:/etc/letsencrypt:ro
+      - ../web/dist:/var/www/web:ro
     depends_on:
       - api
     networks:
