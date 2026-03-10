@@ -32,6 +32,7 @@ class UnseenResponse(BaseModel):
     articles: list[ArticleResponse]
     total_unseen: int
     has_more: bool
+    next_offset: int  # offset callers should use for the next page
 
 
 class MarkSeenRequest(BaseModel):

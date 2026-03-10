@@ -300,6 +300,7 @@ async def get_unseen_articles(
         articles=articles,
         total_unseen=total_unseen,
         has_more=(offset + limit) < total_unseen,
+        next_offset=offset + len(articles),
     )
 
 

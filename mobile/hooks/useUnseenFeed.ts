@@ -18,8 +18,8 @@ export function useUnseenFeed(filters?: FeedFilters) {
         trust_min: filters?.trust_min ?? trustFilter,
       });
     },
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.has_more ? allPages.length * 20 : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more ? lastPage.next_offset : undefined,
     initialPageParam: 0,
     staleTime: 30_000,
     gcTime: 2 * 60_000,

@@ -1,9 +1,8 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useTheme } from '../../constants/ThemeContext';
-import { NewsTypography } from '../../constants/theme';
 import { useUnseenFeed } from '../../hooks/useUnseenFeed';
 import { useMarkSeen } from '../../hooks/useMarkSeen';
 import { ArticleCard } from '../../components/feed/ArticleCard';
@@ -12,8 +11,15 @@ import type { Article } from '../../services/api';
 
 export default function FeedScreen() {
   const { colors } = useTheme();
-  const { data, fetchNextPage, hasNextPage, isLoading, refetch, isRefetching } =
-    useUnseenFeed();
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+    refetch,
+    isRefetching,
+  } = useUnseenFeed();
   const markSeen = useMarkSeen();
 
   const articles = useMemo(() => {
@@ -41,7 +47,7 @@ export default function FeedScreen() {
         )}
         keyExtractor={(item) => item.id}
         onEndReached={() => {
-          if (hasNextPage) fetchNextPage();
+          if (hasNextPage && !isFetchingNextPage) fetchNextPage();
         }}
         onEndReachedThreshold={0.3}
         estimatedItemSize={140}
@@ -51,6 +57,13 @@ export default function FeedScreen() {
             onRefresh={refetch}
             tintColor={colors.accent}
           />
+        }
+        ListFooterComponent={
+          isFetchingNextPage ? (
+            <View style={styles.footer}>
+              <ActivityIndicator color={colors.accent} />
+            </View>
+          ) : null
         }
         ListEmptyComponent={
           !isLoading ? (
@@ -79,5 +92,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
     lineHeight: 24,
+  },
+  footer: {
+    paddingVertical: 24,
+    alignItems: 'center',
   },
 });

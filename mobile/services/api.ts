@@ -27,6 +27,7 @@ export interface UnseenResponse {
   articles: Article[];
   total_unseen: number;
   has_more: boolean;
+  next_offset: number;
 }
 
 export interface Source {
