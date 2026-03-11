@@ -54,7 +54,7 @@ export default function PricingPage() {
 
     return (
         <div className="max-w-4xl mx-auto">
-            <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline mb-6">
+            <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline mb-6">
                 <ArrowLeft className="w-4 h-4" /> {t('pricing.backToFeed')}
             </Link>
 
@@ -95,8 +95,8 @@ export default function PricingPage() {
                             <div
                                 key={plan.id}
                                 className={`relative bg-[var(--color-surface-card)] rounded-2xl border p-6 flex flex-col ${isPopular
-                                        ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-lg'
-                                        : 'border-[var(--color-border)]'
+                                    ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-lg'
+                                    : 'border-[var(--color-border)]'
                                     }`}
                             >
                                 {isPopular && (
@@ -153,8 +153,8 @@ export default function PricingPage() {
                                         onClick={() => handleUpgrade(plan.id)}
                                         disabled={checkoutLoading === plan.id}
                                         className={`w-full py-2.5 text-sm font-medium rounded-xl transition-colors duration-150 flex items-center justify-center gap-2 min-h-[44px] ${isPopular
-                                                ? 'bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90'
-                                                : 'bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)]'
+                                            ? 'bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90'
+                                            : 'bg-[var(--color-surface)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)]'
                                             } disabled:opacity-50`}
                                     >
                                         {checkoutLoading === plan.id ? (

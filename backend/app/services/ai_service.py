@@ -99,18 +99,36 @@ async def multi_angle_summary(
 ) -> Optional[tuple[str, list[int]]]:
     """Returns (summary_text, source_paragraph_indices_used)."""
     angle_instructions = {
-        SummaryAngle.SUMMARY: "Write a neutral 2–3 sentence summary.",
-        SummaryAngle.CONTEXT: "In 2–3 sentences, explain the background context a reader needs.",
-        SummaryAngle.IMPLICATIONS: "In 2–3 sentences, explain what this means and why it matters.",
-        SummaryAngle.COUNTERPOINT: "In 2–3 sentences, present the strongest alternative or opposing perspective.",
+        SummaryAngle.SUMMARY: (
+            "Write a concise, well-structured summary of the article in 3–5 sentences. "
+            "Use **bold** for key entities, dates, numbers, and critical facts. "
+            "If the article references URLs or links, include them as Markdown links [text](url). "
+            "Use bullet points (•) for lists of 3+ items."
+        ),
+        SummaryAngle.CONTEXT: (
+            "In 3–5 sentences, explain the background context a reader needs to understand this article. "
+            "Use **bold** for key names, organizations, and dates. "
+            "Reference any relevant URLs from the article as Markdown links."
+        ),
+        SummaryAngle.IMPLICATIONS: (
+            "In 3–5 sentences, explain what this means and why it matters. "
+            "Use **bold** for key consequences and stakeholders. "
+            "If applicable, mention relevant sources or links from the article."
+        ),
+        SummaryAngle.COUNTERPOINT: (
+            "In 3–5 sentences, present the strongest alternative or opposing perspective. "
+            "Use **bold** for key counterarguments and sources. "
+            "Be fair and balanced — present the counterpoint without dismissing it."
+        ),
     }
     system = (
         f"{angle_instructions[angle]} "
+        f"Use Markdown formatting throughout. "
         f'Return JSON: {{"summary": "...", "paragraphs_used": [0, 2, 5]}}. '
         f"Language: {language}."
     )
     result = await _chat_json(
-        system=system, user=plaintext[:6000], temperature=0.3, max_tokens=300
+        system=system, user=plaintext[:6000], temperature=0.3, max_tokens=500
     )
     if not result:
         return None
@@ -163,14 +181,19 @@ async def generate_draft(prompt: str, context: str) -> Optional[tuple[str, dict]
         return None
 
 
-async def answer_question(plaintext: str, question: str) -> Optional[str]:
+async def answer_question(
+    plaintext: str, question: str, language: str = "en"
+) -> Optional[str]:
     """Answer a user question grounded in an article's content."""
     return await _chat(
         system=(
             "You are a helpful assistant that answers questions about a news article. "
             "Base your answer ONLY on the article text provided. "
             "If the article does not contain enough information to answer, say so. "
-            "Be concise and cite relevant parts of the article."
+            "Use **bold** for key facts, names, and numbers. "
+            "Use Markdown formatting for readability — bullet points for lists, "
+            "and [links](url) when referencing URLs from the article. "
+            f"Respond in the following language: {language}."
         ),
         user=f"ARTICLE:\n{plaintext[:6000]}\n\nQUESTION:\n{question}",
         temperature=0.2,
@@ -178,7 +201,7 @@ async def answer_question(plaintext: str, question: str) -> Optional[str]:
     )
 
 
-async def answer_question_stream(plaintext: str, question: str):
+async def answer_question_stream(plaintext: str, question: str, language: str = "en"):
     """Stream an answer to a user question about an article. Yields text chunks."""
     if not _has_valid_key():
         return
@@ -192,7 +215,10 @@ async def answer_question_stream(plaintext: str, question: str):
                         "You are a helpful assistant that answers questions about a news article. "
                         "Base your answer ONLY on the article text provided. "
                         "If the article does not contain enough information to answer, say so. "
-                        "Be concise and cite relevant parts of the article."
+                        "Use **bold** for key facts, names, and numbers. "
+                        "Use Markdown formatting for readability — bullet points for lists, "
+                        "and [links](url) when referencing URLs from the article. "
+                        f"Respond in the following language: {language}."
                     ),
                 },
                 {
@@ -216,13 +242,33 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
     """Stream a multi-angle summary. Yields text chunks."""
     if not _has_valid_key():
         return
+    formatting = (
+        "Use **bold** for key entities, dates, and numbers. "
+        "Include Markdown links [text](url) when the article mentions specific URLs. "
+        "Use bullet points (- ) when listing 3 or more items."
+    )
     angle_instructions = {
-        SummaryAngle.SUMMARY: "Write a neutral 2–3 sentence summary.",
-        SummaryAngle.CONTEXT: "In 2–3 sentences, explain the background context a reader needs.",
-        SummaryAngle.IMPLICATIONS: "In 2–3 sentences, explain what this means and why it matters.",
-        SummaryAngle.COUNTERPOINT: "In 2–3 sentences, present the strongest alternative or opposing perspective.",
+        SummaryAngle.SUMMARY: (
+            "Write a concise, neutral summary (3–5 sentences) of the article. "
+            "Highlight the **who**, **what**, **when**, **where**, and **why**. "
+            + formatting
+        ),
+        SummaryAngle.CONTEXT: (
+            "Explain the background context a reader needs to understand this article (3–5 sentences). "
+            "Reference relevant history, prior events, or related developments. "
+            + formatting
+        ),
+        SummaryAngle.IMPLICATIONS: (
+            "Explain what this means going forward and why it matters (3–5 sentences). "
+            "Highlight potential consequences, affected stakeholders, and broader significance. "
+            + formatting
+        ),
+        SummaryAngle.COUNTERPOINT: (
+            "Present the strongest alternative or opposing perspective (3–5 sentences). "
+            "Fairly represent dissenting views, caveats, or criticisms. " + formatting
+        ),
     }
-    system = f"{angle_instructions[angle]} Language: {language}."
+    system = f"{angle_instructions[angle]} Respond in {language}."
     try:
         stream = await client.chat.completions.create(
             model=settings.OPENAI_MODEL,
@@ -231,7 +277,7 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
                 {"role": "user", "content": plaintext[:6000]},
             ],
             temperature=0.3,
-            max_tokens=300,
+            max_tokens=500,
             stream=True,
         )
         async for chunk in stream:

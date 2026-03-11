@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { getBookmarks, toggleBookmark } from '../../lib/api'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
@@ -53,6 +54,7 @@ function TrustBadge({ score }: { score: number | null }) {
 }
 
 export default function BookmarksPage() {
+  const { t } = useTranslation()
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -81,8 +83,8 @@ export default function BookmarksPage() {
     <div>
       <div className="flex items-end justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">Saved Articles</h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{articles.length} bookmarked</p>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('bookmarks.title')}</h1>
+          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('bookmarks.count', { count: articles.length })}</p>
         </div>
         <button onClick={loadBookmarks} disabled={loading} className="p-2 text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors disabled:opacity-50" aria-label="Refresh">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -115,9 +117,9 @@ export default function BookmarksPage() {
           <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
             <BookmarkIcon className="w-8 h-8 text-[var(--color-ai-accent)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">No saved articles</h3>
-          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">Bookmark articles from the feed to save them for later reading.</p>
-          <Link to="/" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]">Browse Feed</Link>
+          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('bookmarks.empty')}</h3>
+          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{t('bookmarks.emptyDesc')}</p>
+          <Link to="/feeds" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]">{t('bookmarks.browse')}</Link>
         </div>
       ) : (
         <div className="space-y-3">
@@ -135,26 +137,26 @@ export default function BookmarksPage() {
                 </Link>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1.5 flex-wrap text-xs">
-                    <span className="font-semibold text-[var(--color-ai-accent)]">{article.source_name || 'Unknown'}</span>
+                    <span className="font-semibold text-[var(--color-ai-accent)]">{article.source_name || t('common.unknown')}</span>
                     <span className="text-[var(--color-border-hover)]">·</span>
                     <span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><Clock className="w-3 h-3" />{article.published_at ? timeAgo(article.published_at) : timeAgo(article.ingested_at)}</span>
                     {article.reading_time_minutes != null && (
-                      <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3 h-3" />{article.reading_time_minutes} min</span></>
+                      <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}</span></>
                     )}
                     <TrustBadge score={article.trust_score} />
                   </div>
                   <Link to={`/article/${article.id}`} className="block">
-                    <h2 className="text-base font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2">{article.title || 'Untitled'}</h2>
+                    <h2 className="text-base font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2">{article.title || t('common.untitled')}</h2>
                   </Link>
                   {article.extractive_summary && <p className="text-sm text-[var(--color-text-secondary)] mt-1.5 line-clamp-2 leading-relaxed">{article.extractive_summary}</p>}
                   <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-surface)]">
                     <div className="flex items-center gap-3">
-                      <Link to={`/article/${article.id}`} className="text-xs font-medium text-[var(--color-ai-accent)] flex items-center gap-1">Read <ChevronRight className="w-3 h-3" /></Link>
+                      <Link to={`/article/${article.id}`} className="text-xs font-medium text-[var(--color-ai-accent)] flex items-center gap-1">{t('bookmarks.read')} <ChevronRight className="w-3 h-3" /></Link>
                       {article.angles_available.length > 0 && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 px-2 py-0.5 rounded-md"><Sparkles className="w-3 h-3" /> AI</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 px-2 py-0.5 rounded-md"><Sparkles className="w-3 h-3" /> {t('common.ai')}</span>
                       )}
                     </div>
-                    <button onClick={() => handleRemoveBookmark(article.id)} className="p-1.5 rounded-lg text-[var(--color-ai-accent)] hover:text-[var(--color-trust-low)] hover:bg-red-50 transition-colors" title="Remove bookmark">
+                    <button onClick={() => handleRemoveBookmark(article.id)} className="p-1.5 rounded-lg text-[var(--color-ai-accent)] hover:text-[var(--color-trust-low)] hover:bg-red-50 transition-colors" title={t('bookmarks.removeBookmark')}>
                       <BookmarkCheck className="w-4 h-4" />
                     </button>
                   </div>

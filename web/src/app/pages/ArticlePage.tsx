@@ -7,7 +7,7 @@ import {
   ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
   Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
   Bookmark, BookmarkCheck, Globe, ExternalLink, MessageCircle, Send, Loader2, FileText,
-  Copy, Check, User as UserIcon, Bot
+  Copy, Check, User as UserIcon, Bot, Languages, MoreHorizontal, Share2, Download
 } from 'lucide-react'
 
 const ANGLES = ['summary', 'context', 'implications', 'counterpoint'] as const
@@ -118,8 +118,82 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-export default function ArticlePage() {
+function SummaryActions({ text, title, articleId }: { text: string; title: string; articleId: string }) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const shareUrl = `${window.location.origin}/article/${articleId}`
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    if (open) document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => { setCopied(false); setOpen(false) }, 1200)
+    }).catch(() => { })
+  }
+
+  const handleShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text: title, url: shareUrl })
+      } catch { /* user cancelled */ }
+    } else {
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        setCopied(true)
+        setTimeout(() => { setCopied(false); setOpen(false) }, 1200)
+      }).catch(() => { })
+    }
+    setOpen(false)
+  }
+
+  const handleExportPDF = () => {
+    const win = window.open('', '_blank')
+    if (!win) return
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px;color:#222;line-height:1.8}h1{font-size:1.4em;margin-bottom:.5em}p{margin:.8em 0}strong{font-weight:700}ul{padding-left:1.2em}li{margin:.4em 0}@media print{body{margin:20px}}</style></head><body><h1>${title}</h1>${text.split('\n').map(l => `<p>${l}</p>`).join('')}<script>window.print()</script></body></html>`)
+    win.document.close()
+    setOpen(false)
+  }
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        onClick={() => setOpen(!open)}
+        className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+        aria-label="Summary actions"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg py-1.5 z-50 min-w-[160px]">
+          <button onClick={handleCopy} className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors">
+            {copied ? <Check className="w-3.5 h-3.5 text-[var(--color-trust-high)]" /> : <Copy className="w-3.5 h-3.5" />}
+            {copied ? t('article.copied') : t('article.copy')}
+          </button>
+          <button onClick={handleShare} className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors">
+            <Share2 className="w-3.5 h-3.5" />
+            {t('article.share')}
+          </button>
+          <button onClick={handleExportPDF} className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors">
+            <Download className="w-3.5 h-3.5" />
+            {t('article.exportPDF')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function ArticlePage() {
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const [article, setArticle] = useState<ArticleData | null>(null)
@@ -140,6 +214,7 @@ export default function ArticlePage() {
   const [streamingText, setStreamingText] = useState('')
   const [relatedArticles, setRelatedArticles] = useState<any[]>([])
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
+  const [summaryLang, setSummaryLang] = useState(i18n.language?.startsWith('vi') ? 'vi' : 'en')
   const qaBottomRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll chat to bottom whenever messages change
@@ -189,7 +264,7 @@ export default function ArticlePage() {
       autoLoadedRef.current = true
       loadSummary('summary')
     }
-  }, [article])
+  }, [article, summaryLang])
   useEffect(() => {
     if (!id) return
     dwellStartRef.current = Date.now()
@@ -225,9 +300,10 @@ export default function ArticlePage() {
           (error) => {
             if (error.includes('limit') || error.includes('429')) setUsageLimitHit(true)
           },
+          summaryLang,
         )
       } else {
-        const data = await getArticleSummary(id, angle)
+        const data = await getArticleSummary(id, angle, summaryLang)
         setSummaries((prev) => ({ ...prev, [angle]: data }))
       }
     } catch (err: any) {
@@ -288,12 +364,13 @@ export default function ArticlePage() {
             })
           }
         },
+        summaryLang,
       )
     } catch (err: any) {
       // If stream endpoint failed entirely (e.g. 404/503), fall back to non-streaming
       if (!streamSucceeded) {
         try {
-          const data = await askAboutArticle(id, question)
+          const data = await askAboutArticle(id, question, summaryLang)
           setQaMessages((prev) => {
             const updated = [...prev]
             // Replace the empty placeholder with the full response
@@ -337,7 +414,7 @@ export default function ArticlePage() {
   if (error || !article) {
     return (
       <div className="max-w-2xl mx-auto">
-        <Link to="/" className="text-sm text-[var(--color-ai-accent)] flex items-center gap-1 mb-6 hover:underline">
+        <Link to="/feeds" className="text-sm text-[var(--color-ai-accent)] flex items-center gap-1 mb-6 hover:underline">
           <ArrowLeft className="w-4 h-4" /> Back to feed
         </Link>
         <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100" role="alert">
@@ -354,7 +431,7 @@ export default function ArticlePage() {
     <div className="max-w-2xl mx-auto">
       {/* Back + bookmark bar */}
       <div className="flex items-center justify-between mb-6">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
+        <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
           <ArrowLeft className="w-4 h-4" /> Back to feed
         </Link>
         <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? 'Remove bookmark' : 'Save for later'}>
@@ -392,7 +469,7 @@ export default function ArticlePage() {
 
         {article.trust_score != null && (
           <div className="flex items-center gap-3">
-            <span className="text-xs text-[var(--color-text-tertiary)]">Source trust</span>
+            <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.sourceTrust')}</span>
             <TrustGauge score={article.trust_score} />
           </div>
         )}
@@ -401,8 +478,8 @@ export default function ArticlePage() {
       {/* View mode tabs: Summary | Original */}
       <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
         {([
-          { key: 'summary' as ViewTab, icon: Sparkles, label: 'Summary' },
-          { key: 'original' as ViewTab, icon: Globe, label: 'Original' },
+          { key: 'summary' as ViewTab, icon: Sparkles, label: t('article.summary') },
+          { key: 'original' as ViewTab, icon: Globe, label: t('article.original') },
         ]).map(({ key, icon: Icon, label }) => (
           <button key={key} onClick={() => {
             setViewTab(key)
@@ -416,16 +493,52 @@ export default function ArticlePage() {
       {/* ── SUMMARY VIEW ── */}
       {viewTab === 'summary' && (
         <div className="mb-8">
-          {/* Angle sub-tabs */}
-          {hasAngles && (
-            <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-3">
-              {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
-                <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
-                  {ANGLE_LABELS[angle]}
-                </button>
-              ))}
+          {/* Angle sub-tabs + language selector */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            {hasAngles && (
+              <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit">
+                {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
+                  <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
+                    {ANGLE_LABELS[angle] || t(`article.${angle}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex items-center gap-1.5">
+              <Languages className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+              <select
+                value={summaryLang}
+                onChange={(e) => {
+                  setSummaryLang(e.target.value)
+                  setSummaries({})
+                  setStreamingText('')
+                  autoLoadedRef.current = false
+                }}
+                className="text-xs bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              >
+                <option value="en">English</option>
+                <option value="vi">Tiếng Việt</option>
+                <option value="zh">中文 (简体)</option>
+                <option value="zh-TW">中文 (繁體)</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+                <option value="es">Español</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="pt">Português</option>
+                <option value="ru">Русский</option>
+                <option value="ar">العربية</option>
+                <option value="hi">हिन्दी</option>
+                <option value="th">ไทย</option>
+                <option value="id">Bahasa Indonesia</option>
+                <option value="it">Italiano</option>
+                <option value="nl">Nederlands</option>
+                <option value="pl">Polski</option>
+                <option value="tr">Türkçe</option>
+                <option value="uk">Українська</option>
+              </select>
             </div>
-          )}
+          </div>
 
           {/* Summary card */}
           <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
@@ -438,13 +551,13 @@ export default function ArticlePage() {
                     </div>
                     <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Generating…</span>
+                      <span>{t('article.generating')}</span>
                     </div>
                   </div>
                 ) : (
                   <div className="flex items-center gap-3 justify-center">
                     <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                    <span className="text-sm text-[var(--color-text-tertiary)]">Generating AI summary…</span>
+                    <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
                   </div>
                 )}
               </div>
@@ -456,14 +569,17 @@ export default function ArticlePage() {
                 <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
                   <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)]">
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span className="font-medium">AI Summary</span>
-                    <span className="text-[var(--color-text-tertiary)]">· {ANGLE_DESCRIPTIONS[activeAngle]}</span>
+                    <span className="font-medium">{t('article.aiSummary')}</span>
+                    <span className="text-[var(--color-text-tertiary)]">· {t(`article.summaryAngleDesc.${activeAngle}`)}</span>
                   </div>
-                  {currentSummary.confidence != null && (
-                    <span className="text-[10px] text-[var(--color-text-tertiary)]">
-                      {Math.round(currentSummary.confidence * 100)}% confidence · {currentSummary.model}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {currentSummary.confidence != null && (
+                      <span className="text-[10px] text-[var(--color-text-tertiary)]">
+                        {Math.round(currentSummary.confidence * 100)}% confidence
+                      </span>
+                    )}
+                    <SummaryActions text={currentSummary.text} title={article?.title || ''} articleId={id || ''} />
+                  </div>
                 </div>
               </div>
             ) : usageLimitHit ? (
@@ -477,18 +593,18 @@ export default function ArticlePage() {
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
                   <FileText className="w-3.5 h-3.5" />
-                  <span className="font-medium">Key Facts</span>
+                  <span className="font-medium">{t('article.keyFacts')}</span>
                 </div>
                 <FormalizedSummary text={article.extractive_summary} />
                 <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
-                  <span className="text-xs text-[var(--color-text-tertiary)]">Generating AI summary…</span>
+                  <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
                 </div>
               </div>
             ) : (
               <div className="flex items-center gap-3 justify-center py-4">
                 <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                <span className="text-sm text-[var(--color-text-tertiary)]">Generating AI summary…</span>
+                <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
               </div>
             )}
           </div>
@@ -510,7 +626,7 @@ export default function ArticlePage() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg shrink-0 ml-3 transition-colors"
             >
-              <ExternalLink className="w-3 h-3" /> Open source
+              <ExternalLink className="w-3 h-3" /> {t('article.openSource')}
             </a>
           </div>
 
@@ -519,7 +635,7 @@ export default function ArticlePage() {
             {iframeState === 'loading' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--color-surface-card)] z-10 gap-3">
                 <Loader2 className="w-6 h-6 animate-spin text-[var(--color-ai-accent)]" />
-                <p className="text-sm text-[var(--color-text-tertiary)]">Loading article source…</p>
+                <p className="text-sm text-[var(--color-text-tertiary)]">{t('article.loadingSource')}</p>
               </div>
             )}
 
@@ -531,10 +647,10 @@ export default function ArticlePage() {
                 </div>
                 <div>
                   <h3 className="text-base font-semibold text-[var(--color-text-primary)] mb-1">
-                    Can't display this page inline
+                    {t('article.cantDisplayInline')}
                   </h3>
                   <p className="text-sm text-[var(--color-text-secondary)] max-w-xs mx-auto leading-relaxed">
-                    This site blocks embedded previews (X-Frame-Options or Content Security Policy). You'll need to read it in a new tab.
+                    {t('article.siteBlocksEmbed')}
                   </p>
                 </div>
                 <a
@@ -543,7 +659,7 @@ export default function ArticlePage() {
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 rounded-xl transition-colors shadow-sm"
                 >
-                  <ExternalLink className="w-4 h-4" /> Open in browser
+                  <ExternalLink className="w-4 h-4" /> {t('article.openBrowser')}
                 </a>
                 <p className="text-[11px] text-[var(--color-text-tertiary)]">
                   Source: <span className="font-medium">{article.source_name}</span>
@@ -584,7 +700,7 @@ export default function ArticlePage() {
 
           {iframeState === 'loaded' && (
             <p className="text-center text-[11px] text-[var(--color-text-tertiary)] mt-2">
-              Displaying original source — some interactive features may not work. <a href={article.canonical_url || article.url} target="_blank" rel="noopener noreferrer" className="text-[var(--color-ai-accent)] hover:underline">Open full page →</a>
+              {t('article.displayingOriginal')} <a href={article.canonical_url || article.url} target="_blank" rel="noopener noreferrer" className="text-[var(--color-ai-accent)] hover:underline">{t('article.openFullPage')}</a>
             </p>
           )}
         </div>
@@ -595,8 +711,8 @@ export default function ArticlePage() {
         <div className="mb-8">
           <button onClick={() => setShowAnchors(!showAnchors)} className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)] mb-3 hover:text-[var(--color-ai-accent)] transition-colors min-h-[44px]" aria-expanded={showAnchors}>
             <AnchorIcon className="w-4 h-4 text-[var(--color-ai-accent)]" />
-            Source Anchors
-            <span className="text-xs font-normal text-[var(--color-text-tertiary)]">({anchors.length} sources)</span>
+            {t('article.sourceAnchors')}
+            <span className="text-xs font-normal text-[var(--color-text-tertiary)]">({anchors.length} {t('article.sources')})</span>
             {showAnchors ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
           </button>
           {showAnchors && (
@@ -618,8 +734,8 @@ export default function ArticlePage() {
           <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
             <MessageCircle className="w-4 h-4 text-[var(--color-ai-accent)]" />
           </div>
-          <span className="text-sm font-bold text-[var(--color-text-primary)]">Ask about this article</span>
-          <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">AI</span>
+          <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.askQuestion')}</span>
+          <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
         </div>
 
         {/* Chat history */}
@@ -706,7 +822,7 @@ export default function ArticlePage() {
               type="text"
               value={qaInput}
               onChange={(e) => setQaInput(e.target.value)}
-              placeholder="Ask anything about this article…"
+              placeholder={t('article.askPlaceholder')}
               maxLength={500}
               className="flex-1 px-4 py-3 text-sm bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
               disabled={qaLoading || usageLimitHit}
@@ -739,8 +855,8 @@ export default function ArticlePage() {
             <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
               <BookOpen className="w-4 h-4 text-[var(--color-ai-accent)]" />
             </div>
-            <span className="text-sm font-bold text-[var(--color-text-primary)]">Read Next</span>
-            <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium">{relatedArticles.length} related</span>
+            <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.readNext')}</span>
+            <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium">{t('article.related', { count: relatedArticles.length })}</span>
           </div>
           <div className="space-y-2">
             {relatedArticles.map((related: any) => (
@@ -755,7 +871,7 @@ export default function ArticlePage() {
                   )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
-                      {related.title || 'Untitled'}
+                      {related.title || t('common.untitled')}
                     </p>
                     <div className="flex items-center gap-2 mt-1.5 text-[11px] text-[var(--color-text-tertiary)]">
                       {related.source_name && <span className="font-medium text-[var(--color-ai-accent)]">{related.source_name}</span>}
@@ -770,13 +886,13 @@ export default function ArticlePage() {
                       {related.reading_time_minutes != null && (
                         <>
                           <span>·</span>
-                          <span>{related.reading_time_minutes} min</span>
+                          <span>{related.reading_time_minutes} {t('common.min')}</span>
                         </>
                       )}
                       {related.similarity != null && (
                         <>
                           <span>·</span>
-                          <span className="text-[var(--color-ai-accent)]">{Math.round(related.similarity * 100)}% similar</span>
+                          <span className="text-[var(--color-ai-accent)]">{t('article.similarity', { pct: Math.round(related.similarity * 100) })}</span>
                         </>
                       )}
                     </div>
@@ -791,7 +907,7 @@ export default function ArticlePage() {
       {/* Bottom bar */}
       <div className="flex items-center gap-3 pt-6 border-t border-[var(--color-border)]">
         <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-          <Eye className="w-3.5 h-3.5" /> Marked as seen
+          <Eye className="w-3.5 h-3.5" /> {t('article.markedSeen')}
         </span>
       </div>
     </div>

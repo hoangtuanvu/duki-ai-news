@@ -164,7 +164,7 @@ export default function Layout() {
           <div className="flex h-14 items-center justify-between">
             {/* Left: Brand + nav */}
             <div className="flex items-center gap-8">
-              <NavLink to="/" className="flex items-center gap-2.5 group">
+              <NavLink to="/landing" className="flex items-center gap-2.5 group">
                 <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)] flex items-center justify-center shadow-sm">
                   <Newspaper className="w-4 h-4 text-white" />
                 </div>
@@ -173,7 +173,7 @@ export default function Layout() {
                 </span>
               </NavLink>
               <nav className="hidden sm:flex items-center gap-0.5" role="navigation" aria-label="Main">
-                <NavLink to="/" className={navLink} end>
+                <NavLink to="/feeds" className={navLink} end>
                   <Newspaper className="w-4 h-4" /> {t('nav.feed')}
                 </NavLink>
                 <NavLink to="/sources" className={navLink}>
@@ -263,7 +263,7 @@ export default function Layout() {
                               onClick={() => handleDismissNotif(selectedNotif.id)}
                               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-1.5 rounded-lg transition-colors"
                             >
-                              <Trash2 className="w-3 h-3" /> Dismiss
+                              <Trash2 className="w-3 h-3" /> {t('layout.dismiss')}
                             </button>
                           </div>
                         </div>
@@ -289,7 +289,7 @@ export default function Layout() {
                             )}
                             {notifications.length > 0 && (
                               <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors">
-                                Clear all
+                                {t('layout.clearAll')}
                               </button>
                             )}
                           </div>
@@ -343,7 +343,7 @@ export default function Layout() {
                                       <button
                                         onClick={(e) => handleDismissNotif(notif.id, e)}
                                         className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-0 group-hover:opacity-100"
-                                        title="Dismiss"
+                                        title={t('layout.dismiss')}
                                       >
                                         <X className="w-3 h-3" />
                                       </button>
@@ -381,7 +381,7 @@ export default function Layout() {
                 {profileOpen && (
                   <div className="absolute right-0 mt-1 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg py-1 z-50">
                     <div className="px-3 py-2 border-b border-[var(--color-border)]">
-                      <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.name || 'User'}</p>
+                      <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
                       <p className="text-xs text-[var(--color-text-tertiary)] truncate">{user?.email}</p>
                     </div>
                     <button
@@ -422,10 +422,10 @@ export default function Layout() {
       >
         <div className="flex justify-around py-1.5">
           {[
-            { to: '/', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
             { to: '/sources', icon: Rss, label: t('nav.sources') },
             { to: '/bookmarks', icon: Bookmark, label: t('nav.saved') },
-            { to: '/newsforge', icon: PenTool, label: 'Forge' },
+            { to: '/newsforge', icon: PenTool, label: t('layout.forge') },
             { to: '/profile', icon: Settings, label: t('nav.settings') },
           ].map(({ to, icon: Icon, label, end }) => (
             <NavLink

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { getUnseenArticles, getUnseenCount, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest } from '../../lib/api'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
@@ -69,6 +70,7 @@ function UnseenDot() {
 }
 
 export default function FeedPage() {
+  const { t } = useTranslation()
   const [articles, setArticles] = useState<Article[]>([])
   const [totalUnseen, setTotalUnseen] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -206,13 +208,13 @@ export default function FeedPage() {
         setArticles((prev) => prev.filter((a) => a.source_id !== article.source_id))
         setDigestArticles((prev) => prev.filter((a) => a.source_id !== article.source_id))
         setFollowedSources((prev) => { const s = new Set(prev); s.delete(article.source_id); return s })
-        showFeedbackToast(`"${article.source_name || 'Source'}" hidden from your feed`, 'warn')
+        showFeedbackToast(`"${article.source_name || 'Source'}" ${t('feed.sourceHidden')}`, 'warn')
       } else if (action === 'less_like_this') {
         setArticles((prev) => prev.filter((a) => a.id !== article.id))
-        showFeedbackToast('Got it — fewer like this', 'info')
+        showFeedbackToast(t('feed.fewerLikeThis'), 'info')
       } else if (action === 'more_like_this') {
         setLikedArticleIds((prev) => { const s = new Set(prev); s.add(article.id); return s })
-        showFeedbackToast('More like this noted! Feed personalizing…', 'success')
+        showFeedbackToast(t('feed.moreLikeNoted'), 'success')
       }
       if (action !== 'more_like_this') {
         setTotalUnseen((prev) => Math.max(0, prev - 1))
@@ -276,8 +278,8 @@ export default function FeedPage() {
       {feedbackToast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
           <div className={`flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-xl text-sm font-medium text-white transition-all ${feedbackToast.type === 'success' ? 'bg-[var(--color-trust-high)]'
-              : feedbackToast.type === 'warn' ? 'bg-[var(--color-trust-mid)]'
-                : 'bg-[var(--color-ai-accent)]'
+            : feedbackToast.type === 'warn' ? 'bg-[var(--color-trust-mid)]'
+              : 'bg-[var(--color-ai-accent)]'
             }`}>
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             {feedbackToast.message}
@@ -298,8 +300,8 @@ export default function FeedPage() {
           </span>
           <TrendingUp className="w-4 h-4" />
           {newArticlesCount === 1
-            ? '1 new article just arrived for you — tap to load'
-            : `${newArticlesCount} new articles just arrived for you — tap to load`}
+            ? t('feed.newArticle')
+            : t('feed.newArticlesPlural', { count: newArticlesCount })}
           <RefreshCw className="w-3.5 h-3.5 opacity-70" />
         </button>
       )}
@@ -313,8 +315,8 @@ export default function FeedPage() {
           >
             <div className="flex items-center gap-2">
               <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
-              <span className="text-sm font-semibold text-[var(--color-text-primary)]">Smart Digest</span>
-              <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">Top {digestArticles.length} picks for you</span>
+              <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.smartDigest')}</span>
+              <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">{t('feed.topPicks', { count: digestArticles.length })}</span>
             </div>
             {showDigest ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
           </button>
@@ -348,22 +350,22 @@ export default function FeedPage() {
       {/* Header */}
       <div className="flex items-end justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">Unseen Feed</h1>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
           <p className="text-sm text-[var(--color-text-tertiary)] mt-1 flex items-center gap-2">
             {totalUnseen > 0 && <UnseenDot />}
-            {totalUnseen} unseen {totalUnseen === 1 ? 'article' : 'articles'}
+            {totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
           {selectMode && selectedIds.size > 0 && (
             <button onClick={handleBulkMarkSeen} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg min-h-[36px]">
-              <EyeOff className="w-3.5 h-3.5" /> Mark {selectedIds.size} seen
+              <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
             </button>
           )}
-          <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title="Select mode">
+          <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')}>
             <CheckSquare className="w-4 h-4" />
           </button>
-          <button onClick={() => setShowFilters(!showFilters)} className={`p-2 rounded-lg transition-colors ${showFilters ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title="Sort & filter">
+          <button onClick={() => setShowFilters(!showFilters)} className={`p-2 rounded-lg transition-colors ${showFilters ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.sortFilter')}>
             <SlidersHorizontal className="w-4 h-4" />
           </button>
           <button onClick={loadArticles} disabled={loading} className="p-2 text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors disabled:opacity-50" aria-label="Refresh">
@@ -375,7 +377,7 @@ export default function FeedPage() {
       {/* Search */}
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-tertiary)]" />
-        <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} placeholder="Search articles..." className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-shadow" />
+        <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} placeholder={t('feed.search')} className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-shadow" />
         {searchQuery && (
           <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
             <X className="w-4 h-4" />
@@ -389,29 +391,29 @@ export default function FeedPage() {
           <div className="flex items-center gap-2">
             <ArrowUpDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />
             <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
-              <option value="date">Date</option>
-              <option value="trust">Trust Score</option>
-              <option value="relevance">For You</option>
+              <option value="date">{t('feed.sortDate')}</option>
+              <option value="trust">{t('feed.sortTrust')}</option>
+              <option value="relevance">{t('feed.sortRelevance')}</option>
             </select>
             <button onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')} className="text-xs px-2 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
-              {sortOrder === 'desc' ? '↓ Newest' : '↑ Oldest'}
+              {sortOrder === 'desc' ? t('feed.newest') : t('feed.oldest')}
             </button>
           </div>
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-[var(--color-text-tertiary)]" />
             <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
-              <option value="">All Sources</option>
+              <option value="">{t('feed.filterSource')}</option>
               {sources.map((s) => (<option key={s.id} value={s.id}>{s.name || s.url}</option>))}
             </select>
-            {filterSource && <button onClick={() => setFilterSource('')} className="text-xs text-[var(--color-ai-accent)]">Clear</button>}
+            {filterSource && <button onClick={() => setFilterSource('')} className="text-xs text-[var(--color-ai-accent)]">{t('feed.clear')}</button>}
           </div>
         </div>
       )}
 
       {searchResults && (
         <div className="flex items-center gap-2 mb-4 text-sm text-[var(--color-text-secondary)]">
-          <Search className="w-4 h-4" /> {searchResults.length} result{searchResults.length !== 1 ? 's' : ''} for "{searchQuery}"
-          <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="text-[var(--color-ai-accent)] text-xs ml-2">Clear</button>
+          <Search className="w-4 h-4" /> {t('feed.resultsFor', { count: searchResults.length, query: searchQuery })}
+          <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="text-[var(--color-ai-accent)] text-xs ml-2">{t('feed.clear')}</button>
         </div>
       )}
 
@@ -441,9 +443,9 @@ export default function FeedPage() {
           <div className="w-16 h-16 rounded-2xl bg-[var(--color-trust-high)]/8 flex items-center justify-center mx-auto mb-5">
             <CheckCircle2 className="w-8 h-8 text-[var(--color-trust-high)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? 'No results found' : 'All caught up!'}</h3>
-          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? 'Try different keywords.' : "You've seen everything."}</p>
-          {!searchResults && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> Add Sources</Link>}
+          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
+          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
+          {!searchResults && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
         </div>
       ) : (
         <div className="space-y-3" aria-live="polite">
@@ -468,7 +470,7 @@ export default function FeedPage() {
               {article.is_paywalled && (
                 <div className="absolute top-3 right-3 z-10">
                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--color-trust-mid)]/10 text-[var(--color-trust-mid)] border border-[var(--color-trust-mid)]/20 tracking-wide uppercase">
-                    Paywall
+                    {t('feed.paywall')}
                   </span>
                 </div>
               )}
@@ -522,9 +524,9 @@ export default function FeedPage() {
                           ? 'text-[var(--color-trust-high)]'
                           : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
                           }`}
-                        title={followedSources.has(article.source_id) ? 'Unfollow source' : 'Follow source'}
+                        title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
                       >
-                        {article.source_name || 'Unknown'}
+                        {article.source_name || t('common.unknown')}
                         {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
                       </button>
                       <span className="text-[var(--color-border-hover)] text-xs">·</span>
@@ -536,7 +538,7 @@ export default function FeedPage() {
                         <>
                           <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
                           <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
-                            <BookOpen className="w-3 h-3" />{article.reading_time_minutes} min
+                            <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
                           </span>
                         </>
                       )}
@@ -546,7 +548,7 @@ export default function FeedPage() {
                     {/* Headline */}
                     <Link to={`/article/${article.id}`} className="block" onClick={(e) => selectMode && e.preventDefault()}>
                       <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
-                        {article.title || 'Untitled'}
+                        {article.title || t('common.untitled')}
                       </h2>
                     </Link>
 
@@ -566,7 +568,7 @@ export default function FeedPage() {
                             <button
                               key={topic}
                               onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
-                              title={following ? `Unfollow "${topic}"` : `Follow "${topic}"`}
+                              title={following ? t('feed.unfollowTopic') : t('feed.followTopic')}
                               className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-all duration-150 ${following
                                 ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
                                 : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
@@ -578,7 +580,7 @@ export default function FeedPage() {
                         })}
                         {article.angles_available.length > 0 && (
                           <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20 px-1.5 py-0.5 rounded-md">
-                            <Sparkles className="w-2.5 h-2.5" /> AI
+                            <Sparkles className="w-2.5 h-2.5" /> {t('common.ai')}
                           </span>
                         )}
                       </div>
@@ -590,7 +592,7 @@ export default function FeedPage() {
                 {!selectMode && article.recommendation_reasons && article.recommendation_reasons.length > 0 && (
                   <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)] px-0.5">
                     <Star className="w-3 h-3 text-[var(--color-trust-mid)] shrink-0" />
-                    <span className="font-medium text-[var(--color-text-secondary)]">Picked for you:</span>
+                    <span className="font-medium text-[var(--color-text-secondary)]">{t('feed.pickedForYou')}</span>
                     <span className="truncate">{article.recommendation_reasons[0]}</span>
                   </div>
                 )}
@@ -602,7 +604,7 @@ export default function FeedPage() {
                       to={`/article/${article.id}`}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
                     >
-                      Read more <ChevronRight className="w-3 h-3" />
+                      {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
                     </Link>
 
                     <div className="flex items-center gap-0.5">
@@ -613,7 +615,7 @@ export default function FeedPage() {
                           ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10'
                           : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
                           }`}
-                        title={likedArticleIds.has(article.id) ? 'Liked — noted!' : 'More like this'}
+                        title={likedArticleIds.has(article.id) ? t('feed.likedNoted') : t('feed.moreLikeThis')}
                         aria-label="More like this"
                       >
                         <ThumbsUp className={`w-3.5 h-3.5 ${likedArticleIds.has(article.id) ? 'fill-current' : ''}`} />
@@ -623,7 +625,7 @@ export default function FeedPage() {
                       <button
                         onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'less_like_this') }}
                         className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-mid)] hover:bg-[var(--color-trust-mid)]/8 active:scale-90 transition-all duration-150"
-                        title="Less like this"
+                        title={t('feed.lessLikeThis')}
                         aria-label="Less like this"
                       >
                         <ThumbsDown className="w-3.5 h-3.5" />
@@ -633,7 +635,7 @@ export default function FeedPage() {
                       <button
                         onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'hide_source') }}
                         className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 active:scale-90 transition-all duration-150"
-                        title={`Hide "${article.source_name || 'this source'}" from feed`}
+                        title={t('feed.hideSource')}
                         aria-label="Hide source"
                       >
                         <Ban className="w-3.5 h-3.5" />
@@ -646,7 +648,7 @@ export default function FeedPage() {
                           ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
                           : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/6'
                           }`}
-                        title={article.is_bookmarked ? 'Remove bookmark' : 'Save for later'}
+                        title={article.is_bookmarked ? t('feed.removeBookmark') : t('feed.bookmark')}
                         aria-label={article.is_bookmarked ? 'Remove bookmark' : 'Bookmark'}
                       >
                         {article.is_bookmarked ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
@@ -656,7 +658,7 @@ export default function FeedPage() {
                       <button
                         onClick={(e) => { e.stopPropagation(); handleMarkSeen(article.id) }}
                         className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                        title="Dismiss article"
+                        title={t('feed.dismiss')}
                         aria-label="Dismiss article"
                       >
                         <EyeOff className="w-3.5 h-3.5" />

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { getSources, createSource, triggerIngestion, deleteSource, unsubscribeSource, updateSource } from '../../lib/api'
 import {
   Plus, Rss, Shield, AlertCircle, CheckCircle, RefreshCw,
@@ -55,6 +56,7 @@ interface EditState {
 }
 
 export default function SourcesPage() {
+  const { t } = useTranslation()
   const [sources, setSources] = useState<Source[]>([])
   const [showAdd, setShowAdd] = useState(false)
   const [url, setUrl] = useState('')
@@ -92,7 +94,7 @@ export default function SourcesPage() {
     try {
       const source = await createSource(url, feedUrl || undefined, name || undefined)
       setSources((prev) => [source, ...prev])
-      setSuccess('Source added! Ingestion started in background.')
+      setSuccess(t('sources.added'))
       setUrl('')
       setFeedUrl('')
       setName('')
@@ -109,7 +111,7 @@ export default function SourcesPage() {
     setIngesting((prev) => new Set(prev).add(sourceId))
     try {
       await triggerIngestion(sourceId)
-      setSuccess('Ingestion triggered! Articles will appear shortly.')
+      setSuccess(t('sources.ingestionTriggered'))
       setTimeout(() => setSuccess(''), 5000)
     } catch (err: any) {
       setError(err.message)
@@ -127,7 +129,7 @@ export default function SourcesPage() {
       await deleteSource(sourceId)
       setSources((prev) => prev.filter((s) => s.id !== sourceId))
       setConfirmDelete(null)
-      setSuccess('Source deleted successfully.')
+      setSuccess(t('sources.deleted'))
       setTimeout(() => setSuccess(''), 5000)
     } catch (err: any) {
       setError(err.message)
@@ -140,7 +142,7 @@ export default function SourcesPage() {
       await unsubscribeSource(sourceId)
       setSources((prev) => prev.filter((s) => s.id !== sourceId))
       setConfirmDelete(null)
-      setSuccess('Removed from your sources.')
+      setSuccess(t('sources.unsubscribed'))
       setTimeout(() => setSuccess(''), 5000)
     } catch (err: any) {
       setError(err.message)
@@ -171,7 +173,7 @@ export default function SourcesPage() {
       })
       setSources((prev) => prev.map((s) => s.id === sourceId ? { ...s, ...updated } : s))
       setEditingId(null)
-      setSuccess('Source updated.')
+      setSuccess(t('sources.updated'))
       setTimeout(() => setSuccess(''), 4000)
     } catch (err: any) {
       setError(err.message)
@@ -189,16 +191,16 @@ export default function SourcesPage() {
       {/* Header */}
       <div className="flex items-end justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">Sources</h1>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('sources.title')}</h1>
           <p className="text-sm text-[var(--color-text-tertiary)] mt-1">
-            {sources.length} {sources.length === 1 ? 'source' : 'sources'} configured
+            {sources.length === 1 ? t('sources.configuredOne') : t('sources.configured', { count: sources.length })}
           </p>
         </div>
         <button
           onClick={() => setShowAdd(!showAdd)}
           className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 min-h-[44px]"
         >
-          <Plus className="w-4 h-4" /> Add Source
+          <Plus className="w-4 h-4" /> {t('sources.add')}
         </button>
       </div>
 
@@ -218,11 +220,11 @@ export default function SourcesPage() {
       {/* Add source form */}
       {showAdd && (
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
-          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">Add a new source</h3>
-          <p className="text-xs text-[var(--color-text-tertiary)] mb-5">We'll auto-discover the RSS feed if you provide just the site URL.</p>
+          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('sources.addNew')}</h3>
+          <p className="text-xs text-[var(--color-text-tertiary)] mb-5">{t('sources.autoDiscover')}</p>
           <form onSubmit={handleAdd} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">Site URL</label>
+              <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('sources.siteUrl')}</label>
               <input
                 type="url"
                 value={url}
@@ -234,7 +236,7 @@ export default function SourcesPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
-                RSS Feed URL <span className="text-[var(--color-text-tertiary)] font-normal">(optional — auto-discovered)</span>
+                {t('sources.rssOptional')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.rssOptionalHint')})</span>
               </label>
               <input
                 type="url"
@@ -246,7 +248,7 @@ export default function SourcesPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
-                Display Name <span className="text-[var(--color-text-tertiary)] font-normal">(optional)</span>
+                {t('sources.displayName')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.displayNameHint')})</span>
               </label>
               <input
                 type="text"
@@ -262,14 +264,14 @@ export default function SourcesPage() {
                 disabled={loading}
                 className="px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
               >
-                {loading ? 'Adding...' : 'Add Source'}
+                {loading ? t('sources.adding') : t('sources.add')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
                 className="px-5 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-xl hover:bg-[var(--color-border)] transition-colors duration-150 min-h-[44px]"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
           </form>
@@ -296,15 +298,15 @@ export default function SourcesPage() {
           <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
             <Rss className="w-8 h-8 text-[var(--color-ai-accent)]" />
           </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">No sources yet</h3>
+          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('sources.noSources')}</h3>
           <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">
-            Add RSS feeds or news sites to start receiving articles in your unseen feed.
+            {t('sources.noSourcesDesc')}
           </p>
           <button
             onClick={() => setShowAdd(true)}
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 min-h-[44px]"
           >
-            <Plus className="w-4 h-4" /> Add Your First Source
+            <Plus className="w-4 h-4" /> {t('sources.addFirst')}
           </button>
         </div>
       ) : (
@@ -315,7 +317,7 @@ export default function SourcesPage() {
                 /* Inline edit form */
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">Display Name</label>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.displayName')}</label>
                     <input
                       type="text"
                       value={editState.name}
@@ -325,7 +327,7 @@ export default function SourcesPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">Site URL</label>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.siteUrl')}</label>
                     <input
                       type="url"
                       value={editState.url}
@@ -335,7 +337,7 @@ export default function SourcesPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">RSS Feed URL</label>
+                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.rssOptional')}</label>
                     <input
                       type="url"
                       value={editState.feed_url}
@@ -350,13 +352,13 @@ export default function SourcesPage() {
                       disabled={savingEdit}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors min-h-[36px]"
                     >
-                      <Check className="w-3.5 h-3.5" /> {savingEdit ? 'Saving...' : 'Save'}
+                      <Check className="w-3.5 h-3.5" /> {savingEdit ? t('sources.saving') : t('sources.save')}
                     </button>
                     <button
                       onClick={cancelEdit}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
                     >
-                      <X className="w-3.5 h-3.5" /> Cancel
+                      <X className="w-3.5 h-3.5" /> {t('sources.cancel')}
                     </button>
                   </div>
                 </div>
@@ -372,11 +374,11 @@ export default function SourcesPage() {
                           ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
                           : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
                         }`}>
-                        {source.is_active ? 'Active' : 'Paused'}
+                        {source.is_active ? t('sources.active') : t('sources.paused')}
                       </span>
                       {source.is_subscribed && !source.is_owner && (
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8">
-                          Shared
+                          {t('sources.shared')}
                         </span>
                       )}
                     </div>
@@ -391,7 +393,7 @@ export default function SourcesPage() {
                     <div className="flex items-center gap-4 flex-wrap">
                       <HealthGauge score={source.health_score} />
                       <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> Last fetched: {timeAgo(source.last_fetched_at)}
+                        <Clock className="w-3 h-3" /> {t('sources.lastFetched')} {timeAgo(source.last_fetched_at)}
                       </span>
                     </div>
                   </div>
@@ -413,7 +415,7 @@ export default function SourcesPage() {
                       <button
                         onClick={() => startEdit(source)}
                         className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
-                        title="Edit source"
+                        title={t('sources.editSource')}
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
@@ -424,20 +426,20 @@ export default function SourcesPage() {
                           onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
                           className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]"
                         >
-                          Confirm
+                          {t('sources.confirm')}
                         </button>
                         <button
                           onClick={() => setConfirmDelete(null)}
                           className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
                         >
-                          Cancel
+                          {t('sources.cancel')}
                         </button>
                       </div>
                     ) : (
                       <button
                         onClick={() => setConfirmDelete(source.id)}
                         className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors"
-                        title={source.is_owner ? 'Delete source' : 'Remove from my sources'}
+                        title={source.is_owner ? t('sources.deleteSource') : t('sources.removeSource')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

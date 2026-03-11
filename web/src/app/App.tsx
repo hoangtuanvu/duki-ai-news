@@ -51,7 +51,7 @@ export default function App() {
           element={
             user
               ? user.onboarding_completed
-                ? <Navigate to="/" replace />
+                ? <Navigate to="/feeds" replace />
                 : <OnboardingPage />
               : <Navigate to="/landing" replace />
           }
@@ -65,7 +65,7 @@ export default function App() {
             </ProtectedRoute>
           }
         >
-          <Route path="/" element={<FeedPage />} />
+          <Route path="/feeds" element={<FeedPage />} />
           <Route path="/article/:id" element={<ArticlePage />} />
           <Route path="/sources" element={<SourcesPage />} />
           <Route path="/newsforge" element={<NewsForgePage />} />
@@ -75,9 +75,10 @@ export default function App() {
           <Route path="/admin" element={<AdminPage />} />
         </Route>
 
+        <Route path="/" element={<Navigate to={user ? '/feeds' : '/landing'} replace />} />
         <Route path="/preferences" element={<Navigate to="/profile" replace />} />
         {/* Catch-all: send unauthenticated visitors to landing, authenticated to feed */}
-        <Route path="*" element={<Navigate to={user ? '/' : '/landing'} replace />} />
+        <Route path="*" element={<Navigate to={user ? '/feeds' : '/landing'} replace />} />
       </Routes>
     </BrowserRouter>
   )

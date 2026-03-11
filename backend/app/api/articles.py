@@ -118,6 +118,13 @@ async def get_unseen_count(
     """Lightweight endpoint: returns just the count of unseen articles for polling."""
     seen_ids = await seen_service.get_seen_article_ids(current_user.id, db)
     source_filter = await _get_visible_source_filter(current_user, db)
+
+    # Load user preferences for personalization filters
+    pref_result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id == current_user.id)
+    )
+    user_pref = pref_result.scalar_one_or_none()
+
     query = (
         select(func.count())
         .select_from(Article)
@@ -128,6 +135,28 @@ async def get_unseen_count(
             source_filter,
         )
     )
+
+    # Apply same personalization filters as get_unseen_articles
+    if user_pref:
+        if user_pref.min_trust_score and user_pref.min_trust_score > 0:
+            query = query.where(Article.trust_score >= user_pref.min_trust_score)
+        if user_pref.blocked_source_ids:
+            query = query.where(Article.source_id.notin_(user_pref.blocked_source_ids))
+        if user_pref.blocked_topics:
+            for topic in user_pref.blocked_topics:
+                query = query.where(
+                    or_(
+                        Article.topics == None,
+                        ~Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),
+                    )
+                )
+        if user_pref.preferred_topics and user_pref.personalization_enabled:
+            topic_conditions = [
+                Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB))
+                for t in user_pref.preferred_topics
+            ]
+            query = query.where(or_(Article.topics == None, *topic_conditions))
+
     if seen_ids:
         query = query.where(Article.id.notin_(seen_ids))
     count = (await db.execute(query)).scalar() or 0
@@ -394,6 +423,7 @@ async def mark_seen(
 async def get_article_summary(
     article_id: UUID,
     angle: str = Query("summary"),
+    language: str = Query("en"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -443,7 +473,7 @@ async def get_article_summary(
 
     try:
         result_data = await ai_service.multi_angle_summary(
-            article.plaintext, summary_angle
+            article.plaintext, summary_angle, language=language
         )
     except RateLimitError:
         raise HTTPException(
@@ -663,7 +693,10 @@ async def ask_about_article(
     from app.services import ai_service
 
     try:
-        answer = await ai_service.answer_question(article.plaintext, question)
+        language = body.get("language", "en")
+        answer = await ai_service.answer_question(
+            article.plaintext, question, language=language
+        )
     except RateLimitError:
         raise HTTPException(
             status_code=503, detail="AI service quota exceeded — please try again later"
@@ -693,6 +726,7 @@ async def ask_about_article_stream(
 ):
     """Stream a Q&A answer about an article via SSE."""
     question = body.get("question", "").strip()
+    language = body.get("language", "en")
     if not question or len(question) > 500:
         raise HTTPException(
             status_code=400, detail="Question is required (max 500 chars)"
@@ -721,7 +755,7 @@ async def ask_about_article_stream(
         full_answer = []
         try:
             async for chunk in ai_service.answer_question_stream(
-                article.plaintext, question
+                article.plaintext, question, language=language
             ):
                 full_answer.append(chunk)
                 yield f"data: {_json.dumps({'chunk': chunk})}\n\n"
@@ -750,6 +784,7 @@ async def ask_about_article_stream(
 async def get_article_summary_stream(
     article_id: UUID,
     angle: str = Query("summary"),
+    language: str = Query("en"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -798,7 +833,7 @@ async def get_article_summary_stream(
         full_text = []
         try:
             async for chunk in ai_service.multi_angle_summary_stream(
-                article.plaintext, summary_angle
+                article.plaintext, summary_angle, language=language
             ):
                 full_text.append(chunk)
                 yield f"data: {_json.dumps({'chunk': chunk})}\n\n"

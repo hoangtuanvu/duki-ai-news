@@ -145,18 +145,18 @@ export async function searchArticles(query: string, limit = 20) {
   return api(`/api/v1/articles/search/query?q=${encodeURIComponent(query)}&limit=${limit}`)
 }
 
-export async function getArticleSummary(articleId: string, angle = 'summary') {
-  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/summary?angle=${angle}`)
+export async function getArticleSummary(articleId: string, angle = 'summary', language = 'en') {
+  return api(`/api/v1/articles/${encodeURIComponent(articleId)}/summary?angle=${angle}&language=${language}`)
 }
 
 export async function getArticleAnchors(articleId: string) {
   return api(`/api/v1/articles/${encodeURIComponent(articleId)}/anchors`)
 }
 
-export async function askAboutArticle(articleId: string, question: string) {
+export async function askAboutArticle(articleId: string, question: string, language = 'en') {
   return api(`/api/v1/articles/${encodeURIComponent(articleId)}/ask`, {
     method: 'POST',
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, language }),
   })
 }
 
@@ -166,13 +166,14 @@ export async function askAboutArticleStream(
   onChunk: (chunk: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
+  language = 'en',
 ) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
   const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/ask-stream`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, language }),
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
@@ -203,10 +204,11 @@ export async function getArticleSummaryStream(
   onChunk: (chunk: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
+  language = 'en',
 ) {
   const headers: Record<string, string> = {}
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
-  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/summary-stream?angle=${angle}`, {
+  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/summary-stream?angle=${angle}&language=${language}`, {
     headers,
   })
   if (!res.ok) {
@@ -273,6 +275,10 @@ export async function generateDraft(prompt: string, sourceArticleIds: string[] =
     method: 'POST',
     body: JSON.stringify({ prompt, source_article_ids: sourceArticleIds }),
   })
+}
+
+export async function listGenerationJobs(limit = 20) {
+  return api(`/api/v1/generation_jobs?limit=${limit}`)
 }
 
 export async function getGenerationJob(jobId: string) {

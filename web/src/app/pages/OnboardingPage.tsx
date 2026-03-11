@@ -47,7 +47,7 @@ export default function OnboardingPage() {
   const handleComplete = () => {
     // Optimistic: navigate immediately, save preferences in background
     setUser({ ...user!, onboarding_completed: true })
-    navigate('/')
+    navigate('/feeds')
     completeOnboarding({
       preferred_topics: Array.from(selected),
       blocked_topics: Array.from(blocked),
@@ -96,8 +96,8 @@ export default function OnboardingPage() {
                     key={topic}
                     onClick={() => toggleTopic(topic)}
                     className={`px-4 py-2 text-sm font-medium rounded-full border transition-all duration-150 ${isSelected
-                        ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)]'
-                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)]'
+                      ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)]'
+                      : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)]'
                       }`}
                   >
                     {isSelected && <Check className="w-3.5 h-3.5 inline mr-1" />}
@@ -144,8 +144,8 @@ export default function OnboardingPage() {
                     key={topic}
                     onClick={() => toggleBlocked(topic)}
                     className={`px-4 py-2 text-sm font-medium rounded-full border transition-all duration-150 ${isBlocked
-                        ? 'bg-[var(--color-trust-low)]/10 text-[var(--color-trust-low)] border-[var(--color-trust-low)]'
-                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-trust-low)] hover:text-[var(--color-trust-low)]'
+                      ? 'bg-[var(--color-trust-low)]/10 text-[var(--color-trust-low)] border-[var(--color-trust-low)]'
+                      : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-trust-low)] hover:text-[var(--color-trust-low)]'
                       }`}
                   >
                     {topic}

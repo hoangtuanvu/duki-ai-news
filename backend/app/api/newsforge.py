@@ -1,7 +1,7 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from app.database import get_db
 from app.api.deps import get_current_user
 from app.models.user import User
@@ -10,6 +10,38 @@ from app.schemas.newsforge import GenerateRequest, GenerationJobResponse, Review
 from app.services import newsforge_service
 
 router = APIRouter()
+
+
+@router.get("/generation_jobs", response_model=list[GenerationJobResponse])
+async def list_generation_jobs(
+    limit: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List the current user's generation jobs, most recent first."""
+    result = await db.execute(
+        select(GenerationJob)
+        .where(GenerationJob.user_id == current_user.id)
+        .order_by(desc(GenerationJob.created_at))
+        .limit(limit)
+    )
+    jobs = result.scalars().all()
+    return [
+        GenerationJobResponse(
+            id=str(j.id),
+            user_id=str(j.user_id),
+            prompt=j.prompt,
+            draft=j.draft,
+            status=j.status.value,
+            model=j.model,
+            temperature=j.temperature,
+            source_article_ids=[str(a) for a in (j.source_article_ids or [])],
+            ai_watermark=j.ai_watermark,
+            created_at=j.created_at,
+            published_at=j.published_at,
+        )
+        for j in jobs
+    ]
 
 
 @router.post("/generate", response_model=GenerationJobResponse)
