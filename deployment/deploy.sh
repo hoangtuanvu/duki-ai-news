@@ -81,7 +81,15 @@ if [[ "$INIT_MODE" == true ]]; then
     info "Starting MinIO..."
     $COMPOSE up -d minio
     sleep 5
-    docker run --rm --network dukinews_internal \
+    INTERNAL_NET=$($COMPOSE network ls --format '{{.Name}}' 2>/dev/null | grep internal || docker network ls --format '{{.Name}}' | grep -E "deployment_internal|dukinews_internal" | head -1)
+    if [[ -z "$INTERNAL_NET" ]]; then
+        # Bring up all services briefly so the network is created, then try again
+        $COMPOSE up -d --remove-orphans
+        sleep 3
+        INTERNAL_NET=$(docker network ls --format '{{.Name}}' | grep -E "_internal" | head -1)
+    fi
+    info "Using network: $INTERNAL_NET"
+    docker run --rm --network "$INTERNAL_NET" \
         minio/mc:latest \
         sh -c "mc alias set local http://minio:9000 '$MINIO_ROOT_USER' '$MINIO_ROOT_PASSWORD' \
                && (mc ls local/$MINIO_BUCKET_NAME 2>/dev/null || mc mb local/$MINIO_BUCKET_NAME) \
