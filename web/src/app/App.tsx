@@ -14,6 +14,8 @@ import OnboardingPage from './pages/OnboardingPage'
 import AdminPage from './pages/AdminPage'
 import PricingPage from './pages/PricingPage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
+import PrivacyPage from './pages/PrivacyPage'
+import TermsPage from './pages/TermsPage'
 import Layout from './Layout'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -41,6 +43,8 @@ export default function App() {
         {/* Public routes */}
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
         <Route
           path="/onboarding"

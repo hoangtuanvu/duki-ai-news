@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { getPricing } from '../../lib/api'
+import { useTranslation } from 'react-i18next'
 import {
   Eye, RefreshCw, Shield, Link2, PenTool, Radio, Moon, Globe,
   MessageCircle, Bell, KeyRound, Newspaper, Check, ArrowRight,
@@ -9,36 +10,10 @@ import {
 
 // ─── Static data ──────────────────────────────────────────────
 
-const FEATURES = [
-  { Icon: Eye, title: 'Unseen Feed', desc: 'Never see the same article twice. Bloom filters and semantic dedup ensure your feed is always fresh and relevant.', tag: 'Redis Bloom + pgvector' },
-  { Icon: RefreshCw, title: 'Multi-Angle Summaries', desc: 'See every story from four angles: summary, context, implications, and counterpoint. AI-generated for depth.', tag: '4 perspectives per article' },
-  { Icon: Shield, title: 'Trust Scoring', desc: 'Every source has a real-time health score based on reliability, update cadence, paywall frequency, and error ratio.', tag: 'Transparent credibility' },
-  { Icon: Link2, title: 'Anchor Verification', desc: 'Key claims are linked back to exact source sentences. See exactly where each point in a summary comes from.', tag: 'Traceable AI claims' },
-  { Icon: PenTool, title: 'NewsForge', desc: 'Generate AI-assisted editorial drafts with full provenance, AI watermarks, and a human review pipeline.', tag: 'AI + human editorial' },
-  { Icon: Radio, title: 'Smart Ingestion', desc: 'RSS feeds are processed with content extraction, hash + semantic dedup, and automated summarization.', tag: 'Trafilatura + Celery' },
-  { Icon: Moon, title: 'Dark & Light Mode', desc: 'Choose between light, dark, or system themes. Your eyes, your rules — works across all screens.', tag: 'System-aware theming' },
-  { Icon: Globe, title: 'Multi-Language', desc: 'Full English and Vietnamese support. Switch languages seamlessly with one click anywhere in the app.', tag: 'i18n built-in' },
-  { Icon: MessageCircle, title: 'Article Q&A', desc: 'Ask questions about any article. AI answers using article content as context with streaming responses.', tag: 'Context-aware AI' },
-  { Icon: Bell, title: 'AI Notifications', desc: 'Get intelligent notifications about trending articles and personalized news digests from admins.', tag: 'Smart alerts' },
-  { Icon: KeyRound, title: 'Google Sign-In', desc: 'Sign in securely with your Google account in one click. No passwords to remember, no friction.', tag: 'OAuth 2.0' },
-]
-
-const STEPS = [
-  { title: 'Add Sources', desc: "Add RSS feeds or news URLs. Duki News ingests articles automatically and scores each source's trustworthiness." },
-  { title: 'Read & Discover', desc: 'Browse your unseen feed. Tap any article for multi-angle AI summaries with anchor-linked source verification.' },
-  { title: 'Stay Informed', desc: "Mark articles as read, track your history, and let the Read-Catcher extension manage reading across the web." },
-]
-
-const NEWSFORGE_CARDS = [
-  { icon: '📝', title: 'Prompt-to-Draft', desc: 'Describe the story you want. NewsForge pulls from ingested articles to build a sourced first draft.' },
-  { icon: '👁️‍🗨️', title: 'Human Review', desc: 'Every draft goes through approve/reject review before publishing. AI assists, humans decide.' },
-  { icon: '🏷️', title: 'Full Provenance', desc: 'AI watermark, source article links, and provenance notes are embedded in every published piece.' },
-]
-
-const TRUST_ITEMS = [
-  '🛡️ Source trust scoring', '🤖 GPT-4 multi-angle', '📱 iOS & Android',
-  '🧩 Chrome extension', '🔗 Anchor verification', '✍️ NewsForge drafts',
-  '🌙 Dark & Light mode', '🌐 EN & VI i18n',
+const FEATURE_ICONS = [Eye, RefreshCw, Shield, Link2, PenTool, Radio, Moon, Globe, MessageCircle, Bell, KeyRound]
+const FEATURE_KEYS = [
+  'unseenFeed', 'multiAngle', 'trustScoring', 'anchorVerification', 'newsforge',
+  'smartIngestion', 'darkLight', 'multiLang', 'articleQA', 'aiNotifications', 'googleSignIn',
 ]
 
 interface Plan {
@@ -61,6 +36,7 @@ const PLAN_DISPLAY: Record<string, string> = { free: 'Free', pro: 'Plus', enterp
 export default function LandingPage() {
   const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
+  const { t, i18n } = useTranslation()
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS)
 
   // Redirect authenticated users straight to the app
@@ -120,15 +96,25 @@ export default function LandingPage() {
               <span>Duki News</span>
             </Link>
             <div className="lp-nav-links">
-              <a href="#features">Features</a>
-              <a href="#how">How it works</a>
-              <a href="#pricing">Pricing</a>
-              <a href="#extension">Extension</a>
-              <a href="#newsforge">NewsForge</a>
+              <a href="#features">{t('landing.navFeatures')}</a>
+              <a href="#how">{t('landing.navHow')}</a>
+              <a href="#pricing">{t('landing.navPricing')}</a>
+              <a href="#extension">{t('landing.navExtension')}</a>
+              <a href="#newsforge">{t('landing.navNewsforge')}</a>
             </div>
-            <Link to="/login" className="lp-btn lp-btn-primary lp-nav-cta">
-              Get Started Free
-            </Link>
+            <div className="lp-nav-right">
+              <button
+                onClick={() => i18n.changeLanguage(i18n.language === 'vi' ? 'en' : 'vi')}
+                className="lp-lang-toggle"
+                title={i18n.language === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
+              >
+                <Globe className="w-4 h-4" />
+                <span>{i18n.language === 'vi' ? 'EN' : 'VI'}</span>
+              </button>
+              <Link to="/login" className="lp-btn lp-btn-primary lp-nav-cta">
+                {t('landing.getStarted')}
+              </Link>
+            </div>
           </div>
         </nav>
 
@@ -141,26 +127,26 @@ export default function LandingPage() {
             <div>
               <div className="lp-badge">
                 <span className="lp-badge-dot" />
-                <span>Powered by GPT-4 &amp; pgvector</span>
+                <span>{t('landing.heroBadge')}</span>
               </div>
               <h1 className="lp-hero-h1">
-                News with<br />
-                <span className="lp-gradient-text">real intelligence,</span><br />
-                not just headlines.
+                {t('landing.heroTitle1')}<br />
+                <span className="lp-gradient-text">{t('landing.heroTitle2')}</span><br />
+                {t('landing.heroTitle3')}
               </h1>
               <p className="lp-hero-sub">
-                Multi-angle AI summaries, source trust scoring, and a personalized unseen feed — so you never miss what matters.
+                {t('landing.heroSub')}
               </p>
               <div className="lp-hero-actions">
                 <Link to="/login" className="lp-btn lp-btn-primary lp-btn-lg">
-                  Get Started Free <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
+                  {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
                 </Link>
-                <a href="#features" className="lp-btn lp-btn-outline lp-btn-lg">See Features</a>
+                <a href="#features" className="lp-btn lp-btn-outline lp-btn-lg">{t('landing.seeFeatures')}</a>
               </div>
               <div className="lp-hero-note">
-                <span>🛡️ AI-verified trust scores</span>
+                <span>{t('landing.heroNote1')}</span>
                 <span className="lp-dot">·</span>
-                <span>📱 iOS, Android, Web &amp; Chrome</span>
+                <span>{t('landing.heroNote2')}</span>
               </div>
             </div>
 
@@ -186,8 +172,8 @@ export default function LandingPage() {
         {/* ─────────────── TRUST BAR ─────────────── */}
         <div className="lp-container">
           <div className="lp-trust-bar">
-            {TRUST_ITEMS.map((item) => (
-              <span key={item} className="lp-trust-item">{item}</span>
+            {[1,2,3,4,5,6,7,8].map((i) => (
+              <span key={i} className="lp-trust-item">{t(`landing.trust${i}`)}</span>
             ))}
           </div>
         </div>
@@ -195,29 +181,32 @@ export default function LandingPage() {
         {/* ─────────────── FEATURES ─────────────── */}
         <section id="features" className="lp-section">
           <div className="lp-container">
-            <div className="lp-section-label" data-lp-reveal>✦ Everything you need</div>
+            <div className="lp-section-label" data-lp-reveal>{t('landing.featuresLabel')}</div>
             <h2 className="lp-section-title" data-lp-reveal>
-              Built for how you <span className="lp-gradient-text">actually read news</span>
+              {t('landing.featuresTitle1')}<span className="lp-gradient-text">{t('landing.featuresTitle2')}</span>
             </h2>
             <p className="lp-section-sub" data-lp-reveal>
-              Not another aggregator. Duki News surfaces what matters, scores what's trustworthy, and shows you every angle.
+              {t('landing.featuresSub')}
             </p>
             <div className="lp-features-grid">
-              {FEATURES.map(({ Icon, title, desc, tag }, i) => (
-                <div
-                  key={title}
-                  className="lp-feature-card lp-card"
-                  data-lp-reveal
-                  data-lp-delay={String(i % 4)}
-                >
-                  <div className="lp-feature-icon">
-                    <Icon className="w-5 h-5" />
+              {FEATURE_KEYS.map((key, i) => {
+                const Icon = FEATURE_ICONS[i]
+                return (
+                  <div
+                    key={key}
+                    className="lp-feature-card lp-card"
+                    data-lp-reveal
+                    data-lp-delay={String(i % 4)}
+                  >
+                    <div className="lp-feature-icon">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="lp-feature-title">{t(`landing.feat.${key}`)}</h3>
+                    <p className="lp-feature-desc">{t(`landing.feat.${key}Desc`)}</p>
+                    <span className="lp-feature-tag">{t(`landing.feat.${key}Tag`)}</span>
                   </div>
-                  <h3 className="lp-feature-title">{title}</h3>
-                  <p className="lp-feature-desc">{desc}</p>
-                  <span className="lp-feature-tag">{tag}</span>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         </section>
@@ -226,18 +215,18 @@ export default function LandingPage() {
         <section id="how" className="lp-section lp-section-alt">
           <div className="lp-container">
             <div className="lp-section-center">
-              <div className="lp-section-label" data-lp-reveal>✦ Simple as it gets</div>
-              <h2 className="lp-section-title" data-lp-reveal>How it works</h2>
+              <div className="lp-section-label" data-lp-reveal>{t('landing.howLabel')}</div>
+              <h2 className="lp-section-title" data-lp-reveal>{t('landing.howTitle')}</h2>
               <p className="lp-section-sub lp-mx-auto" data-lp-reveal>
-                Three steps to a smarter news experience.
+                {t('landing.howSub')}
               </p>
             </div>
             <div className="lp-steps">
-              {STEPS.map(({ title, desc }, i) => (
-                <div key={title} className="lp-step lp-card" data-lp-reveal data-lp-delay={String(i)}>
-                  <div className="lp-step-num">{i + 1}</div>
-                  <h3 className="lp-step-title">{title}</h3>
-                  <p className="lp-step-desc">{desc}</p>
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="lp-step lp-card" data-lp-reveal data-lp-delay={String(i - 1)}>
+                  <div className="lp-step-num">{i}</div>
+                  <h3 className="lp-step-title">{t(`landing.step${i}Title`)}</h3>
+                  <p className="lp-step-desc">{t(`landing.step${i}Desc`)}</p>
                 </div>
               ))}
             </div>
@@ -248,12 +237,12 @@ export default function LandingPage() {
         <section id="pricing" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-center">
-              <div className="lp-section-label" data-lp-reveal>✦ Simple pricing</div>
+              <div className="lp-section-label" data-lp-reveal>{t('landing.pricingLabel')}</div>
               <h2 className="lp-section-title" data-lp-reveal>
-                Choose your <span className="lp-gradient-text">news intelligence</span> plan
+                {t('landing.pricingTitle1')}<span className="lp-gradient-text">{t('landing.pricingTitle2')}</span>{t('landing.pricingTitle3')}
               </h2>
               <p className="lp-section-sub lp-mx-auto" data-lp-reveal>
-                Start free, upgrade when you need more AI power.
+                {t('landing.pricingSub')}
               </p>
             </div>
             <div className="lp-pricing-grid">
@@ -266,13 +255,13 @@ export default function LandingPage() {
                     data-lp-reveal
                     data-lp-delay={String(idx)}
                   >
-                    {isPopular && <div className="lp-popular-badge">Most Popular</div>}
+                    {isPopular && <div className="lp-popular-badge">{t('pricing.popular')}</div>}
                     <h3 className="lp-plan-name">{plan.name}</h3>
                     <div className="lp-plan-price">
                       {plan.price === 0 ? '$0' : `$${plan.price}`}
-                      {plan.price > 0 && <span className="lp-plan-period">/mo</span>}
+                      {plan.price > 0 && <span className="lp-plan-period">/{t('pricing.month')}</span>}
                     </div>
-                    <p className="lp-plan-sub">{plan.price === 0 ? 'Forever free' : 'Billed monthly'}</p>
+                    <p className="lp-plan-sub">{plan.price === 0 ? t('landing.foreverFree') : t('landing.billedMonthly')}</p>
                     <ul className="lp-plan-features">
                       {plan.features.map((f) => (
                         <li key={f}>
@@ -285,7 +274,7 @@ export default function LandingPage() {
                       to="/login"
                       className={`lp-btn lp-btn-block ${isPopular ? 'lp-btn-primary' : 'lp-btn-outline'}`}
                     >
-                      {plan.price === 0 ? 'Get Started Free' : `Upgrade to ${plan.name}`}
+                      {plan.price === 0 ? t('landing.getStarted') : t('landing.upgradeTo', { name: plan.name })}
                     </Link>
                   </div>
                 )
@@ -298,19 +287,19 @@ export default function LandingPage() {
         <section id="extension" className="lp-section lp-section-alt">
           <div className="lp-container lp-two-col">
             <div>
-              <div className="lp-section-label" data-lp-reveal>✦ Browser companion</div>
+              <div className="lp-section-label" data-lp-reveal>{t('landing.extensionLabel')}</div>
               <h2 className="lp-section-title" data-lp-reveal>
-                Read-Catcher<br /><span className="lp-gradient-text">Chrome Extension</span>
+                {t('landing.extensionTitle1')}<br /><span className="lp-gradient-text">{t('landing.extensionTitle2')}</span>
               </h2>
               <p className="lp-section-sub" data-lp-reveal>
-                Track what you've read across the web. The extension shows your unseen article count, lets you mark articles as read with a click, and opens your feed instantly.
+                {t('landing.extensionSub')}
               </p>
             </div>
             <div className="lp-preview-card lp-float lp-float-delay" data-lp-reveal>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
                 <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--color-trust-high)' }} />
-                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>Read-Catcher Active</span>
-                <span style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 8px', borderRadius: 9, background: 'var(--color-ai-accent)', color: 'white', fontWeight: 600 }}>7 unseen</span>
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>{t('landing.extensionActive')}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, padding: '2px 8px', borderRadius: 9, background: 'var(--color-ai-accent)', color: 'white', fontWeight: 600 }}>{t('landing.extensionUnseen', { count: 7 })}</span>
               </div>
               {[
                 { title: 'AI chip shortage impacts…', source: 'Reuters', trust: '91%', time: '15m ago' },
@@ -331,20 +320,20 @@ export default function LandingPage() {
         <section id="newsforge" className="lp-section">
           <div className="lp-container">
             <div className="lp-section-center">
-              <div className="lp-section-label" data-lp-reveal>✦ AI-assisted editorial</div>
+              <div className="lp-section-label" data-lp-reveal>{t('landing.newsforgeLabel')}</div>
               <h2 className="lp-section-title" data-lp-reveal>
-                Meet <span className="lp-gradient-text">NewsForge</span>
+                {t('landing.newsforgeTitle1')}<span className="lp-gradient-text">{t('landing.newsforgeTitle2')}</span>
               </h2>
               <p className="lp-section-sub lp-mx-auto" data-lp-reveal>
-                Generate AI-assisted news drafts backed by real source articles. Every piece carries an AI watermark and full provenance — so readers always know where information comes from.
+                {t('landing.newsforgeSub')}
               </p>
             </div>
             <div className="lp-three-col">
-              {NEWSFORGE_CARDS.map(({ icon, title, desc }, i) => (
-                <div key={title} className="lp-feature-card lp-card" data-lp-reveal data-lp-delay={String(i)}>
+              {['📝', '👁️‍🗨️', '🏷️'].map((icon, i) => (
+                <div key={i} className="lp-feature-card lp-card" data-lp-reveal data-lp-delay={String(i)}>
                   <div className="lp-feature-icon" style={{ fontSize: 20 }}>{icon}</div>
-                  <h3 className="lp-feature-title">{title}</h3>
-                  <p className="lp-feature-desc">{desc}</p>
+                  <h3 className="lp-feature-title">{t(`landing.nf${i + 1}Title`)}</h3>
+                  <p className="lp-feature-desc">{t(`landing.nf${i + 1}Desc`)}</p>
                 </div>
               ))}
             </div>
@@ -355,18 +344,18 @@ export default function LandingPage() {
         <section className="lp-cta">
           <div className="lp-container" data-lp-reveal>
             <div className="lp-section-label" style={{ color: 'rgba(255,255,255,.7)', justifyContent: 'center' }}>
-              ✦ Get started free
+              {t('landing.ctaLabel')}
             </div>
-            <h2 className="lp-cta-title">Stop scrolling blindly.<br />Start reading with intelligence.</h2>
+            <h2 className="lp-cta-title">{t('landing.ctaTitle1')}<br />{t('landing.ctaTitle2')}</h2>
             <p className="lp-cta-sub">
-              Join the smarter way to consume news. Multi-angle AI summaries, trust scoring, and a feed that respects your attention.
+              {t('landing.ctaSub')}
             </p>
             <div className="lp-cta-buttons">
               <Link to="/login" className="lp-btn lp-btn-white lp-btn-lg">
-                Get Started Free <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
+                {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
               </Link>
             </div>
-            <p className="lp-cta-note">Free to use · No credit card required</p>
+            <p className="lp-cta-note">{t('landing.ctaNote')}</p>
           </div>
         </section>
 
@@ -380,40 +369,47 @@ export default function LandingPage() {
                   <span>Duki News</span>
                 </Link>
                 <p className="lp-footer-brand-desc">
-                  AI-powered news intelligence with trust scoring, multi-angle summaries, and a feed that respects your time.
+                  {t('landing.footerDesc')}
                 </p>
               </div>
               <div>
-                <p className="lp-footer-col-title">Product</p>
+                <p className="lp-footer-col-title">{t('landing.footerProduct')}</p>
                 <ul>
-                  {[['Features', '#features'], ['How it works', '#how'], ['Pricing', '#pricing'], ['Extension', '#extension'], ['NewsForge', '#newsforge']].map(([label, href]) => (
-                    <li key={label}><a href={href}>{label}</a></li>
+                  {[
+                    [t('landing.navFeatures'), '#features'],
+                    [t('landing.navHow'), '#how'],
+                    [t('landing.navPricing'), '#pricing'],
+                    [t('landing.navExtension'), '#extension'],
+                    [t('landing.navNewsforge'), '#newsforge'],
+                  ].map(([label, href]) => (
+                    <li key={href}><a href={href}>{label}</a></li>
                   ))}
                 </ul>
               </div>
               <div>
-                <p className="lp-footer-col-title">Platform</p>
+                <p className="lp-footer-col-title">{t('landing.footerPlatform')}</p>
                 <ul>
-                  <li><Link to="/login">Web App</Link></li>
-                  <li><a href="#">Chrome Extension</a></li>
-                  <li><span className="lp-footer-soon">iOS App (soon)</span></li>
-                  <li><span className="lp-footer-soon">Android App (soon)</span></li>
+                  <li><Link to="/login">{t('landing.footerWebApp')}</Link></li>
+                  <li><a href="#">{t('landing.footerChrome')}</a></li>
+                  <li><span className="lp-footer-soon">{t('landing.footerIOS')}</span></li>
+                  <li><span className="lp-footer-soon">{t('landing.footerAndroid')}</span></li>
                 </ul>
               </div>
               <div>
-                <p className="lp-footer-col-title">Company</p>
+                <p className="lp-footer-col-title">{t('landing.footerCompany')}</p>
                 <ul>
-                  {[['About', '#'], ['Privacy Policy', '#'], ['Terms of Service', '#'], ['Contact', '#']].map(([label, href]) => (
-                    <li key={label}><a href={href}>{label}</a></li>
-                  ))}
+                  <li><a href="#">{t('landing.footerAbout')}</a></li>
+                  <li><Link to="/privacy">{t('landing.footerPrivacy')}</Link></li>
+                  <li><Link to="/terms">{t('landing.footerTerms')}</Link></li>
+                  <li><a href="#">{t('landing.footerContact')}</a></li>
                 </ul>
               </div>
             </div>
             <div className="lp-footer-bottom">
-              <p>© 2026 Duki News. All rights reserved.</p>
+              <p>{t('landing.footerRights')}</p>
               <div className="lp-footer-bottom-links">
-                <a href="#">Privacy</a>
-                <a href="#">Terms</a>
+                <Link to="/privacy">{t('landing.privacy')}</Link>
+                <Link to="/terms">{t('landing.terms')}</Link>
               </div>
             </div>
           </div>
@@ -500,6 +496,14 @@ const LP_CSS = `
   }
   .lp-nav-links a:hover { color: var(--color-ai-accent); }
   .lp-nav-cta { font-size: 13px !important; padding: 8px 18px !important; }
+  .lp-nav-right { display: flex; align-items: center; gap: 12px; }
+  .lp-lang-toggle {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: transparent; border: 1px solid var(--color-border);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px; font-weight: 500;
+    color: var(--color-text-secondary); cursor: pointer; transition: color .2s, border-color .2s;
+  }
+  .lp-lang-toggle:hover { color: var(--color-ai-accent); border-color: var(--color-ai-accent); }
 
   /* ── Buttons ─────────────────────────────────────────────── */
   .lp-btn {
