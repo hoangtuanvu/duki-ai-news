@@ -39,7 +39,7 @@ if [[ "$INIT_MODE" == true ]]; then
     $COMPOSE up -d nginx
     sleep 3
 
-    # Obtain initial cert
+    # Obtain cert for API domain
     info "Requesting SSL certificate for $DOMAIN..."
     docker run --rm \
         -v "$(docker volume ls -q | grep certbot_conf):/etc/letsencrypt" \
@@ -49,7 +49,21 @@ if [[ "$INIT_MODE" == true ]]; then
         -d "$DOMAIN" \
         --email "${EMAIL_FROM:-admin@$DOMAIN}" \
         --agree-tos --no-eff-email \
-        || warn "Certbot failed — check DNS and try again. Continuing without SSL..."
+        || warn "Certbot failed for $DOMAIN — check DNS and try again."
+
+    # Obtain cert for web frontend domain
+    if [[ -n "${WEB_DOMAIN:-}" ]]; then
+        info "Requesting SSL certificate for $WEB_DOMAIN..."
+        docker run --rm \
+            -v "$(docker volume ls -q | grep certbot_conf):/etc/letsencrypt" \
+            -v "$(docker volume ls -q | grep certbot_www):/var/www/certbot" \
+            certbot/certbot certonly \
+            --webroot -w /var/www/certbot \
+            -d "$WEB_DOMAIN" -d "www.$WEB_DOMAIN" \
+            --email "${EMAIL_FROM:-admin@$DOMAIN}" \
+            --agree-tos --no-eff-email \
+            || warn "Certbot failed for $WEB_DOMAIN — check DNS and try again."
+    fi
 
     # Swap to full HTTPS config
     info "Reloading Nginx with HTTPS config..."
