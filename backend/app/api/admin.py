@@ -382,51 +382,34 @@ async def admin_send_ai_digest(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Generate and send AI news digest to all users (admin only)."""
+    """Generate and send AI news digest to all users (admin only).
+
+    Uses the personalized daily digest service so each user only receives
+    notifications about articles matching their interests."""
     _require_admin(current_user)
 
-    # Get latest articles (last 24 hours)
-    from datetime import datetime, timedelta, timezone
+    from app.services.notification_service import create_daily_digest
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-
-    result = await db.execute(
-        select(Article)
-        .where(Article.ingested_at >= cutoff, Article.is_deleted == False)
-        .order_by(desc(Article.trust_score))
-        .limit(10)
-    )
-    articles = result.scalars().all()
-
-    if not articles:
-        return {"status": "no_articles", "message": "No recent articles to digest"}
-
-    # Build digest content
-    digest_lines = ["Here are today's top AI news stories:\n"]
-    for i, art in enumerate(articles, 1):
-        title = art.title or "Untitled"
-        digest_lines.append(f"{i}. **{title}**")
-
-    digest_body = "\n".join(digest_lines)
-
-    # Send to all users
+    # Get all user IDs
     user_result = await db.execute(select(User.id))
     user_ids = [row[0] for row in user_result.all()]
 
+    if not user_ids:
+        return {"status": "no_users", "message": "No users found"}
+
+    users_notified = 0
     for uid in user_ids:
-        notif = Notification(
-            user_id=uid,
-            type=NotificationType.AI_NEWS_DIGEST.value,
-            title="Your Daily AI News Digest",
-            body=digest_body,
-        )
-        db.add(notif)
+        try:
+            if await create_daily_digest(uid, db):
+                users_notified += 1
+        except Exception:
+            pass
 
     await db.flush()
     return {
-        "status": "ok",
-        "users_notified": len(user_ids),
-        "articles_included": len(articles),
+        "status": "ok" if users_notified > 0 else "no_articles",
+        "users_notified": users_notified,
+        "message": f"Personalized digests sent to {users_notified} of {len(user_ids)} users",
     }
 
 

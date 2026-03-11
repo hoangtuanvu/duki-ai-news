@@ -959,3 +959,176 @@ async def get_reading_stats(
         "daily_activity": daily_activity,
         "top_sources": top_sources,
     }
+
+
+@router.get("/{article_id}/related")
+async def get_related_articles(
+    article_id: UUID,
+    limit: int = Query(5, ge=1, le=20),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get related/similar articles for a given article, based on topic overlap
+    and embedding similarity. Excludes articles the user has already seen."""
+    from app.models.seen import UserArticleSeen
+
+    result = await db.execute(
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
+    )
+    article = result.scalar_one_or_none()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    # Get seen article IDs for the user
+    seen_result = await db.execute(
+        select(UserArticleSeen.article_id).where(
+            UserArticleSeen.user_id == current_user.id
+        )
+    )
+    seen_ids = {row[0] for row in seen_result.all()}
+    # Always exclude current article
+    seen_ids.add(article.id)
+
+    candidates = []
+
+    # Strategy 1: Embedding similarity (if article has embedding)
+    if article.embedding is not None:
+        embedding_query = (
+            select(
+                Article,
+                Source.name.label("source_name"),
+                Article.embedding.cosine_distance(article.embedding).label("distance"),
+            )
+            .join(Source, Article.source_id == Source.id)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.id.notin_(seen_ids),
+                Article.embedding.isnot(None),
+            )
+            .order_by("distance")
+            .limit(limit)
+        )
+        emb_result = await db.execute(embedding_query)
+        for row in emb_result.all():
+            art = row[0]
+            source_name = row[1]
+            distance = row[2]
+            similarity = max(0, 1 - distance / 2)
+            extractive = (
+                art.metadata_.get("extractive_summary") if art.metadata_ else None
+            )
+            candidates.append(
+                {
+                    **_article_to_response(art, source_name, extractive).__dict__,
+                    "similarity": round(similarity, 3),
+                }
+            )
+
+    # Strategy 2: Topic overlap fallback (if not enough from embeddings)
+    if len(candidates) < limit and article.topics:
+        topic_conditions = []
+        for t in article.topics:
+            topic_conditions.append(
+                Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB))
+            )
+        if topic_conditions:
+            topic_query = (
+                select(Article, Source.name.label("source_name"))
+                .join(Source, Article.source_id == Source.id)
+                .where(
+                    Article.is_deleted == False,
+                    Article.status == ArticleStatus.READY,
+                    Article.id.notin_(seen_ids),
+                    or_(*topic_conditions),
+                )
+                .order_by(desc(Article.trust_score))
+                .limit(limit)
+            )
+            topic_result = await db.execute(topic_query)
+            existing_ids = {c["id"] for c in candidates}
+            for row in topic_result.all():
+                art = row[0]
+                source_name = row[1]
+                if str(art.id) in existing_ids:
+                    continue
+                extractive = (
+                    art.metadata_.get("extractive_summary") if art.metadata_ else None
+                )
+                candidates.append(
+                    {
+                        **_article_to_response(art, source_name, extractive).__dict__,
+                        "similarity": None,
+                    }
+                )
+                if len(candidates) >= limit:
+                    break
+
+    return {"related": candidates[:limit]}
+
+
+@router.get("/{article_id}/suggest-questions")
+async def suggest_questions(
+    article_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Generate context-aware suggested questions based on article content."""
+    result = await db.execute(
+        select(Article).where(Article.id == article_id, Article.is_deleted == False)
+    )
+    article = result.scalar_one_or_none()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    title = article.title or ""
+    topics = article.topics or []
+    # Use extractive summary or first 500 chars of plaintext for context
+    snippet = ""
+    if article.metadata_ and article.metadata_.get("extractive_summary"):
+        snippet = article.metadata_["extractive_summary"][:500]
+    elif article.plaintext:
+        snippet = article.plaintext[:500]
+
+    # Build content-aware suggestions without AI call (fast, free)
+    suggestions = []
+
+    if title:
+        suggestions.append(f'What are the key takeaways from "{title[:60]}"?')
+
+    if topics:
+        topic_str = (
+            topics[0]
+            if len(topics) == 1
+            else f"{topics[0]} and {topics[1]}"
+            if len(topics) >= 2
+            else ""
+        )
+        if topic_str:
+            suggestions.append(
+                f"How does this relate to recent developments in {topic_str}?"
+            )
+
+    suggestions.append("Who are the main stakeholders and how are they affected?")
+
+    if any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["announce", "launch", "release", "introduce", "unveil"]
+    ):
+        suggestions.append("What problem does this solve and who benefits?")
+    elif any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["regulation", "law", "policy", "government", "ban"]
+    ):
+        suggestions.append("What are the potential consequences of this policy?")
+    elif any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["research", "study", "findings", "discover"]
+    ):
+        suggestions.append("What are the limitations of this research?")
+    else:
+        suggestions.append("What are the counterarguments to this?")
+
+    suggestions.append("What could happen next?")
+
+    return {"suggestions": suggestions[:4]}

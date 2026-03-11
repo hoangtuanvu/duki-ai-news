@@ -2,9 +2,9 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
-import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead } from '../lib/api'
+import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft } from 'lucide-react'
+import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2 } from 'lucide-react'
 
 function notifTimeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime()
@@ -98,6 +98,36 @@ export default function Layout() {
         setNotifications((prev) => prev.map((n) => n.id === notif.id ? { ...n, is_read: true } : n))
         setSelectedNotif({ ...notif, is_read: true })
       } catch { }
+    }
+  }
+
+  const handleDismissNotif = async (notifId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    try {
+      await deleteNotification(notifId)
+      setNotifications((prev) => prev.filter((n) => n.id !== notifId))
+      // If we were viewing this notification, go back to list
+      if (selectedNotif?.id === notifId) setSelectedNotif(null)
+    } catch { }
+  }
+
+  const handleClearAll = async () => {
+    try {
+      await clearAllNotifications()
+      setNotifications([])
+      setUnreadCount(0)
+      setSelectedNotif(null)
+    } catch { }
+  }
+
+  const handleNotifAction = (url: string) => {
+    setNotifOpen(false)
+    setSelectedNotif(null)
+    // Internal paths use navigate, external URLs open in new tab
+    if (url.startsWith('/')) {
+      navigate(url)
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
     }
   }
 
@@ -220,16 +250,22 @@ export default function Layout() {
                             <span>{notifTimeAgo(selectedNotif.created_at)}</span>
                           </p>
                           <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
-                          {selectedNotif.action_url && (
-                            <a
-                              href={selectedNotif.action_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors mt-1"
+                          <div className="flex items-center gap-2 mt-2">
+                            {selectedNotif.action_url && (
+                              <button
+                                onClick={() => handleNotifAction(selectedNotif.action_url)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors"
+                              >
+                                View details &rarr;
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleDismissNotif(selectedNotif.id)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-1.5 rounded-lg transition-colors"
                             >
-                              View details &rarr;
-                            </a>
-                          )}
+                              <Trash2 className="w-3 h-3" /> Dismiss
+                            </button>
+                          </div>
                         </div>
                       </>
                     ) : (
@@ -245,11 +281,18 @@ export default function Layout() {
                               </span>
                             )}
                           </div>
-                          {unreadCount > 0 && (
-                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors">
-                              {t('notifications.markAllRead')}
-                            </button>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {unreadCount > 0 && (
+                              <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors">
+                                {t('notifications.markAllRead')}
+                              </button>
+                            )}
+                            {notifications.length > 0 && (
+                              <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors">
+                                Clear all
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="overflow-y-auto flex-1">
                           {notifications.length === 0 ? (
@@ -276,7 +319,7 @@ export default function Layout() {
                                 <button
                                   key={notif.id}
                                   onClick={() => handleNotifClick(notif)}
-                                  className={`w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
+                                  className={`group w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
                                 >
                                   <div className="flex items-start gap-3">
                                     <div className="mt-0.5">
@@ -293,9 +336,18 @@ export default function Layout() {
                                         <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
                                       )}
                                     </div>
-                                    {!notif.is_read && (
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] shrink-0 mt-2" />
-                                    )}
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {!notif.is_read && (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
+                                      )}
+                                      <button
+                                        onClick={(e) => handleDismissNotif(notif.id, e)}
+                                        className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-0 group-hover:opacity-100"
+                                        title="Dismiss"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
                                   </div>
                                 </button>
                               ))

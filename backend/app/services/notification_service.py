@@ -172,18 +172,41 @@ async def create_daily_digest(user_id: UUID, db: AsyncSession) -> bool:
 async def create_breaking_news_alert(
     article: Article, source_name: str, db: AsyncSession
 ):
-    """Alert all users about a high-impact breaking news article.
+    """Alert users about a high-impact breaking news article.
 
     Only triggers for articles with trust_score >= 0.8.
+    Only notifies users whose preferred topics overlap with the article's topics,
+    or users who have personalization disabled (they get everything).
     """
     if (article.trust_score or 0) < 0.8:
         return
 
-    # Get all user IDs
+    article_topics = set(article.topics or [])
+
+    # Get all users with their preferences
     user_result = await db.execute(select(User.id))
     user_ids = [row[0] for row in user_result.all()]
 
+    notified = 0
     for uid in user_ids:
+        pref_result = await db.execute(
+            select(UserPreference).where(UserPreference.user_id == uid)
+        )
+        user_pref = pref_result.scalar_one_or_none()
+
+        # Skip if personalization is on AND article topics don't match user interests
+        if user_pref and user_pref.personalization_enabled:
+            user_topics = set(user_pref.preferred_topics or [])
+            blocked_topics = set(user_pref.blocked_topics or [])
+
+            # Skip if any article topic is in blocked topics
+            if article_topics & blocked_topics:
+                continue
+
+            # Skip if user has preferred topics but none match
+            if user_topics and not (article_topics & user_topics):
+                continue
+
         notif = Notification(
             user_id=uid,
             type=NotificationType.BREAKING_NEWS.value,
@@ -192,9 +215,11 @@ async def create_breaking_news_alert(
             action_url=f"/article/{article.id}",
         )
         db.add(notif)
+        notified += 1
 
     logger.info(
-        "Breaking news alert sent to %d users for article %s",
+        "Breaking news alert sent to %d users (of %d total) for article %s",
+        notified,
         len(user_ids),
         article.id,
     )

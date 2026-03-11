@@ -482,6 +482,26 @@ export async function markAllNotificationsRead() {
   return api('/api/v1/notifications/mark-all-read', { method: 'POST' })
 }
 
+export async function deleteNotification(id: string) {
+  return api(`/api/v1/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function clearAllNotifications() {
+  return api('/api/v1/notifications', { method: 'DELETE' })
+}
+
+// Related articles
+export async function getRelatedArticles(articleId: string, limit = 5) {
+  const data = await api(`/api/v1/articles/${encodeURIComponent(articleId)}/related?limit=${limit}`)
+  return data.related ?? []
+}
+
+// Suggest context-aware questions for article Q&A
+export async function getSuggestedQuestions(articleId: string): Promise<string[]> {
+  const data = await api(`/api/v1/articles/${encodeURIComponent(articleId)}/suggest-questions`)
+  return data.suggestions ?? []
+}
+
 // Admin - Users
 export async function adminGetUsers(search?: string, limit = 50, offset = 0) {
   let url = `/api/v1/admin/users?limit=${limit}&offset=${offset}`

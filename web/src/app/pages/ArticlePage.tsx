@@ -1,12 +1,12 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences } from '../../lib/api'
+import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, getRelatedArticles, getSuggestedQuestions } from '../../lib/api'
 import Markdown from 'react-markdown'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
   Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
-  Bookmark, BookmarkCheck, Globe, ExternalLink, MessageCircle, Send, Loader2, FileText, Zap,
+  Bookmark, BookmarkCheck, Globe, ExternalLink, MessageCircle, Send, Loader2, FileText,
   Copy, Check, User as UserIcon, Bot
 } from 'lucide-react'
 
@@ -138,6 +138,8 @@ export default function ArticlePage() {
   const [usageLimitHit, setUsageLimitHit] = useState(false)
   const [preferStreaming, setPreferStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState('')
+  const [relatedArticles, setRelatedArticles] = useState<any[]>([])
+  const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const qaBottomRef = useRef<HTMLDivElement>(null)
 
   // Auto-scroll chat to bottom whenever messages change
@@ -168,6 +170,9 @@ export default function ArticlePage() {
         setAnchors(anchorData)
         setBookmarked(data.is_bookmarked ?? false)
         markSeen(id, 'web').catch(() => { })
+        // Load related articles and suggested questions in parallel (non-blocking)
+        getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
+        getSuggestedQuestions(id).then(setSuggestedQuestions).catch(() => { })
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
@@ -176,6 +181,15 @@ export default function ArticlePage() {
   // Track dwell time for personalization
   const dwellStartRef = useRef<number>(Date.now())
   const dwellReportedRef = useRef(false)
+
+  // Auto-load summary when article is available (all news are AI-summarized)
+  const autoLoadedRef = useRef(false)
+  useEffect(() => {
+    if (article && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
+      autoLoadedRef.current = true
+      loadSummary('summary')
+    }
+  }, [article])
   useEffect(() => {
     if (!id) return
     dwellStartRef.current = Date.now()
@@ -466,18 +480,15 @@ export default function ArticlePage() {
                   <span className="font-medium">Key Facts</span>
                 </div>
                 <FormalizedSummary text={article.extractive_summary} />
-                <div className="mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                  <button onClick={() => loadSummary(activeAngle)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
-                    <Zap className="w-3.5 h-3.5" /> Generate AI Summary
-                  </button>
+                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
+                  <span className="text-xs text-[var(--color-text-tertiary)]">Generating AI summary…</span>
                 </div>
               </div>
             ) : (
-              <div className="text-center py-3">
-                <p className="text-sm text-[var(--color-text-tertiary)] mb-3">No summary generated yet.</p>
-                <button onClick={() => loadSummary(activeAngle)} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
-                  <Zap className="w-3.5 h-3.5" /> Generate AI Summary
-                </button>
+              <div className="flex items-center gap-3 justify-center py-4">
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
+                <span className="text-sm text-[var(--color-text-tertiary)]">Generating AI summary…</span>
               </div>
             )}
           </div>
@@ -663,14 +674,9 @@ export default function ArticlePage() {
           </div>
         ) : (
           /* Suggested questions when no chat history */
-          !usageLimitHit && (
+          !usageLimitHit && suggestedQuestions.length > 0 && (
             <div className="mb-4 flex flex-wrap gap-2">
-              {[
-                'What are the key takeaways?',
-                'Who is affected by this?',
-                'What are the counterarguments?',
-                'What happens next?',
-              ].map((q) => (
+              {suggestedQuestions.map((q) => (
                 <button
                   key={q}
                   onClick={() => { setQaInput(q) }}
@@ -725,6 +731,62 @@ export default function ArticlePage() {
           </div>
         </form>
       </div>
+
+      {/* Related Articles — Read Next */}
+      {relatedArticles.length > 0 && (
+        <div className="mb-8">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+              <BookOpen className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            </div>
+            <span className="text-sm font-bold text-[var(--color-text-primary)]">Read Next</span>
+            <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium">{relatedArticles.length} related</span>
+          </div>
+          <div className="space-y-2">
+            {relatedArticles.map((related: any) => (
+              <Link
+                key={related.id}
+                to={`/article/${related.id}`}
+                className="block bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all group"
+              >
+                <div className="flex gap-3">
+                  {related.thumbnail_url && (
+                    <img src={related.thumbnail_url} alt="" className="w-16 h-16 rounded-lg object-cover shrink-0" loading="lazy" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
+                      {related.title || 'Untitled'}
+                    </p>
+                    <div className="flex items-center gap-2 mt-1.5 text-[11px] text-[var(--color-text-tertiary)]">
+                      {related.source_name && <span className="font-medium text-[var(--color-ai-accent)]">{related.source_name}</span>}
+                      {related.trust_score != null && (
+                        <>
+                          <span>·</span>
+                          <span className="flex items-center gap-0.5">
+                            <Shield className="w-3 h-3" /> {Math.round(related.trust_score * 100)}%
+                          </span>
+                        </>
+                      )}
+                      {related.reading_time_minutes != null && (
+                        <>
+                          <span>·</span>
+                          <span>{related.reading_time_minutes} min</span>
+                        </>
+                      )}
+                      {related.similarity != null && (
+                        <>
+                          <span>·</span>
+                          <span className="text-[var(--color-ai-accent)]">{Math.round(related.similarity * 100)}% similar</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Bottom bar */}
       <div className="flex items-center gap-3 pt-6 border-t border-[var(--color-border)]">
