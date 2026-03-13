@@ -57,7 +57,7 @@ function AppRoutes() {
           <Route path="/feeds" element={<FeedPage />} />
           <Route path="/article/:id" element={<ArticlePage />} />
           {/* Pricing hidden for now — will roll out later */}
-          {/* <Route path="/pricing" element={<PricingPage />} /> */}
+          <Route path="/pricing" element={<PricingPage />} />
         </Route>
 
         {/* Protected routes (require login) */}

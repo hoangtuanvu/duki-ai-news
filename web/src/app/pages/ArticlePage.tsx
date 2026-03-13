@@ -428,26 +428,26 @@ export default function ArticlePage() {
   return (
     <div className="max-w-2xl mx-auto">
       {/* Back + bookmark bar */}
-      {!isModal && (
-        <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6">
+        {!isModal ? (
           <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
             <ArrowLeft className="w-4 h-4" /> {t('article.back')}
           </Link>
-          {isAnon ? (
-            <Link to="/login" className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-[var(--color-ai-accent)] hover:underline rounded-lg">
-              <Bookmark className="w-4 h-4" /> {t('article.signInToSave')}
-            </Link>
-          ) : (
-            <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? t('article.removeBookmarkTitle') : t('article.saveForLater')}>
-              {bookmarked ? (
-                <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
-              ) : (
-                <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
+        ) : <div />}
+        {isAnon ? (
+          <Link to="/login" className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-[var(--color-ai-accent)] hover:underline rounded-lg">
+            <Bookmark className="w-4 h-4" /> {t('article.signInToSave')}
+          </Link>
+        ) : (
+          <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? t('article.removeBookmarkTitle') : t('article.saveForLater')}>
+            {bookmarked ? (
+              <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
+            ) : (
+              <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
               )}
             </button>
           )}
         </div>
-      )}
 
       {/* Hero thumbnail */}
       {article.thumbnail_url && (

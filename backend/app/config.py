@@ -71,9 +71,9 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: Optional[str] = None  # Falls back to REDIS_URL
 
     # AI usage limits per plan (per month)
-    AI_LIMIT_FREE: int = 10
-    AI_LIMIT_PRO: int = 100
-    AI_LIMIT_ENTERPRISE: int = 500
+    AI_LIMIT_FREE: int = 100
+    AI_LIMIT_PRO: int = 500
+    AI_LIMIT_ENTERPRISE: int = 999999
 
     # Auto-fetch interval (minutes)
     AUTO_FETCH_INTERVAL_MINUTES: int = 30
@@ -83,9 +83,9 @@ class Settings(BaseSettings):
     ADMIN_SETUP_KEY: str = "change-me-admin-setup-key"
 
     # Q&A AI usage (separate from summary usage)
-    QA_LIMIT_FREE: int = 5
-    QA_LIMIT_PRO: int = 50
-    QA_LIMIT_ENTERPRISE: int = 200
+    QA_LIMIT_FREE: int = 100
+    QA_LIMIT_PRO: int = 500
+    QA_LIMIT_ENTERPRISE: int = 999999
 
     class Config:
         env_file = ".env"

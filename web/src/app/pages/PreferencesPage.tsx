@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { getPreferences, updatePreferences, getSources, getActivitySummary, getSuggestedTopics } from '../../lib/api'
+import { getPreferences, updatePreferences, getSources, getActivitySummary, getSuggestedTopics, getReadingStreak } from '../../lib/api'
 import { useTranslation } from 'react-i18next'
 import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp } from 'lucide-react'
+import ReadingStreakWidget from '../components/ReadingStreakWidget'
 
 interface Preferences {
   preferred_topics: string[]
@@ -47,18 +48,20 @@ export default function PreferencesPage() {
   const [newBlockedTopic, setNewBlockedTopic] = useState('')
   const [activity, setActivity] = useState<ActivityData | null>(null)
   const [suggestedFromActivity, setSuggestedFromActivity] = useState<{ topic: string; read_count: number }[]>([])
-
+  const [streakData, setStreakData] = useState<any>(null)
   useEffect(() => {
     Promise.all([
       getPreferences(),
       getSources().catch(() => []),
       getActivitySummary(30).catch(() => null),
       getSuggestedTopics().catch(() => null),
-    ]).then(([p, s, a, sugg]) => {
+      getReadingStreak().catch(() => null),
+    ]).then(([p, s, a, sugg, streak]) => {
       setPrefs(p)
       setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url })))
       if (a) setActivity(a)
       if (sugg?.suggestions) setSuggestedFromActivity(sugg.suggestions)
+      if (streak) setStreakData(streak)
     }).finally(() => setLoading(false))
   }, [])
 
@@ -197,6 +200,9 @@ export default function PreferencesPage() {
             )}
           </div>
         )}
+
+        {/* Reading Streak */}
+        <ReadingStreakWidget data={streakData} />
 
         {/* Suggested topics based on reading patterns */}
         {suggestedFromActivity.length > 0 && (

@@ -1,13 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources, getReadingStreak } from '../../lib/api'
+import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import TopicFilterBar from '../components/TopicFilterBar'
 import LoginPromoBanner from '../components/LoginPromoBanner'
 import TopicPulse from '../components/TopicPulse'
-import ReadingStreakWidget from '../components/ReadingStreakWidget'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   EyeOff, Sparkles, AlertTriangle, Rss, CheckCircle2,
@@ -170,13 +169,6 @@ export default function FeedPage() {
     getSmartDigest().then((d: any) => {
       if (d.articles && d.articles.length > 0) setDigestArticles(d.articles)
     }).catch(() => { })
-  }, [isAnon])
-
-  // Reading streak (auth only)
-  const [streakData, setStreakData] = useState<any>(null)
-  useEffect(() => {
-    if (isAnon) return
-    getReadingStreak().then(setStreakData).catch(() => { })
   }, [isAnon])
 
   useEffect(() => {
@@ -458,9 +450,15 @@ export default function FeedPage() {
         />
       )}
 
+      {/* Two-column layout: feed + sidebar on desktop */}
+      <div className="flex flex-col lg:grid lg:grid-cols-[1fr_300px] lg:gap-6">
+        {/* Sidebar — mobile: inline above feed, desktop: sticky right column */}
+        <div className="mb-4 lg:mb-0 lg:order-2">
+          <div className="lg:sticky lg:top-20 space-y-4">
+
       {/* Smart Digest — personalized top picks (auth only) */}
       {!isAnon && digestArticles.length > 0 && (
-        <div className="mb-5 bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
+        <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
           <button
             onClick={() => setShowDigest(!showDigest)}
             className="w-full flex items-center justify-between px-5 py-3 text-left"
@@ -475,7 +473,7 @@ export default function FeedPage() {
           {showDigest && (
             <div className="px-4 pb-4 space-y-2">
               {digestArticles.map((article) => (
-                <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group">
+                <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
                   <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
                     {article.thumbnail_url ? (
                       <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
@@ -507,8 +505,11 @@ export default function FeedPage() {
         />
       )}
 
-      {/* Reading Streak — gamified reading stats (auth only) */}
-      {!isAnon && <ReadingStreakWidget data={streakData} />}
+          </div>
+        </div>
+
+        {/* Main feed column */}
+        <div className="min-w-0 lg:order-1">
 
       {/* Header */}
       <div className="flex items-end justify-between mb-6">
@@ -642,7 +643,7 @@ export default function FeedPage() {
               <div className="p-4 sm:p-5">
                 <div className="flex gap-3.5">
                   {/* Thumbnail — larger, with gradient fallback */}
-                  <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => selectMode && e.preventDefault()}>
+                  <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
                     <div className="w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25">
                       {article.thumbnail_url ? (
                         <img
@@ -709,7 +710,7 @@ export default function FeedPage() {
                     </div>
 
                     {/* Headline */}
-                    <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => selectMode && e.preventDefault()}>
+                    <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
                       <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
                         {article.title || t('common.untitled')}
                       </h2>
@@ -731,7 +732,7 @@ export default function FeedPage() {
                             <button
                               key={topic}
                               onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
-                              title={following ? t('feed.unfollowTopic') : t('feed.followTopic')}
+                              title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
                               className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-all duration-150 ${following
                                 ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
                                 : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
@@ -858,6 +859,9 @@ export default function FeedPage() {
           </button>
         </div>
       )}
+
+        </div>
+      </div>
     </div>
   )
 }
