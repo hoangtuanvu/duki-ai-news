@@ -37,6 +37,7 @@ def _make_user_pref(user_id=None, **kwargs):
     pref.interest_embedding = kwargs.get("interest_embedding", None)
     pref.embedding_sample_count = kwargs.get("embedding_sample_count", 0)
     pref.prefer_streaming = False
+    pref.preferred_summary_language = kwargs.get("preferred_summary_language", "en")
     return pref
 
 

@@ -164,7 +164,7 @@ export default function Layout() {
           <div className="flex h-14 items-center justify-between">
             {/* Left: Brand + nav */}
             <div className="flex items-center gap-8">
-              <NavLink to="/landing" className="flex items-center gap-2.5 group">
+              <NavLink to="/feeds" className="flex items-center gap-2.5 group">
                 <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)] flex items-center justify-center shadow-sm">
                   <Newspaper className="w-4 h-4 text-white" />
                 </div>
@@ -176,15 +176,24 @@ export default function Layout() {
                 <NavLink to="/feeds" className={navLink} end>
                   <Newspaper className="w-4 h-4" /> {t('nav.feed')}
                 </NavLink>
-                <NavLink to="/sources" className={navLink}>
-                  <Rss className="w-4 h-4" /> {t('nav.sources')}
-                </NavLink>
-                <NavLink to="/bookmarks" className={navLink}>
-                  <Bookmark className="w-4 h-4" /> {t('nav.saved')}
-                </NavLink>
-                <NavLink to="/newsforge" className={navLink}>
-                  <PenTool className="w-4 h-4" /> {t('nav.newsforge')}
-                </NavLink>
+                {user && (
+                  <>
+                    <NavLink to="/sources" className={navLink}>
+                      <Rss className="w-4 h-4" /> {t('nav.sources')}
+                    </NavLink>
+                    <NavLink to="/bookmarks" className={navLink}>
+                      <Bookmark className="w-4 h-4" /> {t('nav.saved')}
+                    </NavLink>
+                    <NavLink to="/newsforge" className={navLink}>
+                      <PenTool className="w-4 h-4" /> {t('nav.newsforge')}
+                    </NavLink>
+                  </>
+                )}
+                {!user && (
+                  <NavLink to="/landing" className={navLink}>
+                    <Zap className="w-4 h-4" /> About
+                  </NavLink>
+                )}
                 {user?.is_admin && (
                   <NavLink to="/admin" className={navLink}>
                     <Shield className="w-4 h-4" /> {t('nav.admin')}
@@ -213,8 +222,8 @@ export default function Layout() {
                 <ThemeIcon className="w-4 h-4" />
               </button>
 
-              {/* Notification bell */}
-              <div className="relative" ref={notifRef}>
+              {/* Notification bell — auth only */}
+              {user && <div className="relative" ref={notifRef}>
                 <button
                   onClick={openNotifications}
                   className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors relative"
@@ -357,58 +366,67 @@ export default function Layout() {
                     )}
                   </div>
                 )}
-              </div>
+              </div>}
 
-              {/* Profile dropdown */}
-              <div className="relative" ref={dropdownRef}>
-                <button
-                  onClick={() => setProfileOpen(!profileOpen)}
-                  className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface)] transition-colors"
-                >
-                  <div className="w-8 h-8 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center overflow-hidden">
-                    {user?.avatar_url ? (
-                      <img src={user.avatar_url} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    ) : (
-                      <User className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                    )}
-                  </div>
-                  <span className="text-sm text-[var(--color-text-secondary)] hidden sm:block max-w-[120px] truncate">
-                    {user?.name || user?.email}
-                  </span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-[var(--color-text-tertiary)] hidden sm:block transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {profileOpen && (
-                  <div className="absolute right-0 mt-1 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg py-1 z-50">
-                    <div className="px-3 py-2 border-b border-[var(--color-border)]">
-                      <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
-                      <p className="text-xs text-[var(--color-text-tertiary)] truncate">{user?.email}</p>
+              {/* Profile dropdown (auth) / Sign in button (anon) (auth) / Sign in button (anon) */}
+              {user ? (
+                <div className="relative" ref={dropdownRef}>
+                  <button
+                    onClick={() => setProfileOpen(!profileOpen)}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface)] transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center overflow-hidden">
+                      {user?.avatar_url ? (
+                        <img src={user.avatar_url} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                      ) : (
+                        <User className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                      )}
                     </div>
-                    <button
-                      onClick={() => { setProfileOpen(false); navigate('/profile') }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
-                    >
-                      <Settings className="w-4 h-4" /> {t('nav.profile')}
-                    </button>
-                    {user?.is_admin && (
+                    <span className="text-sm text-[var(--color-text-secondary)] hidden sm:block max-w-[120px] truncate">
+                      {user?.name || user?.email}
+                    </span>
+                    <ChevronDown className={`w-3.5 h-3.5 text-[var(--color-text-tertiary)] hidden sm:block transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {profileOpen && (
+                    <div className="absolute right-0 mt-1 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg py-1 z-50">
+                      <div className="px-3 py-2 border-b border-[var(--color-border)]">
+                        <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
+                        <p className="text-xs text-[var(--color-text-tertiary)] truncate">{user?.email}</p>
+                      </div>
                       <button
-                        onClick={() => { setProfileOpen(false); navigate('/admin') }}
+                        onClick={() => { setProfileOpen(false); navigate('/profile') }}
                         className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
                       >
-                        <Shield className="w-4 h-4" /> {t('nav.admin')}
+                        <Settings className="w-4 h-4" /> {t('nav.profile')}
                       </button>
-                    )}
-                    <div className="border-t border-[var(--color-border)] mt-1">
-                      <button
-                        onClick={() => { setProfileOpen(false); handleLogout() }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-surface)] transition-colors"
-                      >
-                        <LogOut className="w-4 h-4" /> {t('nav.signout')}
-                      </button>
+                      {user?.is_admin && (
+                        <button
+                          onClick={() => { setProfileOpen(false); navigate('/admin') }}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                        >
+                          <Shield className="w-4 h-4" /> {t('nav.admin')}
+                        </button>
+                      )}
+                      <div className="border-t border-[var(--color-border)] mt-1">
+                        <button
+                          onClick={() => { setProfileOpen(false); handleLogout() }}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-surface)] transition-colors"
+                        >
+                          <LogOut className="w-4 h-4" /> {t('nav.signout')}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              ) : (
+                <NavLink
+                  to="/login"
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity"
+                >
+                  <LogOut className="w-4 h-4 rotate-180" /> Sign in
+                </NavLink>
+              )}
             </div>
           </div>
         </div>
@@ -421,13 +439,17 @@ export default function Layout() {
         aria-label="Mobile navigation"
       >
         <div className="flex justify-around py-1.5">
-          {[
+          {(user ? [
             { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
             { to: '/sources', icon: Rss, label: t('nav.sources') },
             { to: '/bookmarks', icon: Bookmark, label: t('nav.saved') },
             { to: '/newsforge', icon: PenTool, label: t('layout.forge') },
             { to: '/profile', icon: Settings, label: t('nav.settings') },
-          ].map(({ to, icon: Icon, label, end }) => (
+          ] : [
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/landing', icon: Zap, label: 'About' },
+            { to: '/login', icon: LogOut, label: 'Sign in' },
+          ]).map(({ to, icon: Icon, label, end }) => (
             <NavLink
               key={to}
               to={to}

@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
@@ -171,6 +172,7 @@ async def get_unseen_articles(
     sort_by: str = Query("relevance", pattern="^(date|trust|reading_time|relevance)$"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
     source_id: str = Query(None),
+    topic: Optional[str] = Query(None, max_length=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -219,6 +221,11 @@ async def get_unseen_articles(
 
     if source_id:
         query = query.where(Article.source_id == UUID(source_id))
+
+    if topic:
+        query = query.where(
+            Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB))
+        )
 
     # Apply personalization filters from preferences
     if user_pref:
@@ -331,6 +338,76 @@ async def get_unseen_articles(
         has_more=(offset + limit) < total_unseen,
         next_offset=offset + len(articles),
     )
+
+
+@router.get("/unseen-topic-counts")
+async def get_unseen_topic_counts(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return per-topic article counts scoped to what the user has not yet seen.
+
+    Applies the same source visibility, personalization, and seen-exclusion
+    filters as the /unseen endpoint so the counts match what the feed shows.
+    """
+    from app.api.public import ALL_TOPICS
+
+    seen_ids = await seen_service.get_seen_article_ids(current_user.id, db)
+
+    pref_result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id == current_user.id)
+    )
+    user_pref = pref_result.scalar_one_or_none()
+
+    source_filter = await _get_visible_source_filter(current_user, db)
+
+    base_query = (
+        select(Article)
+        .join(Source, Article.source_id == Source.id)
+        .where(
+            Article.is_deleted == False,
+            Article.status != ArticleStatus.REMOVED,
+            source_filter,
+        )
+    )
+
+    if seen_ids:
+        base_query = base_query.where(Article.id.notin_(seen_ids))
+
+    if user_pref:
+        if user_pref.blocked_source_ids:
+            base_query = base_query.where(
+                Article.source_id.notin_(user_pref.blocked_source_ids)
+            )
+        if user_pref.blocked_topics:
+            for t in user_pref.blocked_topics:
+                base_query = base_query.where(
+                    or_(
+                        Article.topics == None,
+                        ~Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB)),
+                    )
+                )
+
+    topic_counts: dict[str, int] = {}
+    for topic in ALL_TOPICS:
+        topic_query = base_query.where(
+            Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB))
+        )
+        count_result = await db.execute(
+            select(func.count()).select_from(topic_query.subquery())
+        )
+        count = count_result.scalar() or 0
+        if count > 0:
+            topic_counts[topic] = count
+
+    sorted_topics = sorted(topic_counts.items(), key=lambda x: x[1], reverse=True)
+    return {
+        "topics": [
+            {"name": name, "article_count": count}
+            for name, count in sorted_topics
+        ],
+        "all_topics": ALL_TOPICS,
+    }
 
 
 @router.get("/{article_id}")
@@ -571,12 +648,20 @@ async def toggle_bookmark(
         return {"bookmarked": True}
 
 
-@router.get("/bookmarks/list", response_model=list[ArticleResponse])
+@router.get("/bookmarks/list")
 async def get_bookmarks(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get all bookmarked articles."""
+    """Get paginated bookmarked articles."""
+    # Count total bookmarks for this user
+    count_query = select(func.count()).where(
+        Bookmark.user_id == current_user.id
+    ).select_from(Bookmark)
+    total = (await db.execute(count_query)).scalar() or 0
+
     result = await db.execute(
         select(Article, Source.name, Bookmark.created_at)
         .join(Source, Article.source_id == Source.id)
@@ -586,6 +671,8 @@ async def get_bookmarks(
             Article.is_deleted == False,
         )
         .order_by(desc(Bookmark.created_at))
+        .offset(offset)
+        .limit(limit)
     )
     rows = result.all()
 
@@ -599,7 +686,12 @@ async def get_bookmarks(
                 article, source_name, extractive, [], is_bookmarked=True
             )
         )
-    return articles
+    return {
+        "articles": articles,
+        "total": total,
+        "has_more": (offset + limit) < total,
+        "next_offset": offset + len(articles),
+    }
 
 
 @router.post("/bulk-seen")
@@ -1014,6 +1106,9 @@ async def get_related_articles(
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
 
+    # Build source visibility filter so related articles are accessible to this user
+    source_filter = await _get_visible_source_filter(current_user, db)
+
     # Get seen article IDs for the user
     seen_result = await db.execute(
         select(UserArticleSeen.article_id).where(
@@ -1040,6 +1135,7 @@ async def get_related_articles(
                 Article.status == ArticleStatus.READY,
                 Article.id.notin_(seen_ids),
                 Article.embedding.isnot(None),
+                source_filter,
             )
             .order_by("distance")
             .limit(limit)
@@ -1075,6 +1171,7 @@ async def get_related_articles(
                     Article.is_deleted == False,
                     Article.status == ArticleStatus.READY,
                     Article.id.notin_(seen_ids),
+                    source_filter,
                     or_(*topic_conditions),
                 )
                 .order_by(desc(Article.trust_score))

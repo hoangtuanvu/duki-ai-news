@@ -103,11 +103,16 @@ export function logout() {
 // Articles
 export async function getUnseenArticles(
   limit = 20, offset = 0, trustMin = 0,
-  sortBy = 'date', sortOrder = 'desc', sourceId?: string,
+  sortBy = 'date', sortOrder = 'desc', sourceId?: string, topic?: string,
 ) {
   let url = `/api/v1/articles/unseen?limit=${limit}&offset=${offset}&trust_min=${trustMin}&sort_by=${sortBy}&sort_order=${sortOrder}`
   if (sourceId) url += `&source_id=${encodeURIComponent(sourceId)}`
+  if (topic) url += `&topic=${encodeURIComponent(topic)}`
   return api(url)
+}
+
+export async function getUnseenTopicCounts() {
+  return api('/api/v1/articles/unseen-topic-counts')
 }
 
 export async function getUnseenCount(): Promise<number> {
@@ -137,8 +142,8 @@ export async function toggleBookmark(articleId: string) {
   return api(`/api/v1/articles/${encodeURIComponent(articleId)}/bookmark`, { method: 'POST' })
 }
 
-export async function getBookmarks() {
-  return api('/api/v1/articles/bookmarks/list')
+export async function getBookmarks(limit = 20, offset = 0) {
+  return api(`/api/v1/articles/bookmarks/list?limit=${limit}&offset=${offset}`)
 }
 
 export async function searchArticles(query: string, limit = 20) {
@@ -310,6 +315,8 @@ export async function updatePreferences(prefs: {
   blocked_source_ids?: string[]
   personalization_enabled?: boolean
   min_trust_score?: number
+  prefer_streaming?: boolean
+  preferred_summary_language?: string
 }) {
   return api('/api/v1/personalization/preferences', {
     method: 'PUT',
@@ -344,6 +351,11 @@ export async function getActivitySummary(days = 30) {
 
 export async function getSmartDigest() {
   return api('/api/v1/personalization/smart-digest')
+}
+
+// Reading Streak
+export async function getReadingStreak() {
+  return api('/api/v1/personalization/reading-streak')
 }
 
 // AI Usage
@@ -550,4 +562,44 @@ export async function getReadingStats() {
 // Source subscriptions (handled automatically via createSource)
 export async function getSourceSubscriptions() {
   return api('/api/v1/sources')
+}
+
+// ─── Public API (no auth required) ─────────────────────────────────────────
+
+/** Fetch for unauthenticated API calls (no token retry). */
+async function publicApi(path: string): Promise<any> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `API error: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function getPublicArticles(
+  limit = 30, offset = 0, topic?: string,
+  sortBy = 'date', sortOrder = 'desc', sourceId?: string,
+) {
+  let url = `/api/v1/public/articles?limit=${limit}&offset=${offset}&sort_by=${sortBy}&sort_order=${sortOrder}`
+  if (topic) url += `&topic=${encodeURIComponent(topic)}`
+  if (sourceId) url += `&source_id=${encodeURIComponent(sourceId)}`
+  return publicApi(url)
+}
+
+export async function getPublicArticle(id: string) {
+  return publicApi(`/api/v1/public/articles/${encodeURIComponent(id)}`)
+}
+
+export async function getPublicTopics() {
+  return publicApi('/api/v1/public/topics')
+}
+
+export async function getPublicTrending(limit = 10) {
+  return publicApi(`/api/v1/public/trending?limit=${limit}`)
+}
+
+export async function getPublicSources() {
+  return publicApi('/api/v1/public/sources')
 }

@@ -60,6 +60,8 @@ async def init_db():
             "CREATE INDEX IF NOT EXISTS ix_articles_trust_ingested ON articles (trust_score, ingested_at)",
             # User-seen composite index
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_article_seen_unique ON user_article_seen (user_id, article_id)",
+            # Summary language preference (2026-03-13)
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR DEFAULT 'en'",
         ]
         for stmt in alter_statements:
             try:

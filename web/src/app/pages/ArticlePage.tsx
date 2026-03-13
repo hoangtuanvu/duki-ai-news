@@ -1,8 +1,9 @@
 import { useEffect, useState, useRef } from 'react'
-import { useParams, Link, useNavigate } from 'react-router-dom'
-import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, getRelatedArticles, getSuggestedQuestions } from '../../lib/api'
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
+import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences, getRelatedArticles, getSuggestedQuestions, getPublicArticle } from '../../lib/api'
 import Markdown from 'react-markdown'
 import { useTranslation } from 'react-i18next'
+import { useAuthStore } from '../../store/authStore'
 import {
   ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
   Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
@@ -83,8 +84,6 @@ function FormalizedSummary({ text }: { text: string }) {
     </ul>
   )
 }
-
-type ViewTab = 'summary' | 'original'
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
@@ -184,15 +183,17 @@ export default function ArticlePage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
+  const user = useAuthStore((s) => s.user)
+  const isAnon = !user
   const [article, setArticle] = useState<ArticleData | null>(null)
   const [activeAngle, setActiveAngle] = useState<string>('summary')
   const [summaries, setSummaries] = useState<Record<string, SummaryData>>({})
   const [anchors, setAnchors] = useState<AnchorData[]>([])
   const [loading, setLoading] = useState(true)
   const [summaryLoading, setSummaryLoading] = useState(false)
+  const [summaryError, setSummaryError] = useState(false)
   const [error, setError] = useState('')
   const [showAnchors, setShowAnchors] = useState(false)
-  const [viewTab, setViewTab] = useState<ViewTab>('summary')
   const [bookmarked, setBookmarked] = useState(false)
   const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
   const [qaInput, setQaInput] = useState('')
@@ -202,59 +203,65 @@ export default function ArticlePage() {
   const [streamingText, setStreamingText] = useState('')
   const [relatedArticles, setRelatedArticles] = useState<any[]>([])
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
-  const [summaryLang, setSummaryLang] = useState(i18n.language?.startsWith('vi') ? 'vi' : 'en')
+  const [summaryLang, setSummaryLang] = useState(() => {
+    if (!user) {
+      const stored = localStorage.getItem('duki_summary_lang')
+      if (stored) return stored
+    }
+    return i18n.language?.startsWith('vi') ? 'vi' : 'en'
+  })
   const qaBottomRef = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  const isModal = !!(location.state as any)?.backgroundLocation
 
   // Auto-scroll chat to bottom whenever messages change
   useEffect(() => {
     qaBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [qaMessages])
 
-  // iframe state: 'loading' | 'loaded' | 'blocked'
-  const [iframeState, setIframeState] = useState<'loading' | 'loaded' | 'blocked'>('loading')
-  const iframeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Load streaming preference
+  // Load streaming preference + summary language (auth only)
   useEffect(() => {
+    if (isAnon) return
     getPreferences().then((p: any) => {
       if (p.prefer_streaming) setPreferStreaming(true)
+      if (p.preferred_summary_language) setSummaryLang(p.preferred_summary_language)
     }).catch(() => { })
-  }, [])
+  }, [isAnon])
 
   useEffect(() => {
     if (!id) return
     setLoading(true)
-    Promise.all([
-      getArticle(id),
-      getArticleAnchors(id).catch(() => []),
-    ])
+    const articlePromise = isAnon ? getPublicArticle(id) : getArticle(id)
+    const anchorPromise = isAnon ? Promise.resolve([]) : getArticleAnchors(id).catch(() => [])
+    Promise.all([articlePromise, anchorPromise])
       .then(([data, anchorData]) => {
         setArticle(data)
         setAnchors(anchorData)
         setBookmarked(data.is_bookmarked ?? false)
-        markSeen(id, 'web').catch(() => { })
-        // Load related articles and suggested questions in parallel (non-blocking)
-        getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
-        getSuggestedQuestions(id, i18n.language?.startsWith('vi') ? 'vi' : 'en').then(setSuggestedQuestions).catch(() => { })
+        if (!isAnon) {
+          markSeen(id, 'web').catch(() => { })
+          getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
+          getSuggestedQuestions(id, i18n.language?.startsWith('vi') ? 'vi' : 'en').then(setSuggestedQuestions).catch(() => { })
+        }
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
-  }, [id])
+  }, [id, isAnon])
 
   // Track dwell time for personalization
   const dwellStartRef = useRef<number>(Date.now())
   const dwellReportedRef = useRef(false)
 
-  // Auto-load summary when article is available (all news are AI-summarized)
+  // Auto-load summary when article is available (auth users only)
   const autoLoadedRef = useRef(false)
   useEffect(() => {
-    if (article && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
+    if (!isAnon && article && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
       autoLoadedRef.current = true
       loadSummary('summary')
     }
-  }, [article, summaryLang])
+  }, [article, summaryLang, isAnon])
   useEffect(() => {
-    if (!id) return
+    if (!id || isAnon) return
     dwellStartRef.current = Date.now()
     dwellReportedRef.current = false
     return () => {
@@ -273,6 +280,7 @@ export default function ArticlePage() {
       return
     }
     setSummaryLoading(true)
+    setSummaryError(false)
     setActiveAngle(angle)
     setStreamingText('')
     try {
@@ -297,6 +305,8 @@ export default function ArticlePage() {
     } catch (err: any) {
       if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) {
         setUsageLimitHit(true)
+      } else {
+        setSummaryError(true)
       }
     } finally {
       setSummaryLoading(false)
@@ -418,18 +428,26 @@ export default function ArticlePage() {
   return (
     <div className="max-w-2xl mx-auto">
       {/* Back + bookmark bar */}
-      <div className="flex items-center justify-between mb-6">
-        <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
-          <ArrowLeft className="w-4 h-4" /> {t('article.back')}
-        </Link>
-        <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? t('article.removeBookmarkTitle') : t('article.saveForLater')}>
-          {bookmarked ? (
-            <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
+      {!isModal && (
+        <div className="flex items-center justify-between mb-6">
+          <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
+            <ArrowLeft className="w-4 h-4" /> {t('article.back')}
+          </Link>
+          {isAnon ? (
+            <Link to="/login" className="inline-flex items-center gap-1.5 px-3 py-2 text-sm text-[var(--color-ai-accent)] hover:underline rounded-lg">
+              <Bookmark className="w-4 h-4" /> {t('article.signInToSave')}
+            </Link>
           ) : (
-            <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
+            <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? t('article.removeBookmarkTitle') : t('article.saveForLater')}>
+              {bookmarked ? (
+                <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
+              ) : (
+                <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
+              )}
+            </button>
           )}
-        </button>
-      </div>
+        </div>
+      )}
 
       {/* Hero thumbnail */}
       {article.thumbnail_url && (
@@ -463,237 +481,176 @@ export default function ArticlePage() {
         )}
       </div>
 
-      {/* View mode tabs: Summary | Original */}
-      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
-        {([
-          { key: 'summary' as ViewTab, icon: Sparkles, label: t('article.summary') },
-          { key: 'original' as ViewTab, icon: Globe, label: t('article.original') },
-        ]).map(({ key, icon: Icon, label }) => (
-          <button key={key} onClick={() => {
-            setViewTab(key)
-            if (key === 'original') setIframeState('loading')
-          }} className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${viewTab === key ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={viewTab === key}>
-            <Icon className="w-3.5 h-3.5" /> {label}
-          </button>
-        ))}
-      </div>
+      {/* Read Original — prominent link to source */}
+      <a
+        href={article.canonical_url || article.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center justify-between px-4 py-3 mb-6 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.03] transition-all group/link"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
+          <span className="text-xs text-[var(--color-text-secondary)] truncate">{article.canonical_url || article.url}</span>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[var(--color-ai-accent)] group-hover/link:bg-[var(--color-ai-accent)]/90 px-3.5 py-2 rounded-lg shrink-0 ml-3 transition-colors">
+          <ExternalLink className="w-3 h-3" /> {t('article.readOriginal')}
+        </span>
+      </a>
 
-      {/* ── SUMMARY VIEW ── */}
-      {viewTab === 'summary' && (
-        <div className="mb-8">
-          {/* Angle sub-tabs + language selector */}
-          <div className="flex items-center justify-between gap-2 mb-3">
-            {hasAngles && (
-              <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit">
-                {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
-                  <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
-                    {t(`article.${angle}`)}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="flex items-center gap-1.5">
-              <Languages className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-              <select
-                value={summaryLang}
-                onChange={(e) => {
-                  setSummaryLang(e.target.value)
-                  setSummaries({})
-                  setStreamingText('')
-                  autoLoadedRef.current = false
-                  if (id) getSuggestedQuestions(id, e.target.value).then(setSuggestedQuestions).catch(() => { })
-                }}
-                className="text-xs bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-              >
-                <option value="en">English</option>
-                <option value="vi">Tiếng Việt</option>
-                <option value="zh">中文 (简体)</option>
-                <option value="zh-TW">中文 (繁體)</option>
-                <option value="ja">日本語</option>
-                <option value="ko">한국어</option>
-                <option value="es">Español</option>
-                <option value="fr">Français</option>
-                <option value="de">Deutsch</option>
-                <option value="pt">Português</option>
-                <option value="ru">Русский</option>
-                <option value="ar">العربية</option>
-                <option value="hi">हिन्दी</option>
-                <option value="th">ไทย</option>
-                <option value="id">Bahasa Indonesia</option>
-                <option value="it">Italiano</option>
-                <option value="nl">Nederlands</option>
-                <option value="pl">Polski</option>
-                <option value="tr">Türkçe</option>
-                <option value="uk">Українська</option>
-              </select>
+      {/* ── AI SUMMARY ── */}
+      <div className="mb-8">
+        {/* Angle sub-tabs + language selector */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          {hasAngles && (
+            <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit">
+              {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
+                <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
+                  {t(`article.${angle}`)}
+                </button>
+              ))}
             </div>
-          </div>
-
-          {/* Summary card */}
-          <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
-            {summaryLoading ? (
-              <div className="py-4">
-                {streamingText ? (
-                  <div>
-                    <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
-                      <Markdown>{streamingText}</Markdown>
-                    </div>
-                    <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>{t('article.generating')}</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-3 justify-center">
-                    <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                    <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-                  </div>
-                )}
-              </div>
-            ) : currentSummary ? (
-              <div>
-                <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
-                  <Markdown>{currentSummary.text}</Markdown>
-                </div>
-                <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span className="font-medium">{t('article.aiSummary')}</span>
-                    <span className="text-[var(--color-text-tertiary)]">· {t(`article.summaryAngleDesc.${activeAngle}`)}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {currentSummary.confidence != null && (
-                      <span className="text-[10px] text-[var(--color-text-tertiary)]">
-                        {Math.round(currentSummary.confidence * 100)}% confidence
-                      </span>
-                    )}
-                    <SummaryActions text={currentSummary.text} title={article?.title || ''} articleId={id || ''} />
-                  </div>
-                </div>
-              </div>
-            ) : usageLimitHit ? (
-              <div className="text-center py-3">
-                <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
-                <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.usageLimitReached')}</p>
-                <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.upgradeForMore')}</p>
-                <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
-              </div>
-            ) : article.extractive_summary ? (
-              <div>
-                <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
-                  <FileText className="w-3.5 h-3.5" />
-                  <span className="font-medium">{t('article.keyFacts')}</span>
-                </div>
-                <FormalizedSummary text={article.extractive_summary} />
-                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
-                  <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 justify-center py-4">
-                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-              </div>
-            )}
+          )}
+          <div className="flex items-center gap-1.5">
+            <Languages className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+            <select
+              value={summaryLang}
+              onChange={(e) => {
+                const lang = e.target.value
+                setSummaryLang(lang)
+                setSummaries({})
+                setStreamingText('')
+                setSummaryError(false)
+                autoLoadedRef.current = false
+                if (id) getSuggestedQuestions(id, lang).then(setSuggestedQuestions).catch(() => { })
+                // Persist language preference
+                if (isAnon) {
+                  localStorage.setItem('duki_summary_lang', lang)
+                } else {
+                  updatePreferences({ preferred_summary_language: lang }).catch(() => { })
+                }
+              }}
+              className="text-xs bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+            >
+              <option value="en">English</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="zh">中文 (简体)</option>
+              <option value="zh-TW">中文 (繁體)</option>
+              <option value="ja">日本語</option>
+              <option value="ko">한국어</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="pt">Português</option>
+              <option value="ru">Русский</option>
+              <option value="ar">العربية</option>
+              <option value="hi">हिन्दी</option>
+              <option value="th">ไทย</option>
+              <option value="id">Bahasa Indonesia</option>
+              <option value="it">Italiano</option>
+              <option value="nl">Nederlands</option>
+              <option value="pl">Polski</option>
+              <option value="tr">Türkçe</option>
+              <option value="uk">Українська</option>
+            </select>
           </div>
         </div>
-      )}
 
-      {/* ── ORIGINAL VIEW (iframe with fallback) ── */}
-      {viewTab === 'original' && (
-        <div className="mb-8">
-          {/* Always-visible redirect bar */}
-          <div className="flex items-center justify-between px-4 py-2.5 mb-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl">
-            <div className="flex items-center gap-2 min-w-0">
-              <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
-              <span className="text-xs text-[var(--color-text-tertiary)] truncate">{article.canonical_url || article.url}</span>
-            </div>
-            <a
-              href={article.canonical_url || article.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg shrink-0 ml-3 transition-colors"
-            >
-              <ExternalLink className="w-3 h-3" /> {t('article.openSource')}
-            </a>
-          </div>
-
-          <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-2xl overflow-hidden relative">
-            {/* Loading state */}
-            {iframeState === 'loading' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--color-surface-card)] z-10 gap-3">
-                <Loader2 className="w-6 h-6 animate-spin text-[var(--color-ai-accent)]" />
-                <p className="text-sm text-[var(--color-text-tertiary)]">{t('article.loadingSource')}</p>
-              </div>
-            )}
-
-            {/* Blocked state — shown when iframe fails or times out */}
-            {iframeState === 'blocked' && (
-              <div className="flex flex-col items-center justify-center py-16 px-6 text-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-[var(--color-trust-mid)]/10 flex items-center justify-center">
-                  <ExternalLink className="w-7 h-7 text-[var(--color-trust-mid)]" />
-                </div>
+        {/* Summary card */}
+        <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
+          {summaryLoading ? (
+            <div className="py-4">
+              {streamingText ? (
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--color-text-primary)] mb-1">
-                    {t('article.cantDisplayInline')}
-                  </h3>
-                  <p className="text-sm text-[var(--color-text-secondary)] max-w-xs mx-auto leading-relaxed">
-                    {t('article.siteBlocksEmbed')}
-                  </p>
+                  <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                    <Markdown>{streamingText}</Markdown>
+                  </div>
+                  <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{t('article.generating')}</span>
+                  </div>
                 </div>
-                <a
-                  href={article.canonical_url || article.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 rounded-xl transition-colors shadow-sm"
-                >
-                  <ExternalLink className="w-4 h-4" /> {t('article.openBrowser')}
-                </a>
-                <p className="text-[11px] text-[var(--color-text-tertiary)]">
-                  {t('article.source')} <span className="font-medium">{article.source_name}</span>
-                </p>
+              ) : (
+                <div className="flex items-center gap-3 justify-center">
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
+                  <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
+                </div>
+              )}
+            </div>
+          ) : currentSummary ? (
+            <div>
+              <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                <Markdown>{currentSummary.text}</Markdown>
               </div>
-            )}
-
-            {/* iframe — hidden while blocked, shown after loaded */}
-            {iframeState !== 'blocked' && (
-              <iframe
-                key={article.url}
-                src={article.canonical_url || article.url}
-                title={article.title || 'Original article'}
-                className={`w-full border-0 transition-opacity duration-300 ${iframeState === 'loaded' ? 'opacity-100' : 'opacity-0'}`}
-                style={{ height: '70vh' }}
-                sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
-                loading="lazy"
-                onLoad={() => {
-                  if (iframeTimeoutRef.current) clearTimeout(iframeTimeoutRef.current)
-                  // Try to detect blank frame (blocked by CSP/X-Frame-Options)
-                  setIframeState('loaded')
-                }}
-                onError={() => {
-                  if (iframeTimeoutRef.current) clearTimeout(iframeTimeoutRef.current)
-                  setIframeState('blocked')
-                }}
-                ref={(el) => {
-                  if (el && iframeState === 'loading') {
-                    // Timeout: if iframe doesn't fire onLoad in 5s, assume blocked
-                    iframeTimeoutRef.current = setTimeout(() => {
-                      setIframeState('blocked')
-                    }, 5_000)
-                  }
-                }}
-              />
-            )}
-          </div>
-
-          {iframeState === 'loaded' && (
-            <p className="text-center text-[11px] text-[var(--color-text-tertiary)] mt-2">
-              {t('article.displayingOriginal')} <a href={article.canonical_url || article.url} target="_blank" rel="noopener noreferrer" className="text-[var(--color-ai-accent)] hover:underline">{t('article.openFullPage')}</a>
-            </p>
+              <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
+                <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)]">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span className="font-medium">{t('article.aiSummary')}</span>
+                  <span className="text-[var(--color-text-tertiary)]">· {t(`article.summaryAngleDesc.${activeAngle}`)}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {currentSummary.confidence != null && (
+                    <span className="text-[10px] text-[var(--color-text-tertiary)]">
+                      {Math.round(currentSummary.confidence * 100)}% confidence
+                    </span>
+                  )}
+                  <SummaryActions text={currentSummary.text} title={article?.title || ''} articleId={id || ''} />
+                </div>
+              </div>
+            </div>
+          ) : usageLimitHit ? (
+            <div className="text-center py-3">
+              <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
+              <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.usageLimitReached')}</p>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.upgradeForMore')}</p>
+              <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
+            </div>
+          ) : isAnon ? (
+            <div className="text-center py-3">
+              <Sparkles className="w-5 h-5 text-[var(--color-ai-accent)] mx-auto mb-2" />
+              <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.signInForAI')}</p>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.signInForAIDesc')}</p>
+              <Link to="/login" className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-lg">{t('feed.loginPromo.cta')}</Link>
+              {article.extractive_summary && (
+                <div className="mt-4 pt-4 border-t border-[var(--color-ai-accent)]/10 text-left">
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span className="font-medium">{t('article.keyFacts')}</span>
+                  </div>
+                  <FormalizedSummary text={article.extractive_summary} />
+                </div>
+              )}
+            </div>
+          ) : summaryError ? (
+            <div className="text-center py-3">
+              <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
+              <p className="text-sm text-[var(--color-text-secondary)] mb-3">{t('article.summaryError')}</p>
+              <button onClick={() => loadSummary(activeAngle)} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.tryAgain')}</button>
+              {article.extractive_summary && (
+                <div className="mt-4 pt-4 border-t border-[var(--color-ai-accent)]/10 text-left">
+                  <FormalizedSummary text={article.extractive_summary} />
+                </div>
+              )}
+            </div>
+          ) : article.extractive_summary ? (
+            <div>
+              <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
+                <FileText className="w-3.5 h-3.5" />
+                <span className="font-medium">{t('article.keyFacts')}</span>
+              </div>
+              <FormalizedSummary text={article.extractive_summary} />
+              <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
+                <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 justify-center py-4">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
+              <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
+            </div>
           )}
         </div>
-      )}
+      </div>
 
       {/* Anchors (collapsible) */}
       {anchors.length > 0 && (
@@ -717,125 +674,134 @@ export default function ArticlePage() {
         </div>
       )}
 
-      {/* Q&A Section — AI Chat */}
-      <div className="mb-8">
-        <div className="flex items-center gap-2 mb-4">
-          <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
-            <MessageCircle className="w-4 h-4 text-[var(--color-ai-accent)]" />
-          </div>
-          <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.askQuestion')}</span>
-          <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
+      {/* Q&A Section — AI Chat (auth only) */}
+      {isAnon ? (
+        <div className="mb-8 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-5 text-center">
+          <MessageCircle className="w-6 h-6 text-[var(--color-ai-accent)] mx-auto mb-2" />
+          <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.signInForAI')}</p>
+          <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.signInForAIDesc')}</p>
+          <Link to="/login" className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-lg">{t('feed.loginPromo.cta')}</Link>
         </div>
+      ) : (
+        <div className="mb-8">
+          <div className="flex items-center gap-2 mb-4">
+            <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+              <MessageCircle className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            </div>
+            <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.askQuestion')}</span>
+            <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
+          </div>
 
-        {/* Chat history */}
-        {qaMessages.length > 0 ? (
-          <div className="space-y-3 mb-4 max-h-[380px] overflow-y-auto pr-1">
-            {qaMessages.map((msg, i) => (
-              <div key={i} className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                {msg.role === 'assistant' && (
-                  <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0 mt-0.5">
-                    <Bot className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                  </div>
-                )}
-                <div className={`group relative max-w-[84%] ${msg.role === 'user' ? '' : 'flex-1'}`}>
-                  <div className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${msg.role === 'user'
-                    ? 'bg-[var(--color-ai-accent)] text-white rounded-tr-sm'
-                    : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-tl-sm'
-                    }`}>
-                    {msg.role === 'assistant' ? (
-                      <div className="prose prose-sm max-w-none [&_p]:my-1 [&_li]:my-0.5 [&_a]:text-[var(--color-ai-accent)] [&_p]:leading-relaxed">
-                        <Markdown>{msg.text || ' '}</Markdown>
-                      </div>
-                    ) : (
-                      <span>{msg.text}</span>
+          {/* Chat history */}
+          {qaMessages.length > 0 ? (
+            <div className="space-y-3 mb-4 max-h-[380px] overflow-y-auto pr-1">
+              {qaMessages.map((msg, i) => (
+                <div key={i} className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  {msg.role === 'assistant' && (
+                    <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0 mt-0.5">
+                      <Bot className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                    </div>
+                  )}
+                  <div className={`group relative max-w-[84%] ${msg.role === 'user' ? '' : 'flex-1'}`}>
+                    <div className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${msg.role === 'user'
+                      ? 'bg-[var(--color-ai-accent)] text-white rounded-tr-sm'
+                      : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-tl-sm'
+                      }`}>
+                      {msg.role === 'assistant' ? (
+                        <div className="prose prose-sm max-w-none [&_p]:my-1 [&_li]:my-0.5 [&_a]:text-[var(--color-ai-accent)] [&_p]:leading-relaxed">
+                          <Markdown>{msg.text || ' '}</Markdown>
+                        </div>
+                      ) : (
+                        <span>{msg.text}</span>
+                      )}
+                    </div>
+                    {/* Copy button — appears on hover for AI messages */}
+                    {msg.role === 'assistant' && msg.text && (
+                      <CopyButton text={msg.text} />
                     )}
                   </div>
-                  {/* Copy button — appears on hover for AI messages */}
-                  {msg.role === 'assistant' && msg.text && (
-                    <CopyButton text={msg.text} />
+                  {msg.role === 'user' && (
+                    <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0 mt-0.5">
+                      <UserIcon className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                    </div>
                   )}
                 </div>
-                {msg.role === 'user' && (
-                  <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0 mt-0.5">
-                    <UserIcon className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                  </div>
-                )}
-              </div>
-            ))}
-            {/* Bouncing dots only while waiting for the FIRST chunk (placeholder still empty) */}
-            {qaLoading && qaMessages[qaMessages.length - 1]?.role === 'assistant' && qaMessages[qaMessages.length - 1]?.text === '' && (
-              <div className="flex gap-2.5 justify-start">
-                <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
-                  <Bot className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                </div>
-                <div className="px-4 py-3 rounded-2xl rounded-tl-sm bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '300ms' }} />
-                </div>
-              </div>
-            )}
-            <div ref={qaBottomRef} />
-          </div>
-        ) : (
-          /* Suggested questions when no chat history */
-          !usageLimitHit && suggestedQuestions.length > 0 && (
-            <div className="mb-4 flex flex-wrap gap-2">
-              {suggestedQuestions.map((q) => (
-                <button
-                  key={q}
-                  onClick={() => { setQaInput(q) }}
-                  className="text-xs px-3 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/5 hover:bg-[var(--color-ai-accent)]/10 transition-colors"
-                >
-                  {q}
-                </button>
               ))}
-            </div>
-          )
-        )}
-
-        {usageLimitHit && (
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-4">
-            <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">{t('article.usageLimitReached')}</p>
-              <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
-              <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1.5">{t('article.viewPricing')}</button>
-            </div>
-          </div>
-        )}
-
-        <form onSubmit={(e) => { e.preventDefault(); handleAskQuestion() }} className="relative">
-          <div className="flex gap-2 items-end bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl focus-within:border-[var(--color-ai-accent)] focus-within:ring-2 focus-within:ring-[var(--color-ai-accent)]/15 transition-all">
-            <input
-              type="text"
-              value={qaInput}
-              onChange={(e) => setQaInput(e.target.value)}
-              placeholder={t('article.askPlaceholder')}
-              maxLength={500}
-              className="flex-1 px-4 py-3 text-sm bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
-              disabled={qaLoading || usageLimitHit}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAskQuestion() }
-              }}
-            />
-            <div className="flex items-center gap-1 pr-2 pb-2">
-              {qaInput.length > 400 && (
-                <span className={`text-[10px] ${qaInput.length >= 500 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-text-tertiary)]'}`}>
-                  {qaInput.length}/500
-                </span>
+              {/* Bouncing dots only while waiting for the FIRST chunk (placeholder still empty) */}
+              {qaLoading && qaMessages[qaMessages.length - 1]?.role === 'assistant' && qaMessages[qaMessages.length - 1]?.text === '' && (
+                <div className="flex gap-2.5 justify-start">
+                  <div className="w-7 h-7 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
+                    <Bot className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                  </div>
+                  <div className="px-4 py-3 rounded-2xl rounded-tl-sm bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </div>
+                </div>
               )}
-              <button
-                type="submit"
-                disabled={qaLoading || !qaInput.trim() || usageLimitHit}
-                className="p-2 rounded-lg bg-[var(--color-ai-accent)] text-white disabled:opacity-40 hover:bg-[var(--color-ai-accent)]/90 transition-colors"
-              >
-                {qaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              </button>
+              <div ref={qaBottomRef} />
             </div>
-          </div>
-        </form>
-      </div>
+          ) : (
+            /* Suggested questions when no chat history */
+            !usageLimitHit && suggestedQuestions.length > 0 && (
+              <div className="mb-4 flex flex-wrap gap-2">
+                {suggestedQuestions.map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => { setQaInput(q) }}
+                    className="text-xs px-3 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/5 hover:bg-[var(--color-ai-accent)]/10 transition-colors"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )
+          )}
+
+          {usageLimitHit && (
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-4">
+              <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-medium text-[var(--color-text-primary)]">{t('article.usageLimitReached')}</p>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
+                <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1.5">{t('article.viewPricing')}</button>
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={(e) => { e.preventDefault(); handleAskQuestion() }} className="relative">
+            <div className="flex gap-2 items-end bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl focus-within:border-[var(--color-ai-accent)] focus-within:ring-2 focus-within:ring-[var(--color-ai-accent)]/15 transition-all">
+              <input
+                type="text"
+                value={qaInput}
+                onChange={(e) => setQaInput(e.target.value)}
+                placeholder={t('article.askPlaceholder')}
+                maxLength={500}
+                className="flex-1 px-4 py-3 text-sm bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
+                disabled={qaLoading || usageLimitHit}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAskQuestion() }
+                }}
+              />
+              <div className="flex items-center gap-1 pr-2 pb-2">
+                {qaInput.length > 400 && (
+                  <span className={`text-[10px] ${qaInput.length >= 500 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-text-tertiary)]'}`}>
+                    {qaInput.length}/500
+                  </span>
+                )}
+                <button
+                  type="submit"
+                  disabled={qaLoading || !qaInput.trim() || usageLimitHit}
+                  className="p-2 rounded-lg bg-[var(--color-ai-accent)] text-white disabled:opacity-40 hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+                >
+                  {qaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Related Articles — Read Next */}
       {relatedArticles.length > 0 && (
@@ -852,6 +818,7 @@ export default function ArticlePage() {
               <Link
                 key={related.id}
                 to={`/article/${related.id}`}
+                state={{ backgroundLocation: location }}
                 className="block bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all group"
               >
                 <div className="flex gap-3">

@@ -37,6 +37,7 @@ async def get_preferences(
         personalization_enabled=pref.personalization_enabled,
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
+        preferred_summary_language=pref.preferred_summary_language or "en",
     )
 
 
@@ -63,6 +64,8 @@ async def update_preferences(
         pref.min_trust_score = body.min_trust_score
     if body.prefer_streaming is not None:
         pref.prefer_streaming = body.prefer_streaming
+    if body.preferred_summary_language is not None:
+        pref.preferred_summary_language = body.preferred_summary_language
 
     await db.flush()
 
@@ -74,6 +77,7 @@ async def update_preferences(
         personalization_enabled=pref.personalization_enabled,
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
+        preferred_summary_language=pref.preferred_summary_language or "en",
     )
 
 
@@ -405,3 +409,57 @@ async def get_ai_usage(
     from app.services import usage_service
 
     return usage_service.get_usage_info(current_user)
+
+
+@router.get("/reading-streak")
+async def get_reading_streak(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the user's reading streak stats with weekly activity."""
+    from app.models.reading_streak import ReadingStreak
+
+    result = await db.execute(
+        select(ReadingStreak).where(ReadingStreak.user_id == current_user.id)
+    )
+    streak = result.scalar_one_or_none()
+
+    current_streak = streak.current_streak if streak else 0
+    longest_streak = streak.longest_streak if streak else 0
+    total_articles_read = streak.total_articles_read if streak else 0
+
+    # Weekly activity: articles read per day for current week (Mon-Sun)
+    today = datetime.now(timezone.utc).date()
+    # Monday of this week
+    monday = today - timedelta(days=today.weekday())
+    weekly = []
+    for i in range(7):
+        day = monday + timedelta(days=i)
+        day_start = datetime.combine(day, datetime.min.time()).replace(tzinfo=timezone.utc)
+        day_end = day_start + timedelta(days=1)
+        count_result = await db.execute(
+            select(func.count(UserArticleSeen.id)).where(
+                UserArticleSeen.user_id == current_user.id,
+                UserArticleSeen.seen_at >= day_start,
+                UserArticleSeen.seen_at < day_end,
+            )
+        )
+        weekly.append(count_result.scalar() or 0)
+
+    # Articles today
+    today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+    today_result = await db.execute(
+        select(func.count(UserArticleSeen.id)).where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= today_start,
+        )
+    )
+    articles_today = today_result.scalar() or 0
+
+    return {
+        "current_streak": current_streak,
+        "longest_streak": longest_streak,
+        "articles_today": articles_today,
+        "total_articles_read": total_articles_read,
+        "weekly_activity": weekly,
+    }

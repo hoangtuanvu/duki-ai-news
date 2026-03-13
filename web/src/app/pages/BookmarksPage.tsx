@@ -1,11 +1,11 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { getBookmarks, toggleBookmark } from '../../lib/api'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   Sparkles, AlertTriangle, BookmarkCheck, BookOpen,
-  Bookmark as BookmarkIcon, Image
+  Bookmark as BookmarkIcon, Image, ChevronDown
 } from 'lucide-react'
 
 interface Article {
@@ -55,16 +55,24 @@ function TrustBadge({ score }: { score: number | null }) {
 
 export default function BookmarksPage() {
   const { t } = useTranslation()
+  const location = useLocation()
   const [articles, setArticles] = useState<Article[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [nextOffset, setNextOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [total, setTotal] = useState(0)
 
   const loadBookmarks = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const data = await getBookmarks()
-      setArticles(data)
+      const data = await getBookmarks(20, 0)
+      setArticles(data.articles)
+      setTotal(data.total ?? data.articles.length)
+      setNextOffset(data.next_offset ?? data.articles.length)
+      setHasMore(data.has_more ?? false)
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -73,6 +81,25 @@ export default function BookmarksPage() {
   }, [])
 
   useEffect(() => { loadBookmarks() }, [loadBookmarks])
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return
+    setLoadingMore(true)
+    try {
+      const data = await getBookmarks(20, nextOffset)
+      setArticles((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id))
+        return [...prev, ...data.articles.filter((a: Article) => !existingIds.has(a.id))]
+      })
+      setTotal(data.total ?? 0)
+      setNextOffset(data.next_offset ?? nextOffset + data.articles.length)
+      setHasMore(data.has_more ?? false)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [loadingMore, hasMore, nextOffset])
 
   const handleRemoveBookmark = async (articleId: string) => {
     setArticles((prev) => prev.filter((a) => a.id !== articleId))
@@ -84,7 +111,7 @@ export default function BookmarksPage() {
       <div className="flex items-end justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('bookmarks.title')}</h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('bookmarks.count', { count: articles.length })}</p>
+          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('bookmarks.count', { count: total })}</p>
         </div>
         <button onClick={loadBookmarks} disabled={loading} className="p-2 text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors disabled:opacity-50" aria-label="Refresh">
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -126,7 +153,7 @@ export default function BookmarksPage() {
           {articles.map((article) => (
             <article key={article.id} className="group bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] hover:shadow-sm transition-all duration-150 p-4 sm:p-5">
               <div className="flex gap-4">
-                <Link to={`/article/${article.id}`} className="shrink-0 hidden sm:block">
+                <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 hidden sm:block">
                   <div className="w-28 h-20 rounded-xl overflow-hidden bg-[var(--color-surface)]">
                     {article.thumbnail_url ? (
                       <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
@@ -145,13 +172,13 @@ export default function BookmarksPage() {
                     )}
                     <TrustBadge score={article.trust_score} />
                   </div>
-                  <Link to={`/article/${article.id}`} className="block">
+                  <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block">
                     <h2 className="text-base font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2">{article.title || t('common.untitled')}</h2>
                   </Link>
                   {article.extractive_summary && <p className="text-sm text-[var(--color-text-secondary)] mt-1.5 line-clamp-2 leading-relaxed">{article.extractive_summary}</p>}
                   <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-surface)]">
                     <div className="flex items-center gap-3">
-                      <Link to={`/article/${article.id}`} className="text-xs font-medium text-[var(--color-ai-accent)] flex items-center gap-1">{t('bookmarks.read')} <ChevronRight className="w-3 h-3" /></Link>
+                      <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="text-xs font-medium text-[var(--color-ai-accent)] flex items-center gap-1">{t('bookmarks.read')} <ChevronRight className="w-3 h-3" /></Link>
                       {article.angles_available.length > 0 && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 px-2 py-0.5 rounded-md"><Sparkles className="w-3 h-3" /> {t('common.ai')}</span>
                       )}
@@ -164,6 +191,23 @@ export default function BookmarksPage() {
               </div>
             </article>
           ))}
+        </div>
+      )}
+
+      {/* Load More button */}
+      {(hasMore || loadingMore) && (
+        <div className="mt-6 flex justify-center">
+          <button
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 rounded-xl transition-colors disabled:opacity-60 min-h-[44px]"
+          >
+            {loadingMore ? (
+              <><RefreshCw className="w-4 h-4 animate-spin" />{t('feed.loadingMore')}</>
+            ) : (
+              <><ChevronDown className="w-4 h-4" />{t('feed.loadMore')}</>
+            )}
+          </button>
         </div>
       )}
     </div>

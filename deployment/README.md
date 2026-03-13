@@ -199,7 +199,30 @@ This rebuilds the API image, restarts services, and reloads Nginx — zero-downt
 
 ---
 
-## 8. SSL renewal
+## 8. Schema migrations
+
+This project does **not** use Alembic. Schema changes are applied automatically
+on every API startup via `init_db()` in `backend/app/database.py` using
+`ALTER TABLE … ADD COLUMN IF NOT EXISTS` statements — these are idempotent and
+safe to run against a live database.
+
+**Changelog**
+| Date | Change |
+| ---------- | ------ |
+| 2026-03-13 | `user_preferences.preferred_summary_language VARCHAR DEFAULT 'en'` — persists the user's chosen AI-summary language |
+
+To apply manually on a running production instance (e.g. `--init` was already run):
+```bash
+docker compose -f docker-compose.prod.yml exec postgres \
+    psql -U dukinews -d dukinews -c \
+    "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR DEFAULT 'en';"
+```
+The column is also applied automatically on the next `./deploy.sh` restart
+because `init_db()` runs on every API boot.
+
+---
+
+## 9. SSL renewal
 
 Certbot runs inside Docker and auto-renews every 12 hours. To force a renewal:
 ```bash
@@ -210,7 +233,7 @@ docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
 
 ---
 
-## 9. Backups
+## 10. Backups
 
 ### PostgreSQL backup
 ```bash
@@ -234,7 +257,7 @@ docker compose -f docker-compose.prod.yml exec minio \
 
 ---
 
-## 10. Monitoring & Logs
+## 11. Monitoring & Logs
 
 ```bash
 # All service logs (follow)
@@ -256,7 +279,7 @@ docker system df
 
 ---
 
-## 11. Mobile App — App Store (iOS)
+## 12. Mobile App — App Store (iOS)
 
 The mobile app is built with **Expo SDK** (React Native). Releases go through
 **EAS Build** → **TestFlight** → **App Store review**.

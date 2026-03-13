@@ -11,6 +11,7 @@ class UserPreferenceResponse(BaseModel):
     personalization_enabled: bool = True
     min_trust_score: float = 0.0
     prefer_streaming: bool = False
+    preferred_summary_language: str = "en"
 
     class Config:
         from_attributes = True
@@ -24,6 +25,7 @@ class UserPreferenceUpdate(BaseModel):
     personalization_enabled: Optional[bool] = None
     min_trust_score: Optional[float] = Field(None, ge=0.0, le=1.0)
     prefer_streaming: Optional[bool] = None
+    preferred_summary_language: Optional[str] = None
 
 
 class DwellTimeReport(BaseModel):

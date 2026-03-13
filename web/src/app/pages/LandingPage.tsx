@@ -60,7 +60,7 @@ export default function LandingPage() {
           )
         }
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [])
 
   // Scroll-reveal via IntersectionObserver
@@ -98,7 +98,6 @@ export default function LandingPage() {
             <div className="lp-nav-links">
               <a href="#features">{t('landing.navFeatures')}</a>
               <a href="#how">{t('landing.navHow')}</a>
-              <a href="#pricing">{t('landing.navPricing')}</a>
               <a href="#extension">{t('landing.navExtension')}</a>
               <a href="#newsforge">{t('landing.navNewsforge')}</a>
             </div>
@@ -111,7 +110,7 @@ export default function LandingPage() {
                 <Globe className="w-4 h-4" />
                 <span>{i18n.language === 'vi' ? 'EN' : 'VI'}</span>
               </button>
-              <Link to="/login" className="lp-btn lp-btn-primary lp-nav-cta">
+              <Link to="/feeds" className="lp-btn lp-btn-primary lp-nav-cta">
                 {t('landing.getStarted')}
               </Link>
             </div>
@@ -138,7 +137,7 @@ export default function LandingPage() {
                 {t('landing.heroSub')}
               </p>
               <div className="lp-hero-actions">
-                <Link to="/login" className="lp-btn lp-btn-primary lp-btn-lg">
+                <Link to="/feeds" className="lp-btn lp-btn-primary lp-btn-lg">
                   {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
                 </Link>
                 <a href="#features" className="lp-btn lp-btn-outline lp-btn-lg">{t('landing.seeFeatures')}</a>
@@ -172,7 +171,7 @@ export default function LandingPage() {
         {/* ─────────────── TRUST BAR ─────────────── */}
         <div className="lp-container">
           <div className="lp-trust-bar">
-            {[1,2,3,4,5,6,7,8].map((i) => (
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
               <span key={i} className="lp-trust-item">{t(`landing.trust${i}`)}</span>
             ))}
           </div>
@@ -229,56 +228,6 @@ export default function LandingPage() {
                   <p className="lp-step-desc">{t(`landing.step${i}Desc`)}</p>
                 </div>
               ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ─────────────── PRICING ─────────────── */}
-        <section id="pricing" className="lp-section">
-          <div className="lp-container">
-            <div className="lp-section-center">
-              <div className="lp-section-label" data-lp-reveal>{t('landing.pricingLabel')}</div>
-              <h2 className="lp-section-title" data-lp-reveal>
-                {t('landing.pricingTitle1')}<span className="lp-gradient-text">{t('landing.pricingTitle2')}</span>{t('landing.pricingTitle3')}
-              </h2>
-              <p className="lp-section-sub lp-mx-auto" data-lp-reveal>
-                {t('landing.pricingSub')}
-              </p>
-            </div>
-            <div className="lp-pricing-grid">
-              {plans.map((plan, idx) => {
-                const isPopular = idx === 1
-                return (
-                  <div
-                    key={plan.id}
-                    className={`lp-pricing-card lp-card${isPopular ? ' lp-pricing-popular' : ''}`}
-                    data-lp-reveal
-                    data-lp-delay={String(idx)}
-                  >
-                    {isPopular && <div className="lp-popular-badge">{t('pricing.popular')}</div>}
-                    <h3 className="lp-plan-name">{plan.name}</h3>
-                    <div className="lp-plan-price">
-                      {plan.price === 0 ? '$0' : `$${plan.price}`}
-                      {plan.price > 0 && <span className="lp-plan-period">/{t('pricing.month')}</span>}
-                    </div>
-                    <p className="lp-plan-sub">{plan.price === 0 ? t('landing.foreverFree') : t('landing.billedMonthly')}</p>
-                    <ul className="lp-plan-features">
-                      {plan.features.map((f) => (
-                        <li key={f}>
-                          <Check className="w-3.5 h-3.5" style={{ display: 'inline', marginRight: 6, color: 'var(--color-trust-high)', verticalAlign: 'middle' }} />
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
-                    <Link
-                      to="/login"
-                      className={`lp-btn lp-btn-block ${isPopular ? 'lp-btn-primary' : 'lp-btn-outline'}`}
-                    >
-                      {plan.price === 0 ? t('landing.getStarted') : t('landing.upgradeTo', { name: plan.name })}
-                    </Link>
-                  </div>
-                )
-              })}
             </div>
           </div>
         </section>
@@ -351,7 +300,7 @@ export default function LandingPage() {
               {t('landing.ctaSub')}
             </p>
             <div className="lp-cta-buttons">
-              <Link to="/login" className="lp-btn lp-btn-white lp-btn-lg">
+              <Link to="/feeds" className="lp-btn lp-btn-white lp-btn-lg">
                 {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
               </Link>
             </div>
@@ -378,7 +327,6 @@ export default function LandingPage() {
                   {[
                     [t('landing.navFeatures'), '#features'],
                     [t('landing.navHow'), '#how'],
-                    [t('landing.navPricing'), '#pricing'],
                     [t('landing.navExtension'), '#extension'],
                     [t('landing.navNewsforge'), '#newsforge'],
                   ].map(([label, href]) => (

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { setOnLogout } from '../lib/api'
@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage'
 import LandingPage from './pages/LandingPage'
 import FeedPage from './pages/FeedPage'
 import ArticlePage from './pages/ArticlePage'
+import ArticleModal from './pages/ArticleModal'
 import SourcesPage from './pages/SourcesPage'
 import NewsForgePage from './pages/NewsForgePage'
 import BookmarksPage from './pages/BookmarksPage'
@@ -20,27 +21,20 @@ import Layout from './Layout'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user)
-  // Unauthenticated users are sent to the landing page, not directly to /login,
-  // so they see the product before being asked to sign in.
-  if (!user) return <Navigate to="/landing" replace />
+  if (!user) return <Navigate to="/login" replace />
   if (!user.onboarding_completed) return <Navigate to="/onboarding" replace />
   return <>{children}</>
 }
 
-export default function App() {
+function AppRoutes() {
+  const location = useLocation()
+  const bgLocation = (location.state as any)?.backgroundLocation
   const user = useAuthStore((s) => s.user)
-  const setUser = useAuthStore((s) => s.setUser)
-
-  // When the API clears tokens due to session expiry, clear the auth store so
-  // ProtectedRoute redirects the user back to the landing page.
-  useEffect(() => {
-    setOnLogout(() => setUser(null))
-  }, [setUser])
 
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* Public routes */}
+    <>
+      <Routes location={bgLocation || location}>
+        {/* Public routes (no auth) */}
         <Route path="/landing" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
@@ -53,11 +47,20 @@ export default function App() {
               ? user.onboarding_completed
                 ? <Navigate to="/feeds" replace />
                 : <OnboardingPage />
-              : <Navigate to="/landing" replace />
+              : <Navigate to="/login" replace />
           }
         />
 
-        {/* Protected routes (unauthenticated → /landing) */}
+        {/* Main layout — accessible to everyone (auth + anon) */}
+        <Route element={<Layout />}>
+          {/* Feed + article are open to all */}
+          <Route path="/feeds" element={<FeedPage />} />
+          <Route path="/article/:id" element={<ArticlePage />} />
+          {/* Pricing hidden for now — will roll out later */}
+          {/* <Route path="/pricing" element={<PricingPage />} /> */}
+        </Route>
+
+        {/* Protected routes (require login) */}
         <Route
           element={
             <ProtectedRoute>
@@ -65,21 +68,39 @@ export default function App() {
             </ProtectedRoute>
           }
         >
-          <Route path="/feeds" element={<FeedPage />} />
-          <Route path="/article/:id" element={<ArticlePage />} />
           <Route path="/sources" element={<SourcesPage />} />
           <Route path="/newsforge" element={<NewsForgePage />} />
           <Route path="/bookmarks" element={<BookmarksPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/pricing" element={<PricingPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>
 
-        <Route path="/" element={<Navigate to={user ? '/feeds' : '/landing'} replace />} />
+        {/* Default: feed is the main page */}
+        <Route path="/" element={<Navigate to="/feeds" replace />} />
         <Route path="/preferences" element={<Navigate to="/profile" replace />} />
-        {/* Catch-all: send unauthenticated visitors to landing, authenticated to feed */}
-        <Route path="*" element={<Navigate to={user ? '/feeds' : '/landing'} replace />} />
+        <Route path="*" element={<Navigate to="/feeds" replace />} />
       </Routes>
+
+      {/* Article modal overlay — shown when navigated from feed with background location */}
+      {bgLocation && (
+        <Routes>
+          <Route path="/article/:id" element={<ArticleModal />} />
+        </Routes>
+      )}
+    </>
+  )
+}
+
+export default function App() {
+  const setUser = useAuthStore((s) => s.setUser)
+
+  useEffect(() => {
+    setOnLogout(() => setUser(null))
+  }, [setUser])
+
+  return (
+    <BrowserRouter>
+      <AppRoutes />
     </BrowserRouter>
   )
 }

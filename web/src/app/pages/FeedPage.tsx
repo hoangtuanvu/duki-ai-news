@@ -1,7 +1,13 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { getUnseenArticles, getUnseenCount, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest } from '../../lib/api'
+import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources, getReadingStreak } from '../../lib/api'
+import { useAuthStore } from '../../store/authStore'
+import { useLocalPrefsStore } from '../../store/localPrefsStore'
+import TopicFilterBar from '../components/TopicFilterBar'
+import LoginPromoBanner from '../components/LoginPromoBanner'
+import TopicPulse from '../components/TopicPulse'
+import ReadingStreakWidget from '../components/ReadingStreakWidget'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   EyeOff, Sparkles, AlertTriangle, Rss, CheckCircle2,
@@ -71,12 +77,27 @@ function UnseenDot() {
 
 export default function FeedPage() {
   const { t } = useTranslation()
+  const location = useLocation()
+  const user = useAuthStore((s) => s.user)
+  const isAnon = !user
+
+  // Local prefs for anonymous users
+  const localSelectedTopics = useLocalPrefsStore((s) => s.selectedTopics)
+  const localToggleTopic = useLocalPrefsStore((s) => s.toggleTopic)
+  const localDismissArticle = useLocalPrefsStore((s) => s.dismissArticle)
+  const isArticleDismissed = useLocalPrefsStore((s) => s.isArticleDismissed)
+  const recordVisit = useLocalPrefsStore((s) => s.recordVisit)
+
   const [articles, setArticles] = useState<Article[]>([])
   const [totalUnseen, setTotalUnseen] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [newArticlesBanner, setNewArticlesBanner] = useState(false)
   const knownCountRef = useRef<number | null>(null)
+
+  // Topic filter bar
+  const [topicList, setTopicList] = useState<{ name: string; article_count: number }[]>([])
+  const [selectedTopic, setSelectedTopic] = useState<string | null>(null)
 
   // Sort & filter
   const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>('date')
@@ -93,16 +114,21 @@ export default function FeedPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [selectMode, setSelectMode] = useState(false)
 
-  // Personalization: followed topics + sources
+  // Personalization: followed topics + sources (auth only)
   const [followedTopics, setFollowedTopics] = useState<Set<string>>(new Set())
   const [followedSources, setFollowedSources] = useState<Set<string>>(new Set())
 
-  // Smart Digest
+  // Smart Digest (auth only)
   const [digestArticles, setDigestArticles] = useState<Article[]>([])
   const [showDigest, setShowDigest] = useState(true)
 
   // New articles count for banner (updated by polling)
   const [newArticlesCount, setNewArticlesCount] = useState(0)
+
+  // Pagination state
+  const [nextOffset, setNextOffset] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   // Liked article IDs — visual confirmation for 'more_like_this'
   const [likedArticleIds, setLikedArticleIds] = useState<Set<string>>(new Set())
@@ -117,26 +143,48 @@ export default function FeedPage() {
     feedbackTimerRef.current = setTimeout(() => setFeedbackToast(null), 2800)
   }, [])
 
-  // Load current preferences to know what's already followed
+  // Record visit for anonymous users
+  useEffect(() => { if (isAnon) recordVisit() }, [isAnon, recordVisit])
+
+  // Load topics for filter bar — auth users get per-user unseen counts so the
+  // numbers shown in TopicFilterBar/TopicPulse match what the feed will show
   useEffect(() => {
+    const loader = isAnon ? getPublicTopics : getUnseenTopicCounts
+    loader().then((data: any) => {
+      if (data.topics) setTopicList(data.topics)
+    }).catch(() => { })
+  }, [isAnon])
+
+  // Load current preferences to know what's already followed (auth only)
+  useEffect(() => {
+    if (isAnon) return
     getPreferences().then((p: any) => {
       setFollowedTopics(new Set(p.preferred_topics || []))
       setFollowedSources(new Set(p.preferred_source_ids || []))
     }).catch(() => { })
-  }, [])
+  }, [isAnon])
 
-  // Load Smart Digest
+  // Load Smart Digest (auth only)
   useEffect(() => {
+    if (isAnon) return
     getSmartDigest().then((d: any) => {
       if (d.articles && d.articles.length > 0) setDigestArticles(d.articles)
     }).catch(() => { })
-  }, [])
+  }, [isAnon])
+
+  // Reading streak (auth only)
+  const [streakData, setStreakData] = useState<any>(null)
+  useEffect(() => {
+    if (isAnon) return
+    getReadingStreak().then(setStreakData).catch(() => { })
+  }, [isAnon])
 
   useEffect(() => {
-    getSources().then((data: any[]) => {
+    const loadSources = isAnon ? getPublicSources : getSources
+    loadSources().then((data: any[]) => {
       setSources(data.map((s) => ({ id: s.id, name: s.name, url: s.url })))
     }).catch(() => { })
-  }, [])
+  }, [isAnon])
 
   const loadArticles = useCallback(async () => {
     setLoading(true)
@@ -146,21 +194,67 @@ export default function FeedPage() {
     setNewArticlesBanner(false)
     setNewArticlesCount(0)
     try {
-      const data = await getUnseenArticles(50, 0, 0, sortBy, sortOrder, filterSource || undefined)
-      setArticles(data.articles)
-      setTotalUnseen(data.total_unseen)
-      knownCountRef.current = data.total_unseen
+      const PAGE_SIZE = 20
+      if (isAnon) {
+        // Public API — no auth required
+        const data = await getPublicArticles(PAGE_SIZE, 0, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
+        // Filter out locally dismissed articles
+        const filtered = data.articles.filter((a: Article) => !isArticleDismissed(a.id))
+        setArticles(filtered)
+        setTotalUnseen(data.total_unseen ?? filtered.length)
+        setNextOffset(data.next_offset ?? filtered.length)
+        setHasMore(data.has_more ?? false)
+        knownCountRef.current = data.total_unseen ?? filtered.length
+      } else {
+        const data = await getUnseenArticles(PAGE_SIZE, 0, 0, sortBy, sortOrder, filterSource || undefined, selectedTopic || undefined)
+        setArticles(data.articles)
+        setTotalUnseen(data.total_unseen)
+        setNextOffset(data.next_offset ?? data.articles.length)
+        setHasMore(data.has_more ?? false)
+        knownCountRef.current = data.total_unseen
+      }
     } catch (err: any) {
       setError(err.message)
     } finally {
       setLoading(false)
     }
-  }, [sortBy, sortOrder, filterSource])
+  }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed])
 
   useEffect(() => { loadArticles() }, [loadArticles])
 
-  // Poll for new articles every 30 seconds
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || searchResults) return
+    setLoadingMore(true)
+    try {
+      const PAGE_SIZE = 20
+      if (isAnon) {
+        const data = await getPublicArticles(PAGE_SIZE, nextOffset, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
+        const newArticles = data.articles.filter((a: Article) => !isArticleDismissed(a.id))
+        setArticles((prev) => {
+          const existingIds = new Set(prev.map((a) => a.id))
+          return [...prev, ...newArticles.filter((a: Article) => !existingIds.has(a.id))]
+        })
+        setNextOffset(data.next_offset ?? nextOffset + newArticles.length)
+        setHasMore(data.has_more ?? false)
+      } else {
+        const data = await getUnseenArticles(PAGE_SIZE, nextOffset, 0, sortBy, sortOrder, filterSource || undefined, selectedTopic || undefined)
+        setArticles((prev) => {
+          const existingIds = new Set(prev.map((a) => a.id))
+          return [...prev, ...data.articles.filter((a: Article) => !existingIds.has(a.id))]
+        })
+        setNextOffset(data.next_offset ?? nextOffset + data.articles.length)
+        setHasMore(data.has_more ?? false)
+      }
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [loadingMore, hasMore, searchResults, isAnon, nextOffset, selectedTopic, sortBy, sortOrder, filterSource, isArticleDismissed])
+
+  // Poll for new articles every 30 seconds (auth only)
   useEffect(() => {
+    if (isAnon) return
     const interval = setInterval(async () => {
       if (document.hidden) return
       try {
@@ -174,10 +268,16 @@ export default function FeedPage() {
       }
     }, 30_000)
     return () => clearInterval(interval)
-  }, [])
+  }, [isAnon])
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) { setSearchResults(null); return }
+    if (isAnon) {
+      // Client-side filter for anonymous
+      const q = searchQuery.trim().toLowerCase()
+      setSearchResults(articles.filter((a) => a.title?.toLowerCase().includes(q) || a.extractive_summary?.toLowerCase().includes(q)))
+      return
+    }
     try {
       const data = await searchArticles(searchQuery.trim())
       setSearchResults(data.results)
@@ -190,10 +290,18 @@ export default function FeedPage() {
     const originalArticles = articles
     setArticles((prev) => prev.filter((a) => a.id !== articleId))
     setTotalUnseen((prev) => Math.max(0, prev - 1))
+    if (isAnon) {
+      localDismissArticle(articleId)
+      return
+    }
     try { await markSeen(articleId, 'web') } catch { setArticles(originalArticles); setTotalUnseen((prev) => prev + 1) }
   }
 
   const handleToggleBookmark = async (articleId: string) => {
+    if (isAnon) {
+      showFeedbackToast(t('feed.signInToBookmark'), 'info')
+      return
+    }
     setArticles((prev) => prev.map((a) => a.id === articleId ? { ...a, is_bookmarked: !a.is_bookmarked } : a))
     try { await toggleBookmark(articleId) } catch { setArticles((prev) => prev.map((a) => a.id === articleId ? { ...a, is_bookmarked: !a.is_bookmarked } : a)) }
   }
@@ -202,6 +310,23 @@ export default function FeedPage() {
     article: Article,
     action: 'more_like_this' | 'less_like_this' | 'hide_source',
   ) => {
+    if (isAnon) {
+      // For anon: local dismiss only
+      if (action === 'less_like_this' || action === 'hide_source') {
+        if (action === 'hide_source') {
+          setArticles((prev) => prev.filter((a) => a.source_id !== article.source_id))
+          showFeedbackToast(`"${article.source_name || 'Source'}" ${t('feed.sourceHidden')}`, 'warn')
+        } else {
+          localDismissArticle(article.id)
+          setArticles((prev) => prev.filter((a) => a.id !== article.id))
+          showFeedbackToast(t('feed.fewerLikeThis'), 'info')
+        }
+        setTotalUnseen((prev) => Math.max(0, prev - 1))
+      } else {
+        showFeedbackToast(t('feed.signInForRecommendations'), 'info')
+      }
+      return
+    }
     try {
       await sendPersonalizationFeedback(article.id, action)
       if (action === 'hide_source') {
@@ -225,6 +350,13 @@ export default function FeedPage() {
   }
 
   const handleFollowTopic = async (topic: string) => {
+    if (isAnon) {
+      // For anon: toggle topic in local prefs
+      localToggleTopic(topic)
+      const isNowFollowing = !localSelectedTopics.includes(topic)
+      showFeedbackToast(isNowFollowing ? t('feed.topicFollowed', { topic }) : t('feed.topicUnfollowed', { topic }), 'success')
+      return
+    }
     const isFollowing = followedTopics.has(topic)
     const next = new Set(followedTopics)
     if (isFollowing) {
@@ -241,6 +373,10 @@ export default function FeedPage() {
   }
 
   const handleFollowSource = async (sourceId: string) => {
+    if (isAnon) {
+      showFeedbackToast(t('feed.signInToFollow'), 'info')
+      return
+    }
     const isFollowing = followedSources.has(sourceId)
     const next = new Set(followedSources)
     if (isFollowing) {
@@ -263,6 +399,10 @@ export default function FeedPage() {
     setTotalUnseen((prev) => Math.max(0, prev - ids.length))
     setSelectedIds(new Set())
     setSelectMode(false)
+    if (isAnon) {
+      ids.forEach((id) => localDismissArticle(id))
+      return
+    }
     try { await bulkMarkSeen(ids) } catch { loadArticles() }
   }
 
@@ -288,7 +428,7 @@ export default function FeedPage() {
       )}
 
       {/* New articles banner — only shows when new articles have arrived for this user */}
-      {newArticlesBanner && newArticlesCount > 0 && (
+      {!isAnon && newArticlesBanner && newArticlesCount > 0 && (
         <button
           onClick={loadArticles}
           className="w-full mb-4 flex items-center justify-center gap-2.5 py-3 text-sm font-semibold text-white rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg"
@@ -306,8 +446,20 @@ export default function FeedPage() {
         </button>
       )}
 
-      {/* Smart Digest — personalized top picks */}
-      {digestArticles.length > 0 && (
+      {/* Login promo banner for anonymous users */}
+      {isAnon && <LoginPromoBanner />}
+
+      {/* Topic filter bar */}
+      {topicList.length > 0 && (
+        <TopicFilterBar
+          topics={topicList}
+          selectedTopic={selectedTopic}
+          onSelectTopic={(t) => setSelectedTopic(t)}
+        />
+      )}
+
+      {/* Smart Digest — personalized top picks (auth only) */}
+      {!isAnon && digestArticles.length > 0 && (
         <div className="mb-5 bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
           <button
             onClick={() => setShowDigest(!showDigest)}
@@ -323,7 +475,7 @@ export default function FeedPage() {
           {showDigest && (
             <div className="px-4 pb-4 space-y-2">
               {digestArticles.map((article) => (
-                <Link key={article.id} to={`/article/${article.id}`} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group">
+                <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group">
                   <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
                     {article.thumbnail_url ? (
                       <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
@@ -347,13 +499,24 @@ export default function FeedPage() {
         </div>
       )}
 
+      {/* Topic Pulse — visual trending topics */}
+      {topicList.length > 0 && (
+        <TopicPulse
+          topics={topicList}
+          onSelectTopic={(topic) => setSelectedTopic(topic)}
+        />
+      )}
+
+      {/* Reading Streak — gamified reading stats (auth only) */}
+      {!isAnon && <ReadingStreakWidget data={streakData} />}
+
       {/* Header */}
       <div className="flex items-end justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
           <p className="text-sm text-[var(--color-text-tertiary)] mt-1 flex items-center gap-2">
-            {totalUnseen > 0 && <UnseenDot />}
-            {totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
+            {!isAnon && totalUnseen > 0 && <UnseenDot />}
+            {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -362,7 +525,7 @@ export default function FeedPage() {
               <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
             </button>
           )}
-          <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')}>
+          <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')} style={isAnon ? { display: 'none' } : undefined}>
             <CheckSquare className="w-4 h-4" />
           </button>
           <button onClick={() => setShowFilters(!showFilters)} className={`p-2 rounded-lg transition-colors ${showFilters ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.sortFilter')}>
@@ -445,7 +608,7 @@ export default function FeedPage() {
           </div>
           <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
           <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
-          {!searchResults && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
+          {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
         </div>
       ) : (
         <div className="space-y-3" aria-live="polite">
@@ -479,7 +642,7 @@ export default function FeedPage() {
               <div className="p-4 sm:p-5">
                 <div className="flex gap-3.5">
                   {/* Thumbnail — larger, with gradient fallback */}
-                  <Link to={`/article/${article.id}`} className="shrink-0 block" onClick={(e) => selectMode && e.preventDefault()}>
+                  <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => selectMode && e.preventDefault()}>
                     <div className="w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25">
                       {article.thumbnail_url ? (
                         <img
@@ -546,7 +709,7 @@ export default function FeedPage() {
                     </div>
 
                     {/* Headline */}
-                    <Link to={`/article/${article.id}`} className="block" onClick={(e) => selectMode && e.preventDefault()}>
+                    <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => selectMode && e.preventDefault()}>
                       <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
                         {article.title || t('common.untitled')}
                       </h2>
@@ -563,7 +726,7 @@ export default function FeedPage() {
                     {((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
                       <div className="flex flex-wrap gap-1 mt-0.5">
                         {article.topics?.slice(0, 3).map((topic) => {
-                          const following = followedTopics.has(topic)
+                          const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
                           return (
                             <button
                               key={topic}
@@ -588,8 +751,8 @@ export default function FeedPage() {
                   </div>
                 </div>
 
-                {/* Picked for you — relevance reason */}
-                {!selectMode && article.recommendation_reasons && article.recommendation_reasons.length > 0 && (
+                {/* Picked for you — relevance reason (auth only) */}
+                {!selectMode && !isAnon && article.recommendation_reasons && article.recommendation_reasons.length > 0 && (
                   <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)] px-0.5">
                     <Star className="w-3 h-3 text-[var(--color-trust-mid)] shrink-0" />
                     <span className="font-medium text-[var(--color-text-secondary)]">{t('feed.pickedForYou')}</span>
@@ -602,6 +765,7 @@ export default function FeedPage() {
                   <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
                     <Link
                       to={`/article/${article.id}`}
+                      state={{ backgroundLocation: location }}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
                     >
                       {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
@@ -669,6 +833,29 @@ export default function FeedPage() {
               </div>
             </article>
           ))}
+        </div>
+      )}
+
+      {/* Load More / infinite scroll footer */}
+      {!searchResults && (hasMore || loadingMore) && (
+        <div className="mt-6 flex justify-center">
+          <button
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 rounded-xl transition-colors disabled:opacity-60 min-h-[44px]"
+          >
+            {loadingMore ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                {t('feed.loadingMore')}
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-4 h-4" />
+                {t('feed.loadMore')}
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>
