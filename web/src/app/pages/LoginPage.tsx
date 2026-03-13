@@ -1,8 +1,9 @@
 import { useState, FormEvent } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { login, register, getGoogleAuthUrl } from '../../lib/api'
+import { login, register, getGoogleAuthUrl, resendVerificationPublic } from '../../lib/api'
+import { trackAuth } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
-import { Newspaper, ArrowRight, AlertCircle } from 'lucide-react'
+import { Newspaper, ArrowRight, AlertCircle, CheckCircle2, Mail, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export default function LoginPage() {
@@ -14,6 +15,9 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const [verificationSent, setVerificationSent] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendMsg, setResendMsg] = useState('')
   const setUser = useAuthStore((s) => s.setUser)
   const navigate = useNavigate()
 
@@ -21,21 +25,54 @@ export default function LoginPage() {
     e.preventDefault()
     setError('')
     setLoading(true)
+    setVerificationSent(false)
     try {
-      const user = isRegister
-        ? await register(email, password, name || undefined)
-        : await login(email, password)
-      setUser(user)
-      navigate(isRegister ? '/onboarding' : '/')
+      if (isRegister) {
+        const result = await register(email, password, name || undefined)
+        if (result.email_verification_required) {
+          setVerificationSent(true)
+          trackAuth('register')
+          return
+        }
+        trackAuth('register')
+        setUser(result)
+        navigate('/onboarding')
+      } else {
+        const user = await login(email, password)
+        trackAuth('login')
+        setUser(user)
+        navigate('/')
+      }
     } catch (err: any) {
-      setError(err.message || t('common.error'))
+      const msg = err.message || t('common.error')
+      // If login blocked due to unverified email, show verification UI
+      if (msg.includes('verify your email')) {
+        setError(msg)
+      } else {
+        setError(msg)
+      }
     } finally {
       setLoading(false)
     }
   }
 
+  const handleResendVerification = async () => {
+    if (!email || !password) return
+    setResending(true)
+    setResendMsg('')
+    try {
+      await resendVerificationPublic(email, password)
+      setResendMsg(t('profile.verificationResent', 'Verification email sent! Check your inbox.'))
+    } catch (err: any) {
+      setResendMsg(err.message || t('common.error'))
+    } finally {
+      setResending(false)
+    }
+  }
+
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true)
+    trackAuth('google_login')
     try {
       const redirectUri = `${window.location.origin}/auth/google/callback`
       const url = await getGoogleAuthUrl(redirectUri)
@@ -99,122 +136,159 @@ export default function LoginPage() {
           </Link>
         </div>
         <div className="flex-1 flex items-center justify-center">
-        <div className="w-full max-w-sm">
-          {/* Mobile brand */}
-          <div className="lg:hidden text-center mb-10">
-            <div className="w-14 h-14 rounded-2xl bg-[var(--color-ai-accent)] flex items-center justify-center mx-auto mb-4 shadow-sm">
-              <Newspaper className="w-7 h-7 text-white" />
-            </div>
-            <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">
-              Duki<span className="text-[var(--color-ai-accent)]">News</span>
-            </h1>
-            <p className="text-[var(--color-text-tertiary)] text-sm mt-1">{t('login.tagline')}</p>
-          </div>
-
-          <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-7">
-            <h2 className="text-lg font-semibold text-[var(--color-text-primary)] mb-1">
-              {isRegister ? t('login.create') : t('login.welcome')}
-            </h2>
-            <p className="text-sm text-[var(--color-text-tertiary)] mb-6">
-              {isRegister ? t('login.startFeed') : t('login.signinFeed')}
-            </p>
-
-            {/* Google Sign-In */}
-            <button
-              onClick={handleGoogleSignIn}
-              disabled={googleLoading}
-              className="w-full flex items-center justify-center gap-3 py-2.5 px-4 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-elevated)] hover:border-[var(--color-border-hover)] transition-colors duration-150 disabled:opacity-50 min-h-[44px] mb-4"
-            >
-              {googleLoading ? (
-                <span>{t('login.pleaseWait')}</span>
-              ) : (
-                <>
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4" />
-                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-                  </svg>
-                  <span>{t('login.googleSignIn')}</span>
-                </>
-              )}
-            </button>
-
-            <div className="relative mb-4">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-[var(--color-border)]" />
+          <div className="w-full max-w-sm">
+            {/* Mobile brand */}
+            <div className="lg:hidden text-center mb-10">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--color-ai-accent)] flex items-center justify-center mx-auto mb-4 shadow-sm">
+                <Newspaper className="w-7 h-7 text-white" />
               </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-[var(--color-surface-card)] px-3 text-[var(--color-text-tertiary)]">
-                  {t('login.orContinueWith')}
-                </span>
-              </div>
+              <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">
+                Duki<span className="text-[var(--color-ai-accent)]">News</span>
+              </h1>
+              <p className="text-[var(--color-text-tertiary)] text-sm mt-1">{t('login.tagline')}</p>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {isRegister && (
+            <div className="bg-[var(--color-surface-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-7">
+              <h2 className="text-lg font-semibold text-[var(--color-text-primary)] mb-1">
+                {isRegister ? t('login.create') : t('login.welcome')}
+              </h2>
+              <p className="text-sm text-[var(--color-text-tertiary)] mb-6">
+                {isRegister ? t('login.startFeed') : t('login.signinFeed')}
+              </p>
+
+              {/* Google Sign-In */}
+              <button
+                onClick={handleGoogleSignIn}
+                disabled={googleLoading}
+                className="w-full flex items-center justify-center gap-3 py-2.5 px-4 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-surface-elevated)] hover:border-[var(--color-border-hover)] transition-colors duration-150 disabled:opacity-50 min-h-[44px] mb-4"
+              >
+                {googleLoading ? (
+                  <span>{t('login.pleaseWait')}</span>
+                ) : (
+                  <>
+                    <svg className="w-5 h-5" viewBox="0 0 24 24">
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4" />
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                    </svg>
+                    <span>{t('login.googleSignIn')}</span>
+                  </>
+                )}
+              </button>
+
+              <div className="relative mb-4">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-[var(--color-border)]" />
+                </div>
+                <div className="relative flex justify-center text-xs">
+                  <span className="bg-[var(--color-surface-card)] px-3 text-[var(--color-text-tertiary)]">
+                    {t('login.orContinueWith')}
+                  </span>
+                </div>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {isRegister && (
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.name')}</label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
+                      placeholder={t('login.namePlaceholder')}
+                    />
+                  </div>
+                )}
                 <div>
-                  <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.name')}</label>
+                  <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.email')}</label>
                   <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
                     className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                    placeholder={t('login.namePlaceholder')}
+                    placeholder={t('login.emailPlaceholder')}
                   />
                 </div>
-              )}
-              <div>
-                <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.email')}</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                  placeholder={t('login.emailPlaceholder')}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.password')}</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                  placeholder={t('login.passwordPlaceholder')}
-                />
-              </div>
-
-              {error && (
-                <div className="flex items-start gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 dark:bg-red-950/30 p-3 rounded-xl" role="alert">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                  {error}
+                <div>
+                  <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('login.password')}</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
+                    placeholder={t('login.passwordPlaceholder')}
+                  />
                 </div>
-              )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 bg-[var(--color-ai-accent)] text-white font-medium rounded-xl text-sm hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 disabled:opacity-50 flex items-center justify-center gap-2 min-h-[44px]"
-              >
-                {loading ? t('login.pleaseWait') : isRegister ? t('login.create') : t('login.signin')}
-                {!loading && <ArrowRight className="w-4 h-4" />}
-              </button>
-            </form>
+                {/* Verification email sent (after register) */}
+                {verificationSent && (
+                  <div className="flex items-start gap-3 text-sm bg-[var(--color-trust-high)]/8 border border-[var(--color-trust-high)]/20 p-4 rounded-xl" role="status">
+                    <CheckCircle2 className="w-5 h-5 text-[var(--color-trust-high)] shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-medium text-[var(--color-trust-high)]">{t('login.checkEmail', 'Check your email!')}</p>
+                      <p className="text-[var(--color-text-secondary)] mt-1">
+                        {t('login.verificationSent', 'We\'ve sent a verification link to {{email}}. Please verify your email before signing in.', { email })}
+                      </p>
+                      <button
+                        onClick={handleResendVerification}
+                        disabled={resending}
+                        className="mt-2 text-xs font-medium text-[var(--color-ai-accent)] hover:underline disabled:opacity-50 inline-flex items-center gap-1"
+                      >
+                        {resending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
+                        {t('login.resendVerification', 'Resend verification email')}
+                      </button>
+                      {resendMsg && <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{resendMsg}</p>}
+                    </div>
+                  </div>
+                )}
 
-            <div className="mt-5 pt-5 border-t border-[var(--color-border)]">
-              <button
-                onClick={() => { setIsRegister(!isRegister); setError('') }}
-                className="w-full text-center text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors duration-150"
-              >
-                {isRegister ? t('login.hasAccount') : t('login.noAccount')}
-              </button>
+                {error && (
+                  <div className="flex items-start gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 dark:bg-red-950/30 p-3 rounded-xl" role="alert">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div>
+                      <span>{error}</span>
+                      {error.includes('verify your email') && email && password && (
+                        <div className="mt-2">
+                          <button
+                            onClick={handleResendVerification}
+                            disabled={resending}
+                            className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline disabled:opacity-50 inline-flex items-center gap-1"
+                          >
+                            {resending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Mail className="w-3 h-3" />}
+                            {t('login.resendVerification', 'Resend verification email')}
+                          </button>
+                          {resendMsg && <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{resendMsg}</p>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 bg-[var(--color-ai-accent)] text-white font-medium rounded-xl text-sm hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 disabled:opacity-50 flex items-center justify-center gap-2 min-h-[44px]"
+                >
+                  {loading ? t('login.pleaseWait') : isRegister ? t('login.create') : t('login.signin')}
+                  {!loading && <ArrowRight className="w-4 h-4" />}
+                </button>
+              </form>
+
+              <div className="mt-5 pt-5 border-t border-[var(--color-border)]">
+                <button
+                  onClick={() => { setIsRegister(!isRegister); setError('') }}
+                  className="w-full text-center text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors duration-150"
+                >
+                  {isRegister ? t('login.hasAccount') : t('login.noAccount')}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
         </div>
       </div>
     </div>

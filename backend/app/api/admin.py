@@ -296,6 +296,7 @@ async def admin_list_users(
                 "email_verified": u.email_verified or False,
                 "ai_usage_count": u.ai_usage_count or 0,
                 "qa_usage_count": u.qa_usage_count or 0,
+                "credits_balance": u.credits_balance or 0,
                 "onboarding_completed": u.onboarding_completed or False,
                 "created_at": u.created_at.isoformat() if u.created_at else None,
             }
@@ -415,59 +416,162 @@ async def admin_send_ai_digest(
 
 @router.get("/pricing")
 async def get_pricing():
-    """Get pricing plans (public endpoint)."""
+    """Get pricing plans — credits-based model."""
     from app.config import settings
 
     return {
-        "plans": [
+        "model": "credits",
+        "free_monthly_credits": settings.FREE_MONTHLY_CREDITS,
+        "credit_costs": {
+            "summary": settings.CREDIT_COST_SUMMARY,
+            "qa": settings.CREDIT_COST_QA,
+            "newsforge": settings.CREDIT_COST_NEWSFORGE,
+            "smart_digest": settings.CREDIT_COST_SMART_DIGEST,
+        },
+        "packages": [
             {
                 "id": "free",
                 "name": "Free",
                 "price": 0,
+                "credits": settings.FREE_MONTHLY_CREDITS,
                 "period": "month",
-                "ai_summaries_per_month": settings.AI_LIMIT_FREE,
-                "qa_per_month": settings.QA_LIMIT_FREE,
+                "description": "Monthly free credits",
                 "features": [
                     "Unseen-first news feed",
                     "Source health scores",
                     "Bookmarks",
-                    f"{settings.AI_LIMIT_FREE} AI summaries/month",
-                    f"{settings.QA_LIMIT_FREE} Q&A questions/month",
+                    f"{settings.FREE_MONTHLY_CREDITS} free credits/month",
                     "Basic personalization",
                 ],
             },
             {
-                "id": "pro",
-                "name": "Plus",
+                "id": "small",
+                "name": "Starter Pack",
                 "price": 2.99,
-                "period": "month",
-                "ai_summaries_per_month": settings.AI_LIMIT_PRO,
-                "qa_per_month": settings.QA_LIMIT_PRO,
+                "credits": settings.CREDIT_PACKAGE_SMALL,
+                "period": "one-time",
+                "description": f"{settings.CREDIT_PACKAGE_SMALL} credits",
                 "features": [
-                    "Everything in Free",
-                    f"{settings.AI_LIMIT_PRO} AI summaries/month",
-                    f"{settings.QA_LIMIT_PRO} Q&A questions/month",
+                    f"{settings.CREDIT_PACKAGE_SMALL} credits",
+                    "AI summaries & Q&A",
                     "Multi-angle summaries",
-                    "Advanced personalization",
-                    "NewsForge access",
+                    "Never expires",
                 ],
             },
             {
-                "id": "enterprise",
-                "name": "Pro",
-                "price": 5.99,
-                "period": "month",
-                "ai_summaries_per_month": settings.AI_LIMIT_ENTERPRISE,
-                "qa_per_month": settings.QA_LIMIT_ENTERPRISE,
+                "id": "medium",
+                "name": "Power Pack",
+                "price": 9.99,
+                "credits": settings.CREDIT_PACKAGE_MEDIUM,
+                "period": "one-time",
+                "popular": True,
+                "description": f"{settings.CREDIT_PACKAGE_MEDIUM} credits",
                 "features": [
-                    "Everything in Plus",
-                    f"{settings.AI_LIMIT_ENTERPRISE} AI summaries/month",
-                    f"{settings.QA_LIMIT_ENTERPRISE} Q&A questions/month",
-                    "Custom source integration",
-                    "Team management",
-                    "API access",
+                    f"{settings.CREDIT_PACKAGE_MEDIUM} credits",
+                    "AI summaries & Q&A",
+                    "Multi-angle summaries",
+                    "NewsForge access",
+                    "Smart Digest",
+                    "Never expires",
+                ],
+            },
+            {
+                "id": "large",
+                "name": "Pro Pack",
+                "price": 29.99,
+                "credits": settings.CREDIT_PACKAGE_LARGE,
+                "period": "one-time",
+                "description": f"{settings.CREDIT_PACKAGE_LARGE} credits",
+                "features": [
+                    f"{settings.CREDIT_PACKAGE_LARGE} credits",
+                    "AI summaries & Q&A",
+                    "Multi-angle summaries",
+                    "NewsForge access",
+                    "Smart Digest",
                     "Priority support",
+                    "Never expires",
                 ],
             },
         ],
+    }
+
+
+# ── Email Marketing ──
+
+
+@router.post("/email/broadcast")
+async def admin_email_broadcast(
+    body: dict,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Send a marketing email broadcast to all users or specific users (admin only).
+
+    Body fields:
+      - template: "announcement" | "digest" | "custom"
+      - subject: str (required for custom)
+      - title: str
+      - body: str (HTML content for custom, plain text for others)
+      - cta_text: str (optional button text)
+      - cta_url: str (optional button URL)
+      - user_ids: list[str] | null (null = all users)
+    """
+    _require_admin(current_user)
+
+    template = body.get("template", "custom")
+    title = body.get("title", "").strip()
+    email_body = body.get("body", "").strip()
+    subject = body.get("subject", title).strip()
+    cta_text = body.get("cta_text")
+    cta_url = body.get("cta_url")
+    user_ids = body.get("user_ids")
+
+    if not title and not subject:
+        raise HTTPException(status_code=400, detail="Title or subject is required")
+
+    from app.config import settings
+
+    if not settings.SMTP_HOST:
+        raise HTTPException(status_code=503, detail="SMTP not configured")
+
+    # Gather recipients
+    if user_ids:
+        result = await db.execute(
+            select(User.email, User.name).where(
+                User.id.in_([UUID(uid) for uid in user_ids])
+            )
+        )
+    else:
+        result = await db.execute(select(User.email, User.name))
+    recipients = result.all()
+
+    if not recipients:
+        return {"status": "no_recipients", "sent": 0}
+
+    from app.services import email_service
+
+    async def _send_batch(recips: list):
+        sent = 0
+        for email, name in recips:
+            try:
+                if template == "announcement":
+                    await email_service.send_feature_announcement_email(
+                        email, title, email_body, cta_text, cta_url
+                    )
+                else:
+                    await email_service.send_admin_broadcast_email(
+                        email, subject, email_body
+                    )
+                sent += 1
+            except Exception as e:
+                logger.error("Broadcast email failed for %s: %s", email, e)
+        return sent
+
+    background_tasks.add_task(_send_batch, list(recipients))
+
+    return {
+        "status": "queued",
+        "recipients": len(recipients),
+        "template": template,
     }

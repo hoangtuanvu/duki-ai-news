@@ -36,10 +36,20 @@ class User(Base):
     email_verification_token = Column(String(255), nullable=True)
     email_verification_expires = Column(DateTime(timezone=True), nullable=True)
 
+    # Business account verification
+    is_business_account = Column(Boolean, default=False)
+    business_verified = Column(Boolean, default=False)
+    business_domain = Column(String(255), nullable=True)
+    business_verification_token = Column(String(255), nullable=True)
+    business_verification_expires = Column(DateTime(timezone=True), nullable=True)
+
     # Pricing plan
     plan = Column(String(20), default=PlanTier.FREE.value)
 
-    # AI usage tracking (resets monthly)
+    # Credits-based usage
+    credits_balance = Column(Integer, default=100)
+
+    # AI usage tracking (resets monthly — kept for backwards compat / analytics)
     ai_usage_count = Column(Integer, default=0)
     ai_usage_reset_at = Column(DateTime(timezone=True), nullable=True)
 

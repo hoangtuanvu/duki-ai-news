@@ -13,6 +13,7 @@ from app.api import (
     payment,
     notifications,
     public,
+    feedback,
 )
 from app.database import init_db, AsyncSessionLocal
 from app.config import settings
@@ -188,6 +189,7 @@ app.include_router(
     notifications.router, prefix="/api/v1/notifications", tags=["Notifications"]
 )
 app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
+app.include_router(feedback.router, prefix="/api/v1/feedback", tags=["Feedback"])
 
 
 @app.get("/")

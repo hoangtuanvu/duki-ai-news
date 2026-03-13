@@ -15,6 +15,10 @@ export interface UserInfo {
   email_verified?: boolean
   locale?: string
   theme?: string
+  credits_balance?: number
+  is_business_account?: boolean
+  business_verified?: boolean
+  business_domain?: string | null
 }
 
 interface AuthState {

@@ -90,6 +90,10 @@ export async function register(email: string, password: string, name?: string) {
     method: 'POST',
     body: JSON.stringify({ email, password, name }),
   })
+  // If email verification is required, don't store tokens
+  if (data.email_verification_required) {
+    return { email_verification_required: true, message: data.message }
+  }
   setTokens(data.access_token, data.refresh_token)
   setStoredUser(data.user)
   return data.user
@@ -447,14 +451,25 @@ export async function googleAuth(code: string, redirectUri?: string) {
 
 // Email verification
 export async function verifyEmail(token: string) {
-  return api('/auth/verify-email', {
+  const data = await api(`/auth/verify-email?token=${encodeURIComponent(token)}`, {
     method: 'POST',
-    body: JSON.stringify({ token }),
   })
+  if (data.access_token && data.refresh_token) {
+    setTokens(data.access_token, data.refresh_token)
+    setStoredUser(data.user)
+  }
+  return data
 }
 
 export async function resendVerification() {
   return api('/auth/resend-verification', { method: 'POST' })
+}
+
+export async function resendVerificationPublic(email: string, password: string) {
+  return api('/auth/resend-verification-public', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
 }
 
 // Password
@@ -602,4 +617,32 @@ export async function getPublicTrending(limit = 10) {
 
 export async function getPublicSources() {
   return publicApi('/api/v1/public/sources')
+}
+
+// Feedback
+export async function submitFeedback(data: {
+  category?: string
+  subject: string
+  body: string
+  rating?: number
+  page_url?: string
+}) {
+  return api('/api/v1/feedback', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function getMyFeedback(limit = 20, offset = 0) {
+  return api(`/api/v1/feedback?limit=${limit}&offset=${offset}`)
+}
+
+// Account deletion
+export async function deleteAccount() {
+  return api('/auth/account', { method: 'DELETE' })
+}
+
+// NewsForge - delete generation job
+export async function deleteGenerationJob(jobId: string) {
+  return api(`/api/v1/generation_jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' })
 }

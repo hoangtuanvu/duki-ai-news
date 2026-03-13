@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { getPreferences, updatePreferences, getSources, getAiUsage, updateProfile, getPricing, changePassword, resendVerification, createCheckout, updateProfileFull, getMe, setStoredUser } from '../../lib/api'
+import { Link, useSearchParams, useNavigate } from 'react-router-dom'
+import { getPreferences, updatePreferences, getSources, getAiUsage, updateProfile, changePassword, resendVerification, updateProfileFull, getMe, setStoredUser, deleteAccount, logout } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useTranslation } from 'react-i18next'
 import {
   User, Plus, X, Loader2, Shield, Tag, Rss, Check, Settings, Crown,
   Zap, Mail, Sparkles, BarChart3, Sun, Moon, Monitor, Globe,
-  Lock, CheckCircle2, AlertCircle, MessageCircle
+  Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle
 } from 'lucide-react'
 
 interface Preferences {
@@ -27,20 +27,11 @@ interface SourceOption {
 }
 
 interface UsageInfo {
-  plan: string
-  used: number
-  limit: number
-  remaining: number
+  credits_balance: number
+  ai_used: number
+  qa_used: number
+  credit_costs: Record<string, number>
   resets_at: string | null
-}
-
-interface PricingPlan {
-  id: string
-  name: string
-  price: number
-  period: string
-  ai_summaries_per_month: number
-  features: string[]
 }
 
 const SUGGESTED_TOPICS = [
@@ -57,7 +48,6 @@ export default function ProfilePage() {
   const [prefs, setPrefs] = useState<Preferences | null>(null)
   const [sources, setSources] = useState<SourceOption[]>([])
   const [usage, setUsage] = useState<UsageInfo | null>(null)
-  const [plans, setPlans] = useState<PricingPlan[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -73,6 +63,10 @@ export default function ProfilePage() {
   const [resendingVerification, setResendingVerification] = useState(false)
   const [verificationMsg, setVerificationMsg] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
+  const [deleteConfirm, setDeleteConfirm] = useState('')
+  const [deletingAccount, setDeletingAccount] = useState(false)
+  const [showDeleteSection, setShowDeleteSection] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     // If redirected from checkout (?tab=plan), set active tab
@@ -83,14 +77,12 @@ export default function ProfilePage() {
       getPreferences(),
       getSources().catch(() => []),
       getAiUsage().catch(() => null),
-      getPricing().catch(() => ({ plans: [] })),
       // Always refresh user from server to pick up plan changes after checkout redirect
       getMe().catch(() => null),
-    ]).then(([p, s, u, pricing, freshUser]) => {
+    ]).then(([p, s, u, freshUser]) => {
       setPrefs(p)
       setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url })))
       setUsage(u)
-      setPlans(pricing?.plans || [])
       // Update user store + localStorage with latest server data
       if (freshUser) {
         setUser(freshUser)
@@ -121,7 +113,7 @@ export default function ProfilePage() {
       setEditingProfile(false)
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
-    } catch {}
+    } catch { }
   }
 
   const addTopic = (topic: string) => {
@@ -189,22 +181,23 @@ export default function ProfilePage() {
 
   const handleLanguageChange = (lang: string) => {
     i18n.changeLanguage(lang)
-    updateProfileFull({ locale: lang }).catch(() => {})
+    updateProfileFull({ locale: lang }).catch(() => { })
   }
 
   const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
     setTheme(newTheme)
-    updateProfileFull({ theme: newTheme }).catch(() => {})
+    updateProfileFull({ theme: newTheme }).catch(() => { })
   }
 
-  const handleUpgrade = async (planId: string) => {
+  const handleDeleteAccount = async () => {
+    if (deleteConfirm !== 'DELETE') return
+    setDeletingAccount(true)
     try {
-      const { checkout_url } = await createCheckout(planId)
-      window.location.href = checkout_url
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail || err?.message || t('common.error')
-      setPasswordMsg({ type: 'error', text: detail })
-      setActiveTab('plan')
+      await deleteAccount()
+      logout()
+      navigate('/login')
+    } catch {
+      setDeletingAccount(false)
     }
   }
 
@@ -246,11 +239,10 @@ export default function ProfilePage() {
           <button
             key={key}
             onClick={() => setActiveTab(key)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${
-              activeTab === key
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${activeTab === key
                 ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
                 : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
-            }`}
+              }`}
           >
             <Icon className="w-3.5 h-3.5" /> {label}
           </button>
@@ -385,30 +377,66 @@ export default function ProfilePage() {
               <h3 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
                 <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.aiUsage')}
               </h3>
-              <div className="flex items-center gap-3 mb-2">
-                <div className="flex-1 h-2 bg-[var(--color-surface)] rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, (usage.used / usage.limit) * 100)}%`,
-                      backgroundColor: usage.remaining <= 5 ? 'var(--color-trust-low)' : 'var(--color-ai-accent)',
-                    }}
-                  />
-                </div>
-                <span className="text-xs font-semibold text-[var(--color-text-primary)] whitespace-nowrap">
-                  {usage.used} / {usage.limit}
-                </span>
+              <div className="text-2xl font-bold text-[var(--color-ai-accent)] mb-1">
+                {usage.credits_balance} credits
               </div>
               <p className="text-xs text-[var(--color-text-tertiary)]">
-                {usage.remaining} {t('profile.remaining')}
-                {usage.plan !== 'free' && (
-                  <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] font-medium">
-                    <Crown className="w-3 h-3" /> {usage.plan}
-                  </span>
-                )}
+                {t('profile.aiSummaries')}: {usage.ai_used} &middot; Q&amp;A: {usage.qa_used}
               </p>
+              {usage.credits_balance <= 10 && (
+                <Link to="/pricing" className="mt-2 inline-block text-xs font-medium text-[var(--color-ai-accent)] hover:underline">
+                  {t('profile.buyCredits', 'Get More Credits')} &rarr;
+                </Link>
+              )}
             </div>
           )}
+
+          {/* Danger Zone – Delete Account */}
+          <div className="mt-4 pt-4 border-t border-[var(--color-border)]">
+            <button
+              onClick={() => setShowDeleteSection(!showDeleteSection)}
+              className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] hover:underline"
+            >
+              <AlertTriangle className="w-4 h-4" />
+              {t('profile.deleteAccount')}
+            </button>
+
+            {showDeleteSection && (
+              <div className="mt-3 bg-[var(--color-trust-low)]/5 border border-[var(--color-trust-low)]/20 rounded-2xl p-5">
+                <h3 className="font-semibold text-[var(--color-trust-low)] flex items-center gap-2 mb-2">
+                  <Trash2 className="w-4 h-4" /> {t('profile.deleteAccount')}
+                </h3>
+                <p className="text-sm text-[var(--color-text-secondary)] mb-4">
+                  {t('profile.deleteAccountDesc')}
+                </p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs text-[var(--color-text-tertiary)] mb-1 block">
+                      {t('profile.deleteAccountConfirm')}
+                    </label>
+                    <input
+                      type="text"
+                      value={deleteConfirm}
+                      onChange={(e) => setDeleteConfirm(e.target.value)}
+                      placeholder="DELETE"
+                      className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-trust-low)]"
+                    />
+                  </div>
+                  <button
+                    onClick={handleDeleteAccount}
+                    disabled={deleteConfirm !== 'DELETE' || deletingAccount}
+                    className="px-4 py-2 text-sm font-medium bg-[var(--color-trust-low)] text-white rounded-lg hover:opacity-90 disabled:opacity-40 flex items-center gap-2"
+                  >
+                    {deletingAccount ? (
+                      <><Loader2 className="w-4 h-4 animate-spin" /> {t('profile.deleting')}</>
+                    ) : (
+                      <><Trash2 className="w-4 h-4" /> {t('profile.deleteAccountButton')}</>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -428,11 +456,10 @@ export default function ProfilePage() {
                 <button
                   key={code}
                   onClick={() => handleLanguageChange(code)}
-                  className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                    i18n.language === code
+                  className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${i18n.language === code
                       ? 'bg-[var(--color-ai-accent)] text-white'
                       : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                  }`}
+                    }`}
                 >
                   {label}
                 </button>
@@ -455,11 +482,10 @@ export default function ProfilePage() {
                 <button
                   key={key}
                   onClick={() => handleThemeChange(key)}
-                  className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
-                    theme === key
+                  className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${theme === key
                       ? 'bg-[var(--color-ai-accent)] text-white'
                       : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                  }`}
+                    }`}
                 >
                   <Icon className="w-4 h-4" /> {label}
                 </button>
@@ -635,66 +661,64 @@ export default function ProfilePage() {
       {/* ── PLAN & USAGE TAB ── */}
       {activeTab === 'plan' && (
         <div className="space-y-6">
-          {/* Current usage */}
+          {/* Credits balance */}
           {usage && (
             <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
               <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
                 <BarChart3 className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.currentUsage')}
               </h2>
 
-              {/* AI Summary Usage */}
+              {/* Credits Balance */}
               <div className="mb-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                  <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.summariesMonth')}</span>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.creditsBalance', 'Credits Balance')}</span>
+                  </div>
+                  <Link
+                    to="/pricing"
+                    className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline"
+                  >
+                    {t('profile.buyMore', 'Buy More')}
+                  </Link>
                 </div>
-                <div className="grid grid-cols-3 gap-4 mb-2">
-                  <div className="text-center">
-                    <div className="text-2xl font-bold text-[var(--color-ai-accent)]">{usage.used}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.used')}</div>
+                <div className="text-center py-3">
+                  <div className={`text-4xl font-bold ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>
+                    {usage.credits_balance ?? 0}
                   </div>
-                  <div className="text-center">
-                    <div className="text-2xl font-bold text-[var(--color-text-primary)]">{usage.limit}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.limit')}</div>
-                  </div>
-                  <div className="text-center">
-                    <div className={`text-2xl font-bold ${usage.remaining <= 5 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-trust-high)]'}`}>
-                      {usage.remaining}
-                    </div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.remaining')}</div>
-                  </div>
-                </div>
-                <div className="h-3 bg-[var(--color-surface)] rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, (usage.used / usage.limit) * 100)}%`,
-                      backgroundColor: usage.remaining <= 5 ? 'var(--color-trust-low)' : 'var(--color-ai-accent)',
-                    }}
-                  />
+                  <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsAvailable', 'credits available')}</div>
                 </div>
               </div>
 
-              {/* Q&A Usage */}
-              {user?.qa_usage_count !== undefined && (
-                <div className="mb-4 pt-4 border-t border-[var(--color-border)]">
-                  <div className="flex items-center gap-2 mb-2">
-                    <MessageCircle className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.qaMonth')}</span>
-                  </div>
-                  <div className="flex items-center gap-3 mb-1">
-                    <div className="flex-1 h-2.5 bg-[var(--color-surface)] rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[var(--color-ai-accent)] transition-all"
-                        style={{ width: `${Math.min(100, ((user.qa_usage_count || 0) / Math.max(1, (usage as any).qa_limit || 5)) * 100)}%` }}
-                      />
-                    </div>
-                    <span className="text-xs font-semibold text-[var(--color-text-primary)] whitespace-nowrap">
-                      {user.qa_usage_count || 0} / {(usage as any).qa_limit || 5}
-                    </span>
+              {/* Credit costs */}
+              {usage.credit_costs && (
+                <div className="pt-3 border-t border-[var(--color-border)]">
+                  <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.creditCosts', 'Credit costs per action')}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Object.entries(usage.credit_costs as Record<string, number>).map(([action, cost]) => (
+                      <div key={action} className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-surface)] rounded-lg">
+                        <span className="text-xs text-[var(--color-text-secondary)] capitalize">{action.replace('_', ' ')}</span>
+                        <span className="text-xs font-semibold text-[var(--color-text-primary)]">{cost}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
+
+              {/* Usage stats */}
+              <div className="pt-3 mt-3 border-t border-[var(--color-border)]">
+                <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.thisMonth', 'This month')}</div>
+                <div className="flex gap-4">
+                  <div className="text-center flex-1">
+                    <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.summaries', 'Summaries')}</div>
+                  </div>
+                  <div className="text-center flex-1">
+                    <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.qaQuestions', 'Q&A')}</div>
+                  </div>
+                </div>
+              </div>
 
               {usage.resets_at && (
                 <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
@@ -704,59 +728,15 @@ export default function ProfilePage() {
             </div>
           )}
 
-          {/* Pricing plans */}
-          <div>
-            <h2 className="font-semibold text-[var(--color-text-primary)] mb-4">{t('profile.plans')}</h2>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {plans.map((plan) => {
-                const isCurrent = (user?.plan || 'free') === plan.id
-                return (
-                  <div
-                    key={plan.id}
-                    className={`bg-[var(--color-surface-card)] rounded-2xl border p-5 ${
-                      isCurrent ? 'border-[var(--color-ai-accent)] ring-1 ring-[var(--color-ai-accent)]/20' : 'border-[var(--color-border)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <h3 className="font-semibold text-[var(--color-text-primary)]">{plan.name}</h3>
-                      {isCurrent && (
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
-                          {t('profile.current')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mb-4">
-                      <span className="text-2xl font-bold text-[var(--color-text-primary)]">
-                        {plan.price === 0 ? t('pricing.free') : `$${plan.price}`}
-                      </span>
-                      {plan.price > 0 && (
-                        <span className="text-sm text-[var(--color-text-tertiary)]">/{plan.period}</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)] font-medium mb-3">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {plan.ai_summaries_per_month} {t('profile.summariesMonth')}
-                    </div>
-                    <ul className="space-y-1.5">
-                      {plan.features.map((f, i) => (
-                        <li key={i} className="text-xs text-[var(--color-text-secondary)] flex items-start gap-1.5">
-                          <Check className="w-3 h-3 text-[var(--color-trust-high)] mt-0.5 shrink-0" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {!isCurrent && plan.price > 0 && (
-                      <button
-                        onClick={() => handleUpgrade(plan.id)}
-                        className="w-full mt-4 px-3 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors"
-                      >
-                        {t('profile.upgrade')}
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+          {/* Buy credits link */}
+          <div className="text-center">
+            <Link
+              to="/pricing"
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              {t('profile.buyCredits', 'Get More Credits')}
+            </Link>
           </div>
         </div>
       )}

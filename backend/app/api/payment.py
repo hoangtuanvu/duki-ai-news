@@ -20,8 +20,8 @@ async def create_checkout(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a LemonSqueezy checkout session."""
-    plan = body.get("plan", "pro")
+    """Create a LemonSqueezy checkout session for a credit package."""
+    package = body.get("plan", body.get("package", "small"))
     redirect_url = body.get("redirect_url")
 
     if not settings.LEMONSQUEEZY_API_KEY:
@@ -31,14 +31,18 @@ async def create_checkout(
         )
 
     variant_map = {
-        "pro": settings.LEMONSQUEEZY_PRO_VARIANT_ID,
-        "enterprise": settings.LEMONSQUEEZY_ENTERPRISE_VARIANT_ID,
+        "small": settings.LEMONSQUEEZY_CREDITS_SMALL_VARIANT_ID,
+        "medium": settings.LEMONSQUEEZY_CREDITS_MEDIUM_VARIANT_ID,
+        "large": settings.LEMONSQUEEZY_CREDITS_LARGE_VARIANT_ID,
+        # Legacy plan names map to closest package
+        "pro": settings.LEMONSQUEEZY_CREDITS_MEDIUM_VARIANT_ID,
+        "enterprise": settings.LEMONSQUEEZY_CREDITS_LARGE_VARIANT_ID,
     }
-    variant_id = variant_map.get(plan)
+    variant_id = variant_map.get(package)
     if not variant_id:
         raise HTTPException(
             status_code=503,
-            detail=f"Variant ID for plan '{plan}' is not configured. Set LEMONSQUEEZY_{plan.upper()}_VARIANT_ID in .env.",
+            detail=f"Variant ID for package '{package}' is not configured.",
         )
 
     try:

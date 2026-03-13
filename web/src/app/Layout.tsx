@@ -5,6 +5,7 @@ import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../lib/api'
 import { useTranslation } from 'react-i18next'
 import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2 } from 'lucide-react'
+import FeedbackWidget from './components/FeedbackWidget'
 
 function notifTimeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime()
@@ -471,6 +472,9 @@ export default function Layout() {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-8">
         <Outlet />
       </main>
+
+      {/* Feedback widget */}
+      <FeedbackWidget />
     </div>
   )
 }

@@ -1,0 +1,127 @@
+/**
+ * Google Analytics 4 event tracking helper.
+ * Wraps window.gtag so the rest of the app doesn't depend on the global.
+ */
+
+declare global {
+  interface Window {
+    gtag?: (...args: any[]) => void
+  }
+}
+
+function gtag(...args: any[]) {
+  if (typeof window !== 'undefined' && window.gtag) {
+    window.gtag(...args)
+  }
+}
+
+/** Track SPA page navigation */
+export function trackPageView(path: string, title?: string) {
+  gtag('event', 'page_view', {
+    page_path: path,
+    page_title: title,
+  })
+}
+
+/** Article opened / read */
+export function trackArticleView(articleId: string, title?: string) {
+  gtag('event', 'article_view', {
+    article_id: articleId,
+    article_title: title?.slice(0, 100),
+  })
+}
+
+/** AI summary requested */
+export function trackSummaryGenerated(articleId: string, angle: string, language: string) {
+  gtag('event', 'summary_generated', {
+    article_id: articleId,
+    summary_angle: angle,
+    summary_language: language,
+  })
+}
+
+/** Q&A question asked */
+export function trackQAAsked(articleId: string, language: string) {
+  gtag('event', 'qa_asked', {
+    article_id: articleId,
+    qa_language: language,
+  })
+}
+
+/** Topic selected / followed */
+export function trackTopicSelect(topic: string, isFollow: boolean) {
+  gtag('event', 'topic_select', {
+    topic_name: topic,
+    is_follow: isFollow,
+  })
+}
+
+/** Source followed / unfollowed */
+export function trackSourceAction(sourceId: string, action: 'follow' | 'unfollow' | 'hide') {
+  gtag('event', 'source_action', {
+    source_id: sourceId,
+    action,
+  })
+}
+
+/** Bookmark action */
+export function trackBookmark(articleId: string, action: 'add' | 'remove') {
+  gtag('event', 'bookmark', {
+    article_id: articleId,
+    action,
+  })
+}
+
+/** NewsForge generation */
+export function trackNewsForge(action: 'generate' | 'view') {
+  gtag('event', 'newsforge', { action })
+}
+
+/** Auth events */
+export function trackAuth(action: 'login' | 'register' | 'logout' | 'google_login') {
+  gtag('event', action, { method: action.includes('google') ? 'google' : 'email' })
+}
+
+/** Feedback submitted */
+export function trackFeedback(category: string) {
+  gtag('event', 'feedback_submitted', { category })
+}
+
+/** Search performed */
+export function trackSearch(query: string) {
+  gtag('event', 'search', { search_term: query.slice(0, 100) })
+}
+
+/** User engagement / dwell time */
+export function trackDwell(articleId: string, seconds: number) {
+  gtag('event', 'article_dwell', {
+    article_id: articleId,
+    dwell_seconds: seconds,
+  })
+}
+
+/** Summary language switched */
+export function trackLanguageSwitch(from: string, to: string) {
+  gtag('event', 'language_switch', { from_lang: from, to_lang: to })
+}
+
+/** Pricing page interaction */
+export function trackPricingAction(packageId: string) {
+  gtag('event', 'pricing_click', { package_id: packageId })
+}
+
+/** Onboarding step completed */
+export function trackOnboarding(step: string) {
+  gtag('event', 'onboarding_step', { step })
+}
+
+/** Set user properties for GA (called after login) */
+export function setUserProperties(properties: { user_id?: string; plan?: string; is_business?: boolean }) {
+  if (properties.user_id) {
+    gtag('config', 'G-CPD368DY7D', { user_id: properties.user_id })
+  }
+  gtag('set', 'user_properties', {
+    plan_type: properties.plan || 'free',
+    is_business_account: properties.is_business ? 'true' : 'false',
+  })
+}

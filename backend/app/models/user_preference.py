@@ -33,7 +33,7 @@ class UserPreference(Base):
     # Feed settings
     personalization_enabled = Column(Boolean, default=True)
     min_trust_score = Column(Float, default=0.0)
-    prefer_streaming = Column(Boolean, default=False)
+    prefer_streaming = Column(Boolean, default=True)
     preferred_summary_language = Column(String, default="en")
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())

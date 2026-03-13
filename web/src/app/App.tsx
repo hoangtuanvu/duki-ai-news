@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { setOnLogout } from '../lib/api'
+import { trackPageView, setUserProperties } from '../lib/analytics'
 import LoginPage from './pages/LoginPage'
 import LandingPage from './pages/LandingPage'
 import FeedPage from './pages/FeedPage'
@@ -15,6 +16,7 @@ import OnboardingPage from './pages/OnboardingPage'
 import AdminPage from './pages/AdminPage'
 import PricingPage from './pages/PricingPage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
+import VerifyEmailPage from './pages/VerifyEmailPage'
 import PrivacyPage from './pages/PrivacyPage'
 import TermsPage from './pages/TermsPage'
 import Layout from './Layout'
@@ -31,6 +33,18 @@ function AppRoutes() {
   const bgLocation = (location.state as any)?.backgroundLocation
   const user = useAuthStore((s) => s.user)
 
+  // Track SPA page views
+  useEffect(() => {
+    trackPageView(location.pathname)
+  }, [location.pathname])
+
+  // Set GA user properties when logged in
+  useEffect(() => {
+    if (user) {
+      setUserProperties({ user_id: user.id, plan: user.plan, is_business: user.is_business_account })
+    }
+  }, [user])
+
   return (
     <>
       <Routes location={bgLocation || location}>
@@ -40,6 +54,7 @@ function AppRoutes() {
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route
           path="/onboarding"
           element={

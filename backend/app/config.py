@@ -41,7 +41,12 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:5173/auth/google/callback"
 
+    # Gmail API (preferred over SMTP — set GMAIL_REFRESH_TOKEN to enable)
+    # Run scripts/get_gmail_token.py once to obtain the refresh token.
+    GMAIL_REFRESH_TOKEN: str = ""
+
     # Email verification
+    # SMTP is used as fallback when GMAIL_REFRESH_TOKEN is not set.
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
@@ -70,10 +75,27 @@ class Settings(BaseSettings):
     # Celery
     CELERY_BROKER_URL: Optional[str] = None  # Falls back to REDIS_URL
 
-    # AI usage limits per plan (per month)
+    # AI usage limits per plan (per month) — used as free monthly credit grant
     AI_LIMIT_FREE: int = 100
     AI_LIMIT_PRO: int = 500
     AI_LIMIT_ENTERPRISE: int = 999999
+
+    # Credit costs per AI action
+    CREDIT_COST_SUMMARY: int = 1
+    CREDIT_COST_QA: int = 1
+    CREDIT_COST_NEWSFORGE: int = 5
+    CREDIT_COST_SMART_DIGEST: int = 3
+
+    # Free monthly credit grant (auto-refilled)
+    FREE_MONTHLY_CREDITS: int = 50
+
+    # Credit packages (LemonSqueezy variant IDs configured per package)
+    CREDIT_PACKAGE_SMALL: int = 100  # e.g. $2.99
+    CREDIT_PACKAGE_MEDIUM: int = 500  # e.g. $9.99
+    CREDIT_PACKAGE_LARGE: int = 2000  # e.g. $29.99
+    LEMONSQUEEZY_CREDITS_SMALL_VARIANT_ID: str = ""
+    LEMONSQUEEZY_CREDITS_MEDIUM_VARIANT_ID: str = ""
+    LEMONSQUEEZY_CREDITS_LARGE_VARIANT_ID: str = ""
 
     # Auto-fetch interval (minutes)
     AUTO_FETCH_INTERVAL_MINUTES: int = 30

@@ -24,6 +24,39 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
+# Common free email providers — emails from these are NOT business accounts
+FREE_EMAIL_DOMAINS = frozenset(
+    {
+        "gmail.com",
+        "yahoo.com",
+        "hotmail.com",
+        "outlook.com",
+        "live.com",
+        "aol.com",
+        "icloud.com",
+        "me.com",
+        "mac.com",
+        "mail.com",
+        "protonmail.com",
+        "proton.me",
+        "zoho.com",
+        "yandex.com",
+        "gmx.com",
+        "gmx.net",
+        "fastmail.com",
+        "tutanota.com",
+        "inbox.com",
+        "hey.com",
+        "pm.me",
+    }
+)
+
+
+def _is_business_email(email: str) -> bool:
+    """Return True if the email domain is NOT a free provider."""
+    domain = email.rsplit("@", 1)[-1].lower()
+    return domain not in FREE_EMAIL_DOMAINS
+
 
 def _hash_password(password: str) -> str:
     return pwd_context.hash(password)
@@ -68,11 +101,15 @@ def _user_response(user: User) -> dict:
         "is_admin": user.is_admin or False,
         "onboarding_completed": user.onboarding_completed or False,
         "plan": user.plan or "free",
+        "credits_balance": user.credits_balance or 0,
         "ai_usage_count": user.ai_usage_count or 0,
         "qa_usage_count": user.qa_usage_count or 0,
         "auth_provider": user.auth_provider or "local",
         "avatar_url": user.avatar_url,
         "email_verified": user.email_verified or False,
+        "is_business_account": user.is_business_account or False,
+        "business_verified": user.business_verified or False,
+        "business_domain": user.business_domain,
         "locale": user.locale or "en",
         "theme": user.theme or "system",
     }
@@ -104,7 +141,9 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
     await db.flush()
 
     # Send verification email if enabled
-    if settings.EMAIL_VERIFICATION_ENABLED and settings.SMTP_HOST:
+    if settings.EMAIL_VERIFICATION_ENABLED and (
+        settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST
+    ):
         try:
             from app.services import email_service
 
@@ -116,7 +155,15 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
 
     # Send welcome notification
     from app.services import notification_service
+
     await notification_service.create_welcome_notification(user.id, db)
+
+    # If verification is required, don't issue tokens — tell user to verify
+    if settings.EMAIL_VERIFICATION_ENABLED and not user.email_verified:
+        return {
+            "message": "Registration successful! Please check your email to verify your account before signing in.",
+            "email_verification_required": True,
+        }
 
     tokens = _issue_tokens(str(user.id))
     return {
@@ -143,6 +190,17 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
         body.password, user.password_hash
     ):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    # Block login for unverified local accounts
+    if (
+        settings.EMAIL_VERIFICATION_ENABLED
+        and user.auth_provider == AuthProvider.LOCAL.value
+        and not user.email_verified
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Please verify your email before signing in. Check your inbox for the verification link.",
+        )
 
     tokens = _issue_tokens(str(user.id))
     return {
@@ -211,6 +269,9 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
         await db.flush()
     else:
         # Create new user
+        is_business = _is_business_email(email)
+        business_domain = email.rsplit("@", 1)[-1].lower() if is_business else None
+        biz_token = secrets.token_urlsafe(32) if is_business else None
         user = User(
             email=email,
             name=name,
@@ -219,13 +280,42 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
             auth_provider=AuthProvider.GOOGLE.value,
             email_verified=True,
             password_hash=None,
+            is_business_account=is_business,
+            business_domain=business_domain,
+            business_verification_token=biz_token,
+            business_verification_expires=(
+                datetime.now(timezone.utc) + timedelta(hours=72)
+                if is_business
+                else None
+            ),
         )
         db.add(user)
         await db.flush()
 
+        # Send business verification email if applicable
+        if is_business and settings.SMTP_HOST:
+            try:
+                from app.services import email_service
+
+                await email_service.send_business_verification_email(
+                    email, biz_token, name
+                )
+            except Exception as e:
+                logger.error("Failed to send business verification email: %s", e)
+
         # Send welcome notification for new Google users
         from app.services import notification_service
+
         await notification_service.create_welcome_notification(user.id, db)
+
+        # Send welcome email for new Google users
+        if settings.SMTP_HOST:
+            try:
+                from app.services import email_service
+
+                await email_service.send_welcome_email(user.email, user.name)
+            except Exception as e:
+                logger.error("Failed to send welcome email: %s", e)
 
     tokens = _issue_tokens(str(user.id))
     return {
@@ -257,9 +347,9 @@ async def google_auth_url(redirect_uri: str = Query(None)):
     return {"url": url}
 
 
-@router.post("/verify-email")
+@router.api_route("/verify-email", methods=["GET", "POST"])
 async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_db)):
-    """Verify user email with the token sent via email."""
+    """Verify user email with the token sent via email, then auto-login."""
     result = await db.execute(
         select(User).where(User.email_verification_token == token)
     )
@@ -277,7 +367,23 @@ async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_d
     user.email_verification_token = None
     user.email_verification_expires = None
     await db.flush()
-    return {"message": "Email verified successfully"}
+
+    # Send welcome email after verification
+    if settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST:
+        try:
+            from app.services import email_service
+
+            await email_service.send_welcome_email(user.email, user.name)
+        except Exception as e:
+            logger.error("Failed to send welcome email: %s", e)
+
+    # Issue tokens so the user is automatically logged in
+    tokens = _issue_tokens(str(user.id))
+    return {
+        "message": "Email verified successfully",
+        "user": _user_response(user),
+        **tokens,
+    }
 
 
 @router.post("/resend-verification")
@@ -285,7 +391,7 @@ async def resend_verification(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Resend email verification link."""
+    """Resend email verification link (authenticated)."""
     if current_user.email_verified:
         return {"message": "Email already verified"}
 
@@ -296,7 +402,7 @@ async def resend_verification(
     )
     await db.flush()
 
-    if settings.SMTP_HOST:
+    if settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST:
         try:
             from app.services import email_service
 
@@ -307,6 +413,94 @@ async def resend_verification(
             logger.error("Failed to send verification email: %s", e)
 
     return {"message": "Verification email sent"}
+
+
+@router.post("/resend-verification-public")
+async def resend_verification_public(
+    body: UserLogin,
+    db: AsyncSession = Depends(get_db),
+):
+    """Resend email verification link (public — requires email + password)."""
+    result = await db.execute(select(User).where(User.email == body.email))
+    user = result.scalar_one_or_none()
+    if (
+        not user
+        or not user.password_hash
+        or not _verify_password(body.password, user.password_hash)
+    ):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    if user.email_verified:
+        return {"message": "Email already verified"}
+
+    token = secrets.token_urlsafe(32)
+    user.email_verification_token = token
+    user.email_verification_expires = datetime.now(timezone.utc) + timedelta(hours=24)
+    await db.flush()
+
+    if settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST:
+        try:
+            from app.services import email_service
+
+            await email_service.send_verification_email(user.email, token, user.name)
+        except Exception as e:
+            logger.error("Failed to send verification email: %s", e)
+
+    return {"message": "Verification email sent"}
+
+
+@router.post("/verify-business")
+async def verify_business(token: str = Query(...), db: AsyncSession = Depends(get_db)):
+    """Verify a business account with the token sent via email."""
+    result = await db.execute(
+        select(User).where(User.business_verification_token == token)
+    )
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid verification token")
+
+    if (
+        user.business_verification_expires
+        and datetime.now(timezone.utc) > user.business_verification_expires
+    ):
+        raise HTTPException(status_code=400, detail="Verification token expired")
+
+    user.business_verified = True
+    user.business_verification_token = None
+    user.business_verification_expires = None
+    await db.flush()
+    return {"message": "Business account verified successfully"}
+
+
+@router.post("/resend-business-verification")
+async def resend_business_verification(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Resend business verification email."""
+    if not current_user.is_business_account:
+        raise HTTPException(status_code=400, detail="Not a business account")
+    if current_user.business_verified:
+        return {"message": "Business already verified"}
+
+    token = secrets.token_urlsafe(32)
+    current_user.business_verification_token = token
+    current_user.business_verification_expires = datetime.now(timezone.utc) + timedelta(
+        hours=72
+    )
+    await db.flush()
+
+    if settings.SMTP_HOST:
+        try:
+            from app.services import email_service
+
+            await email_service.send_business_verification_email(
+                current_user.email, token, current_user.name
+            )
+        except Exception as e:
+            logger.error("Failed to send business verification email: %s", e)
+
+    return {"message": "Business verification email sent"}
 
 
 @router.post("/change-password")
@@ -424,3 +618,36 @@ async def make_admin(
     current_user.is_admin = True
     await db.flush()
     return {**_user_response(current_user), "message": "Admin access granted"}
+
+
+@router.delete("/account")
+async def delete_account(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently delete the authenticated user's account and all related data."""
+    from sqlalchemy import delete as sa_delete
+    from app.models.bookmark import Bookmark
+    from app.models.seen import UserArticleSeen
+    from app.models.generation_job import GenerationJob
+    from app.models.user_preference import UserPreference
+    from app.models.subscription import UserSourceSubscription
+    from app.models.reading_streak import ReadingStreak
+    from app.models.notification import Notification
+
+    uid = current_user.id
+    # Delete related data (order matters for FK constraints)
+    await db.execute(sa_delete(Bookmark).where(Bookmark.user_id == uid))
+    await db.execute(sa_delete(UserArticleSeen).where(UserArticleSeen.user_id == uid))
+    await db.execute(sa_delete(GenerationJob).where(GenerationJob.user_id == uid))
+    await db.execute(sa_delete(UserPreference).where(UserPreference.user_id == uid))
+    await db.execute(
+        sa_delete(UserSourceSubscription).where(UserSourceSubscription.user_id == uid)
+    )
+    await db.execute(sa_delete(ReadingStreak).where(ReadingStreak.user_id == uid))
+    await db.execute(sa_delete(Notification).where(Notification.user_id == uid))
+    # Delete the user
+    await db.execute(sa_delete(User).where(User.id == uid))
+    await db.flush()
+
+    return {"message": "Account deleted successfully"}

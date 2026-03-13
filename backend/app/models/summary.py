@@ -21,6 +21,7 @@ class Summary(Base):
         UUID(as_uuid=True), ForeignKey("articles.id"), nullable=False, index=True
     )
     angle = Column(Enum(SummaryAngle), nullable=False)
+    language = Column(String(10), default="en")
     text = Column(Text, nullable=False)
     model = Column(String(64))
     prompt_template = Column(String(128))

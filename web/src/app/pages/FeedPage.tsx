@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources } from '../../lib/api'
+import { trackSearch, trackTopicSelect, trackBookmark, trackSourceAction } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import TopicFilterBar from '../components/TopicFilterBar'
@@ -86,6 +87,15 @@ export default function FeedPage() {
   const localDismissArticle = useLocalPrefsStore((s) => s.dismissArticle)
   const isArticleDismissed = useLocalPrefsStore((s) => s.isArticleDismissed)
   const recordVisit = useLocalPrefsStore((s) => s.recordVisit)
+  const hideSource = useLocalPrefsStore((s) => s.hideSource)
+  const isSourceHidden = useLocalPrefsStore((s) => s.isSourceHidden)
+  const boostTopic = useLocalPrefsStore((s) => s.boostTopic)
+  const reduceTopic = useLocalPrefsStore((s) => s.reduceTopic)
+  const articleRelevanceScore = useLocalPrefsStore((s) => s.articleRelevanceScore)
+  const localSortPref = useLocalPrefsStore((s) => s.sortPreference)
+  const setLocalSortPref = useLocalPrefsStore((s) => s.setSortPreference)
+  const toggleLocalBookmark = useLocalPrefsStore((s) => s.toggleLocalBookmark)
+  const isLocalBookmarked = useLocalPrefsStore((s) => s.isLocalBookmarked)
 
   const [articles, setArticles] = useState<Article[]>([])
   const [totalUnseen, setTotalUnseen] = useState(0)
@@ -98,9 +108,13 @@ export default function FeedPage() {
   const [topicList, setTopicList] = useState<{ name: string; article_count: number }[]>([])
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null)
 
-  // Sort & filter
-  const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>('date')
-  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc')
+  // Sort & filter (use persisted prefs for anon)
+  const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>(() =>
+    isAnon ? (localSortPref.sortBy as 'date' | 'trust' | 'relevance') : 'date'
+  )
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>(() =>
+    isAnon ? (localSortPref.sortOrder as 'desc' | 'asc') : 'desc'
+  )
   const [filterSource, setFilterSource] = useState<string>('')
   const [sources, setSources] = useState<SourceOption[]>([])
   const [showFilters, setShowFilters] = useState(false)
@@ -190,8 +204,17 @@ export default function FeedPage() {
       if (isAnon) {
         // Public API — no auth required
         const data = await getPublicArticles(PAGE_SIZE, 0, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
-        // Filter out locally dismissed articles
-        const filtered = data.articles.filter((a: Article) => !isArticleDismissed(a.id))
+        // Filter out locally dismissed articles and hidden sources
+        let filtered = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
+        // Apply client-side topic affinity re-ranking when sorting by date
+        if (sortBy === 'date' && !selectedTopic) {
+          filtered = [...filtered].sort((a, b) => {
+            const scoreA = articleRelevanceScore(a.topics || [])
+            const scoreB = articleRelevanceScore(b.topics || [])
+            if (scoreA !== scoreB) return scoreB - scoreA
+            return new Date(b.published_at || 0).getTime() - new Date(a.published_at || 0).getTime()
+          })
+        }
         setArticles(filtered)
         setTotalUnseen(data.total_unseen ?? filtered.length)
         setNextOffset(data.next_offset ?? filtered.length)
@@ -210,7 +233,7 @@ export default function FeedPage() {
     } finally {
       setLoading(false)
     }
-  }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed])
+  }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed, isSourceHidden, articleRelevanceScore])
 
   useEffect(() => { loadArticles() }, [loadArticles])
 
@@ -221,7 +244,7 @@ export default function FeedPage() {
       const PAGE_SIZE = 20
       if (isAnon) {
         const data = await getPublicArticles(PAGE_SIZE, nextOffset, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
-        const newArticles = data.articles.filter((a: Article) => !isArticleDismissed(a.id))
+        const newArticles = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
         setArticles((prev) => {
           const existingIds = new Set(prev.map((a) => a.id))
           return [...prev, ...newArticles.filter((a: Article) => !existingIds.has(a.id))]
@@ -264,6 +287,7 @@ export default function FeedPage() {
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) { setSearchResults(null); return }
+    trackSearch(searchQuery.trim())
     if (isAnon) {
       // Client-side filter for anonymous
       const q = searchQuery.trim().toLowerCase()
@@ -291,7 +315,9 @@ export default function FeedPage() {
 
   const handleToggleBookmark = async (articleId: string) => {
     if (isAnon) {
-      showFeedbackToast(t('feed.signInToBookmark'), 'info')
+      toggleLocalBookmark(articleId)
+      const saved = isLocalBookmarked(articleId)
+      showFeedbackToast(saved ? t('feed.bookmarkRemoved', 'Bookmark removed') : t('feed.bookmarkSaved', 'Bookmarked locally'), 'success')
       return
     }
     setArticles((prev) => prev.map((a) => a.id === articleId ? { ...a, is_bookmarked: !a.is_bookmarked } : a))
@@ -303,19 +329,24 @@ export default function FeedPage() {
     action: 'more_like_this' | 'less_like_this' | 'hide_source',
   ) => {
     if (isAnon) {
-      // For anon: local dismiss only
+      // For anon: local dismiss + persist hidden sources + topic affinity
       if (action === 'less_like_this' || action === 'hide_source') {
         if (action === 'hide_source') {
+          hideSource(article.source_id)
           setArticles((prev) => prev.filter((a) => a.source_id !== article.source_id))
           showFeedbackToast(`"${article.source_name || 'Source'}" ${t('feed.sourceHidden')}`, 'warn')
         } else {
           localDismissArticle(article.id)
+          if (article.topics?.length) article.topics.forEach((t) => reduceTopic(t))
           setArticles((prev) => prev.filter((a) => a.id !== article.id))
           showFeedbackToast(t('feed.fewerLikeThis'), 'info')
         }
         setTotalUnseen((prev) => Math.max(0, prev - 1))
       } else {
-        showFeedbackToast(t('feed.signInForRecommendations'), 'info')
+        // more_like_this — track topic affinity locally
+        if (article.topics?.length) article.topics.forEach((t) => boostTopic(t))
+        setLikedArticleIds((prev) => { const s = new Set(prev); s.add(article.id); return s })
+        showFeedbackToast(t('feed.moreLikeNoted'), 'success')
       }
       return
     }
@@ -456,54 +487,54 @@ export default function FeedPage() {
         <div className="mb-4 lg:mb-0 lg:order-2">
           <div className="lg:sticky lg:top-20 space-y-4">
 
-      {/* Smart Digest — personalized top picks (auth only) */}
-      {!isAnon && digestArticles.length > 0 && (
-        <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
-          <button
-            onClick={() => setShowDigest(!showDigest)}
-            className="w-full flex items-center justify-between px-5 py-3 text-left"
-          >
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
-              <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.smartDigest')}</span>
-              <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">{t('feed.topPicks', { count: digestArticles.length })}</span>
-            </div>
-            {showDigest ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
-          </button>
-          {showDigest && (
-            <div className="px-4 pb-4 space-y-2">
-              {digestArticles.map((article) => (
-                <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
-                  <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
-                    {article.thumbnail_url ? (
-                      <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <Image className="w-4 h-4 text-[var(--color-border)]" />
-                      </div>
-                    )}
+            {/* Smart Digest — personalized top picks (auth only) */}
+            {!isAnon && digestArticles.length > 0 && (
+              <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
+                <button
+                  onClick={() => setShowDigest(!showDigest)}
+                  className="w-full flex items-center justify-between px-5 py-3 text-left"
+                >
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                    <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.smartDigest')}</span>
+                    <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">{t('feed.topPicks', { count: digestArticles.length })}</span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
-                    <p className="text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] line-clamp-2 leading-snug">{article.title}</p>
-                    {article.recommendation_reasons.length > 0 && (
-                      <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{article.recommendation_reasons[0]}</p>
-                    )}
+                  {showDigest ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
+                </button>
+                {showDigest && (
+                  <div className="px-4 pb-4 space-y-2">
+                    {digestArticles.map((article) => (
+                      <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
+                        <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
+                          {article.thumbnail_url ? (
+                            <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              <Image className="w-4 h-4 text-[var(--color-border)]" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
+                          <p className="text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] line-clamp-2 leading-snug">{article.title}</p>
+                          {article.recommendation_reasons.length > 0 && (
+                            <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{article.recommendation_reasons[0]}</p>
+                          )}
+                        </div>
+                      </Link>
+                    ))}
                   </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+                )}
+              </div>
+            )}
 
-      {/* Topic Pulse — visual trending topics */}
-      {topicList.length > 0 && (
-        <TopicPulse
-          topics={topicList}
-          onSelectTopic={(topic) => setSelectedTopic(topic)}
-        />
-      )}
+            {/* Topic Pulse — visual trending topics */}
+            {topicList.length > 0 && (
+              <TopicPulse
+                topics={topicList}
+                onSelectTopic={(topic) => setSelectedTopic(topic)}
+              />
+            )}
 
           </div>
         </div>
@@ -511,354 +542,354 @@ export default function FeedPage() {
         {/* Main feed column */}
         <div className="min-w-0 lg:order-1">
 
-      {/* Header */}
-      <div className="flex items-end justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1 flex items-center gap-2">
-            {!isAnon && totalUnseen > 0 && <UnseenDot />}
-            {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {selectMode && selectedIds.size > 0 && (
-            <button onClick={handleBulkMarkSeen} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg min-h-[36px]">
-              <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
-            </button>
-          )}
-          <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')} style={isAnon ? { display: 'none' } : undefined}>
-            <CheckSquare className="w-4 h-4" />
-          </button>
-          <button onClick={() => setShowFilters(!showFilters)} className={`p-2 rounded-lg transition-colors ${showFilters ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.sortFilter')}>
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-          <button onClick={loadArticles} disabled={loading} className="p-2 text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors disabled:opacity-50" aria-label="Refresh">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
-
-      {/* Search */}
-      <div className="relative mb-4">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-tertiary)]" />
-        <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} placeholder={t('feed.search')} className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-shadow" />
-        {searchQuery && (
-          <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
-            <X className="w-4 h-4" />
-          </button>
-        )}
-      </div>
-
-      {/* Sort & Filter controls */}
-      {showFilters && (
-        <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4 mb-4 flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
-            <ArrowUpDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
-              <option value="date">{t('feed.sortDate')}</option>
-              <option value="trust">{t('feed.sortTrust')}</option>
-              <option value="relevance">{t('feed.sortRelevance')}</option>
-            </select>
-            <button onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')} className="text-xs px-2 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
-              {sortOrder === 'desc' ? t('feed.newest') : t('feed.oldest')}
-            </button>
+          {/* Header */}
+          <div className="flex items-end justify-between mb-6">
+            <div>
+              <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
+              <p className="text-sm text-[var(--color-text-tertiary)] mt-1 flex items-center gap-2">
+                {!isAnon && totalUnseen > 0 && <UnseenDot />}
+                {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {selectMode && selectedIds.size > 0 && (
+                <button onClick={handleBulkMarkSeen} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg min-h-[36px]">
+                  <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
+                </button>
+              )}
+              <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')} style={isAnon ? { display: 'none' } : undefined}>
+                <CheckSquare className="w-4 h-4" />
+              </button>
+              <button onClick={() => setShowFilters(!showFilters)} className={`p-2 rounded-lg transition-colors ${showFilters ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.sortFilter')}>
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
+              <button onClick={loadArticles} disabled={loading} className="p-2 text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors disabled:opacity-50" aria-label="Refresh">
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-[var(--color-text-tertiary)]" />
-            <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
-              <option value="">{t('feed.filterSource')}</option>
-              {sources.map((s) => (<option key={s.id} value={s.id}>{s.name || s.url}</option>))}
-            </select>
-            {filterSource && <button onClick={() => setFilterSource('')} className="text-xs text-[var(--color-ai-accent)]">{t('feed.clear')}</button>}
+
+          {/* Search */}
+          <div className="relative mb-4">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-tertiary)]" />
+            <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} placeholder={t('feed.search')} className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-shadow" />
+            {searchQuery && (
+              <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
-        </div>
-      )}
 
-      {searchResults && (
-        <div className="flex items-center gap-2 mb-4 text-sm text-[var(--color-text-secondary)]">
-          <Search className="w-4 h-4" /> {t('feed.resultsFor', { count: searchResults.length, query: searchQuery })}
-          <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="text-[var(--color-ai-accent)] text-xs ml-2">{t('feed.clear')}</button>
-        </div>
-      )}
-
-      {error && (
-        <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
-          <AlertTriangle className="w-4 h-4 shrink-0" /> {error}
-        </div>
-      )}
-
-      {loading && articles.length === 0 ? (
-        <div className="space-y-3" aria-busy="true">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
-              <div className="flex gap-4">
-                <div className="w-28 h-20 bg-[var(--color-border)] rounded-xl shrink-0 hidden sm:block" />
-                <div className="flex-1 space-y-2">
-                  <div className="h-3 bg-[var(--color-border)] rounded w-24" />
-                  <div className="h-5 bg-[var(--color-border)] rounded w-3/4" />
-                  <div className="h-4 bg-[var(--color-surface)] rounded w-full" />
-                </div>
+          {/* Sort & Filter controls */}
+          {showFilters && (
+            <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4 mb-4 flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <ArrowUpDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />
+                <select value={sortBy} onChange={(e) => { const v = e.target.value as any; setSortBy(v); if (isAnon) setLocalSortPref(v, sortOrder) }} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
+                  <option value="date">{t('feed.sortDate')}</option>
+                  <option value="trust">{t('feed.sortTrust')}</option>
+                  <option value="relevance">{t('feed.sortRelevance')}</option>
+                </select>
+                <button onClick={() => { const v = sortOrder === 'desc' ? 'asc' : 'desc'; setSortOrder(v); if (isAnon) setLocalSortPref(sortBy, v) }} className="text-xs px-2 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-secondary)]">
+                  {sortOrder === 'desc' ? t('feed.newest') : t('feed.oldest')}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[var(--color-text-tertiary)]" />
+                <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} className="text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 text-[var(--color-text-primary)]">
+                  <option value="">{t('feed.filterSource')}</option>
+                  {sources.map((s) => (<option key={s.id} value={s.id}>{s.name || s.url}</option>))}
+                </select>
+                {filterSource && <button onClick={() => setFilterSource('')} className="text-xs text-[var(--color-ai-accent)]">{t('feed.clear')}</button>}
               </div>
             </div>
-          ))}
-        </div>
-      ) : displayArticles.length === 0 ? (
-        <div className="text-center py-20">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--color-trust-high)]/8 flex items-center justify-center mx-auto mb-5">
-            <CheckCircle2 className="w-8 h-8 text-[var(--color-trust-high)]" />
-          </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
-          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
-          {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
-        </div>
-      ) : (
-        <div className="space-y-3" aria-live="polite">
-          {displayArticles.map((article) => (
-            <article
-              key={article.id}
-              className={`group relative bg-[var(--color-surface-card)] rounded-2xl border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
-                ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                : 'border-[var(--color-border)] hover:border-[var(--color-border-hover)] hover:shadow-[0_6px_28px_-6px_rgba(0,0,0,0.12)] hover:-translate-y-0.5'
-                }`}
-              onClick={selectMode ? () => toggleSelect(article.id) : undefined}
-              style={selectMode ? { cursor: 'pointer' } : undefined}
-            >
-              {/* Trust accent bar — animates width on hover */}
-              <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'
-                : (article.trust_score ?? 0) >= 0.5 ? 'bg-[var(--color-trust-mid)]'
-                  : article.trust_score != null ? 'bg-[var(--color-trust-low)]'
-                    : 'bg-[var(--color-border-hover)]'} opacity-60 group-hover:opacity-100`}
-              />
+          )}
 
-              {/* Paywall ribbon */}
-              {article.is_paywalled && (
-                <div className="absolute top-3 right-3 z-10">
-                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--color-trust-mid)]/10 text-[var(--color-trust-mid)] border border-[var(--color-trust-mid)]/20 tracking-wide uppercase">
-                    {t('feed.paywall')}
-                  </span>
+          {searchResults && (
+            <div className="flex items-center gap-2 mb-4 text-sm text-[var(--color-text-secondary)]">
+              <Search className="w-4 h-4" /> {t('feed.resultsFor', { count: searchResults.length, query: searchQuery })}
+              <button onClick={() => { setSearchQuery(''); setSearchResults(null) }} className="text-[var(--color-ai-accent)] text-xs ml-2">{t('feed.clear')}</button>
+            </div>
+          )}
+
+          {error && (
+            <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
+              <AlertTriangle className="w-4 h-4 shrink-0" /> {error}
+            </div>
+          )}
+
+          {loading && articles.length === 0 ? (
+            <div className="space-y-3" aria-busy="true">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
+                  <div className="flex gap-4">
+                    <div className="w-28 h-20 bg-[var(--color-border)] rounded-xl shrink-0 hidden sm:block" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3 bg-[var(--color-border)] rounded w-24" />
+                      <div className="h-5 bg-[var(--color-border)] rounded w-3/4" />
+                      <div className="h-4 bg-[var(--color-surface)] rounded w-full" />
+                    </div>
+                  </div>
                 </div>
-              )}
+              ))}
+            </div>
+          ) : displayArticles.length === 0 ? (
+            <div className="text-center py-20">
+              <div className="w-16 h-16 rounded-2xl bg-[var(--color-trust-high)]/8 flex items-center justify-center mx-auto mb-5">
+                <CheckCircle2 className="w-8 h-8 text-[var(--color-trust-high)]" />
+              </div>
+              <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
+              <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
+              {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
+            </div>
+          ) : (
+            <div className="space-y-3" aria-live="polite">
+              {displayArticles.map((article) => (
+                <article
+                  key={article.id}
+                  className={`group relative bg-[var(--color-surface-card)] rounded-2xl border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
+                    ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
+                    : 'border-[var(--color-border)] hover:border-[var(--color-border-hover)] hover:shadow-[0_6px_28px_-6px_rgba(0,0,0,0.12)] hover:-translate-y-0.5'
+                    }`}
+                  onClick={selectMode ? () => toggleSelect(article.id) : undefined}
+                  style={selectMode ? { cursor: 'pointer' } : undefined}
+                >
+                  {/* Trust accent bar — animates width on hover */}
+                  <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'
+                    : (article.trust_score ?? 0) >= 0.5 ? 'bg-[var(--color-trust-mid)]'
+                      : article.trust_score != null ? 'bg-[var(--color-trust-low)]'
+                        : 'bg-[var(--color-border-hover)]'} opacity-60 group-hover:opacity-100`}
+                  />
 
-              {/* Main card content */}
-              <div className="p-4 sm:p-5">
-                <div className="flex gap-3.5">
-                  {/* Thumbnail — larger, with gradient fallback */}
-                  <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                    <div className="w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25">
-                      {article.thumbnail_url ? (
-                        <img
-                          src={article.thumbnail_url}
-                          alt=""
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
-                          loading="lazy"
-                          onError={(e) => {
-                            const el = e.target as HTMLImageElement
-                            el.style.display = 'none'
-                            const parent = el.parentElement
-                            if (parent) {
-                              parent.style.display = 'flex'
-                              parent.style.alignItems = 'center'
-                              parent.style.justifyContent = 'center'
-                              parent.style.background = 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))'
-                              const icon = document.createElement('div')
-                              icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.25;color:var(--color-text-tertiary)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>'
-                              parent.appendChild(icon)
-                            }
-                          }}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}>
-                          <Newspaper className="w-7 h-7 opacity-20 text-[var(--color-text-secondary)]" />
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-
-                  <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                    {/* Source + meta row */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {selectMode ? (
-                        <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
-                      ) : (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-unseen-dot)] shrink-0" aria-label="Unseen" />
-                      )}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
-                        className={`inline-flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
-                          ? 'text-[var(--color-trust-high)]'
-                          : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
-                          }`}
-                        title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
-                      >
-                        {article.source_name || t('common.unknown')}
-                        {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
-                      </button>
-                      <span className="text-[var(--color-border-hover)] text-xs">·</span>
-                      <span className="text-[10px] text-[var(--color-text-tertiary)] flex items-center gap-0.5">
-                        <Clock className="w-3 h-3" />
-                        {article.published_at ? timeAgo(article.published_at) : timeAgo(article.ingested_at)}
+                  {/* Paywall ribbon */}
+                  {article.is_paywalled && (
+                    <div className="absolute top-3 right-3 z-10">
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--color-trust-mid)]/10 text-[var(--color-trust-mid)] border border-[var(--color-trust-mid)]/20 tracking-wide uppercase">
+                        {t('feed.paywall')}
                       </span>
-                      {article.reading_time_minutes != null && (
-                        <>
-                          <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
-                          <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
-                            <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
+                    </div>
+                  )}
+
+                  {/* Main card content */}
+                  <div className="p-4 sm:p-5">
+                    <div className="flex gap-3.5">
+                      {/* Thumbnail — larger, with gradient fallback */}
+                      <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                        <div className="w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25">
+                          {article.thumbnail_url ? (
+                            <img
+                              src={article.thumbnail_url}
+                              alt=""
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+                              loading="lazy"
+                              onError={(e) => {
+                                const el = e.target as HTMLImageElement
+                                el.style.display = 'none'
+                                const parent = el.parentElement
+                                if (parent) {
+                                  parent.style.display = 'flex'
+                                  parent.style.alignItems = 'center'
+                                  parent.style.justifyContent = 'center'
+                                  parent.style.background = 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))'
+                                  const icon = document.createElement('div')
+                                  icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.25;color:var(--color-text-tertiary)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>'
+                                  parent.appendChild(icon)
+                                }
+                              }}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}>
+                              <Newspaper className="w-7 h-7 opacity-20 text-[var(--color-text-secondary)]" />
+                            </div>
+                          )}
+                        </div>
+                      </Link>
+
+                      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                        {/* Source + meta row */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {selectMode ? (
+                            <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-unseen-dot)] shrink-0" aria-label="Unseen" />
+                          )}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
+                            className={`inline-flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
+                              ? 'text-[var(--color-trust-high)]'
+                              : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
+                              }`}
+                            title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
+                          >
+                            {article.source_name || t('common.unknown')}
+                            {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
+                          </button>
+                          <span className="text-[var(--color-border-hover)] text-xs">·</span>
+                          <span className="text-[10px] text-[var(--color-text-tertiary)] flex items-center gap-0.5">
+                            <Clock className="w-3 h-3" />
+                            {article.published_at ? timeAgo(article.published_at) : timeAgo(article.ingested_at)}
                           </span>
-                        </>
-                      )}
-                      <TrustBadge score={article.trust_score} />
+                          {article.reading_time_minutes != null && (
+                            <>
+                              <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
+                              <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
+                                <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
+                              </span>
+                            </>
+                          )}
+                          <TrustBadge score={article.trust_score} />
+                        </div>
+
+                        {/* Headline */}
+                        <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                          <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
+                            {article.title || t('common.untitled')}
+                          </h2>
+                        </Link>
+
+                        {/* Summary — desktop only */}
+                        {article.extractive_summary && (
+                          <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed hidden sm:block">
+                            {article.extractive_summary}
+                          </p>
+                        )}
+
+                        {/* Topic chips + AI badge */}
+                        {((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {article.topics?.slice(0, 3).map((topic) => {
+                              const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
+                              return (
+                                <button
+                                  key={topic}
+                                  onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
+                                  title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
+                                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-all duration-150 ${following
+                                    ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
+                                    : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
+                                    }`}
+                                >
+                                  {following ? '✓ ' : ''}{topic}
+                                </button>
+                              )
+                            })}
+                            {article.angles_available.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20 px-1.5 py-0.5 rounded-md">
+                                <Sparkles className="w-2.5 h-2.5" /> {t('common.ai')}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Headline */}
-                    <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                      <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
-                        {article.title || t('common.untitled')}
-                      </h2>
-                    </Link>
-
-                    {/* Summary — desktop only */}
-                    {article.extractive_summary && (
-                      <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed hidden sm:block">
-                        {article.extractive_summary}
-                      </p>
+                    {/* Picked for you — relevance reason (auth only) */}
+                    {!selectMode && !isAnon && article.recommendation_reasons && article.recommendation_reasons.length > 0 && (
+                      <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)] px-0.5">
+                        <Star className="w-3 h-3 text-[var(--color-trust-mid)] shrink-0" />
+                        <span className="font-medium text-[var(--color-text-secondary)]">{t('feed.pickedForYou')}</span>
+                        <span className="truncate">{article.recommendation_reasons[0]}</span>
+                      </div>
                     )}
 
-                    {/* Topic chips + AI badge */}
-                    {((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
-                      <div className="flex flex-wrap gap-1 mt-0.5">
-                        {article.topics?.slice(0, 3).map((topic) => {
-                          const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
-                          return (
-                            <button
-                              key={topic}
-                              onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
-                              title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
-                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-all duration-150 ${following
-                                ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
-                                : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
-                                }`}
-                            >
-                              {following ? '✓ ' : ''}{topic}
-                            </button>
-                          )
-                        })}
-                        {article.angles_available.length > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20 px-1.5 py-0.5 rounded-md">
-                            <Sparkles className="w-2.5 h-2.5" /> {t('common.ai')}
-                          </span>
-                        )}
+                    {/* Action bar */}
+                    {!selectMode && (
+                      <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
+                        <Link
+                          to={`/article/${article.id}`}
+                          state={{ backgroundLocation: location }}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
+                        >
+                          {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
+                        </Link>
+
+                        <div className="flex items-center gap-0.5">
+                          {/* Like — green when active, scales on click */}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'more_like_this') }}
+                            className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${likedArticleIds.has(article.id)
+                              ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10'
+                              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
+                              }`}
+                            title={likedArticleIds.has(article.id) ? t('feed.likedNoted') : t('feed.moreLikeThis')}
+                            aria-label="More like this"
+                          >
+                            <ThumbsUp className={`w-3.5 h-3.5 ${likedArticleIds.has(article.id) ? 'fill-current' : ''}`} />
+                          </button>
+
+                          {/* Dislike */}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'less_like_this') }}
+                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-mid)] hover:bg-[var(--color-trust-mid)]/8 active:scale-90 transition-all duration-150"
+                            title={t('feed.lessLikeThis')}
+                            aria-label="Less like this"
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Hide source */}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'hide_source') }}
+                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 active:scale-90 transition-all duration-150"
+                            title={t('feed.hideSource')}
+                            aria-label="Hide source"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Bookmark */}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
+                            className={`p-2 rounded-lg active:scale-90 transition-all duration-150 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
+                              ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/6'
+                              }`}
+                            title={article.is_bookmarked ? t('feed.removeBookmark') : t('feed.bookmark')}
+                            aria-label={article.is_bookmarked ? 'Remove bookmark' : 'Bookmark'}
+                          >
+                            {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                          </button>
+
+                          {/* Dismiss */}
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleMarkSeen(article.id) }}
+                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
+                            title={t('feed.dismiss')}
+                            aria-label="Dismiss article"
+                          >
+                            <EyeOff className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
-                </div>
+                </article>
+              ))}
+            </div>
+          )}
 
-                {/* Picked for you — relevance reason (auth only) */}
-                {!selectMode && !isAnon && article.recommendation_reasons && article.recommendation_reasons.length > 0 && (
-                  <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-[var(--color-text-tertiary)] px-0.5">
-                    <Star className="w-3 h-3 text-[var(--color-trust-mid)] shrink-0" />
-                    <span className="font-medium text-[var(--color-text-secondary)]">{t('feed.pickedForYou')}</span>
-                    <span className="truncate">{article.recommendation_reasons[0]}</span>
-                  </div>
+          {/* Load More / infinite scroll footer */}
+          {!searchResults && (hasMore || loadingMore) && (
+            <div className="mt-6 flex justify-center">
+              <button
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 rounded-xl transition-colors disabled:opacity-60 min-h-[44px]"
+              >
+                {loadingMore ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    {t('feed.loadingMore')}
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-4 h-4" />
+                    {t('feed.loadMore')}
+                  </>
                 )}
-
-                {/* Action bar */}
-                {!selectMode && (
-                  <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
-                    <Link
-                      to={`/article/${article.id}`}
-                      state={{ backgroundLocation: location }}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
-                    >
-                      {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
-                    </Link>
-
-                    <div className="flex items-center gap-0.5">
-                      {/* Like — green when active, scales on click */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'more_like_this') }}
-                        className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${likedArticleIds.has(article.id)
-                          ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10'
-                          : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
-                          }`}
-                        title={likedArticleIds.has(article.id) ? t('feed.likedNoted') : t('feed.moreLikeThis')}
-                        aria-label="More like this"
-                      >
-                        <ThumbsUp className={`w-3.5 h-3.5 ${likedArticleIds.has(article.id) ? 'fill-current' : ''}`} />
-                      </button>
-
-                      {/* Dislike */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'less_like_this') }}
-                        className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-mid)] hover:bg-[var(--color-trust-mid)]/8 active:scale-90 transition-all duration-150"
-                        title={t('feed.lessLikeThis')}
-                        aria-label="Less like this"
-                      >
-                        <ThumbsDown className="w-3.5 h-3.5" />
-                      </button>
-
-                      {/* Hide source */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'hide_source') }}
-                        className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 active:scale-90 transition-all duration-150"
-                        title={t('feed.hideSource')}
-                        aria-label="Hide source"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                      </button>
-
-                      {/* Bookmark */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
-                        className={`p-2 rounded-lg active:scale-90 transition-all duration-150 ${article.is_bookmarked
-                          ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
-                          : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/6'
-                          }`}
-                        title={article.is_bookmarked ? t('feed.removeBookmark') : t('feed.bookmark')}
-                        aria-label={article.is_bookmarked ? 'Remove bookmark' : 'Bookmark'}
-                      >
-                        {article.is_bookmarked ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                      </button>
-
-                      {/* Dismiss */}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleMarkSeen(article.id) }}
-                        className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                        title={t('feed.dismiss')}
-                        aria-label="Dismiss article"
-                      >
-                        <EyeOff className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-
-      {/* Load More / infinite scroll footer */}
-      {!searchResults && (hasMore || loadingMore) && (
-        <div className="mt-6 flex justify-center">
-          <button
-            onClick={loadMore}
-            disabled={loadingMore}
-            className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 rounded-xl transition-colors disabled:opacity-60 min-h-[44px]"
-          >
-            {loadingMore ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                {t('feed.loadingMore')}
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-4 h-4" />
-                {t('feed.loadMore')}
-              </>
-            )}
-          </button>
-        </div>
-      )}
+              </button>
+            </div>
+          )}
 
         </div>
       </div>

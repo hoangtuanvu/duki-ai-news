@@ -7,8 +7,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Google redirects the browser to this path — must be handled by the SPA,
-      // not proxied to the backend. This rule must come before the /auth proxy.
+      // Google OAuth callback is an SPA route under /auth — bypass proxy
       '/auth/google/callback': {
         target: 'http://localhost:8000',
         bypass: () => '/index.html',

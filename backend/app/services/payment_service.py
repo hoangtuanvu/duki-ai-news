@@ -112,6 +112,16 @@ def _variant_to_plan(variant_id: str) -> str:
     return PlanTier.FREE.value
 
 
+def _variant_to_credits(variant_id: str) -> int:
+    """Map a LemonSqueezy variant ID to credit amount for one-time purchases."""
+    mapping = {
+        settings.LEMONSQUEEZY_CREDITS_SMALL_VARIANT_ID: settings.CREDIT_PACKAGE_SMALL,
+        settings.LEMONSQUEEZY_CREDITS_MEDIUM_VARIANT_ID: settings.CREDIT_PACKAGE_MEDIUM,
+        settings.LEMONSQUEEZY_CREDITS_LARGE_VARIANT_ID: settings.CREDIT_PACKAGE_LARGE,
+    }
+    return mapping.get(variant_id, 0)
+
+
 async def handle_webhook_event(
     event_name: str, payload: dict, db: AsyncSession
 ) -> None:
@@ -186,3 +196,37 @@ async def handle_webhook_event(
             user.plan = PlanTier.FREE.value
             user.lemon_subscription_status = "expired"
             await db.flush()
+
+    elif event_name == "order_created":
+        # One-time credit package purchase
+        variant_id = str(attrs.get("first_order_item", {}).get("variant_id", ""))
+        if not variant_id:
+            # Try alternative path
+            variant_id = str(attrs.get("variant_id", ""))
+        credits_amount = _variant_to_credits(variant_id)
+
+        if credits_amount > 0:
+            user = None
+            if user_id:
+                from uuid import UUID
+
+                result = await db.execute(select(User).where(User.id == UUID(user_id)))
+                user = result.scalar_one_or_none()
+
+            if not user:
+                customer_email = attrs.get("user_email", "")
+                if customer_email:
+                    result = await db.execute(
+                        select(User).where(User.email == customer_email)
+                    )
+                    user = result.scalar_one_or_none()
+
+            if user:
+                from app.services import usage_service
+
+                await usage_service.add_credits(user, credits_amount, db)
+                logger.info(
+                    "Webhook: added %d credits to user %s",
+                    credits_amount,
+                    user.id,
+                )

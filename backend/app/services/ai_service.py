@@ -9,6 +9,36 @@ from app.models.summary import SummaryAngle
 
 logger = logging.getLogger(__name__)
 
+# Map ISO codes to full language names for clearer prompts
+LANGUAGE_NAMES: dict[str, str] = {
+    "en": "English",
+    "vi": "Vietnamese",
+    "zh": "Simplified Chinese",
+    "zh-TW": "Traditional Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ar": "Arabic",
+    "hi": "Hindi",
+    "th": "Thai",
+    "id": "Indonesian",
+    "it": "Italian",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "tr": "Turkish",
+    "uk": "Ukrainian",
+}
+
+
+def _lang_name(code: str) -> str:
+    """Resolve an ISO language code to a full language name for prompts."""
+    return LANGUAGE_NAMES.get(code, code)
+
+
 client = (
     AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
 )
@@ -87,7 +117,7 @@ async def embed(text: str) -> Optional[list[float]]:
 async def extractive_summary(plaintext: str, language: str = "en") -> Optional[str]:
     """Extract the 2-3 most important sentences verbatim. Fast, run on ingest."""
     return await _chat(
-        system=f"Extract the 2–3 most important sentences verbatim from the article. Language: {language}.",
+        system=f"Extract the 2–3 most important sentences verbatim from the article. You MUST write entirely in {_lang_name(language)}.",
         user=plaintext[:6000],
         temperature=0.1,
         max_tokens=200,
@@ -137,7 +167,7 @@ async def multi_angle_summary(
         f"{angle_instructions[angle]} "
         f"Use Markdown formatting throughout. "
         f'Return JSON: {{"summary": "...", "paragraphs_used": [0, 2, 5]}}. '
-        f"Language: {language}."
+        f"You MUST write the summary entirely in {_lang_name(language)}."
     )
     result = await _chat_json(
         system=system, user=plaintext[:6000], temperature=0.3, max_tokens=800
@@ -205,7 +235,7 @@ async def answer_question(
             "Use **bold** for key facts, names, and numbers. "
             "Use Markdown formatting for readability — bullet points for lists, "
             "and [links](url) when referencing URLs from the article. "
-            f"Respond in the following language: {language}."
+            f"You MUST respond entirely in {_lang_name(language)}."
         ),
         user=f"ARTICLE:\n{plaintext[:6000]}\n\nQUESTION:\n{question}",
         temperature=0.2,
@@ -230,7 +260,7 @@ async def answer_question_stream(plaintext: str, question: str, language: str = 
                         "Use **bold** for key facts, names, and numbers. "
                         "Use Markdown formatting for readability — bullet points for lists, "
                         "and [links](url) when referencing URLs from the article. "
-                        f"Respond in the following language: {language}."
+                        f"You MUST respond entirely in {_lang_name(language)}."
                     ),
                 },
                 {
@@ -292,7 +322,7 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
             "Fairly represent dissenting views, caveats, or criticisms. " + formatting
         ),
     }
-    system = f"{angle_instructions[angle]} Respond in {language}."
+    system = f"{angle_instructions[angle]} You MUST write entirely in {_lang_name(language)}."
     try:
         stream = await client.chat.completions.create(
             model=settings.OPENAI_MODEL,
@@ -322,7 +352,7 @@ async def suggest_questions_ai(
             "generate exactly 4 thoughtful, specific questions that an engaged reader would want answered. "
             "Questions must be specific to this article — not generic. "
             "Mix factual, analytical, and forward-looking questions. "
-            f"Respond in {language}. "
+            f"Respond in {_lang_name(language)}. "
             'Return JSON: {"questions": ["...", "...", "...", "..."] }'
         ),
         user=f"TITLE: {article_title}\n\nCONTEXT: {article_context[:1500]}",

@@ -158,3 +158,25 @@ async def publish_generation_job(
     job.published_at = datetime.now(timezone.utc)
 
     return {"status": "published", "published_at": job.published_at.isoformat()}
+
+
+@router.delete("/generation_jobs/{job_id}")
+async def delete_generation_job(
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a generation job owned by the current user."""
+    result = await db.execute(
+        select(GenerationJob).where(
+            GenerationJob.id == UUID(job_id),
+            GenerationJob.user_id == current_user.id,
+        )
+    )
+    job = result.scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Generation job not found")
+
+    await db.delete(job)
+    await db.flush()
+    return {"message": "Generation job deleted"}

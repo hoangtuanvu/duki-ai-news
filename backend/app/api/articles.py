@@ -403,8 +403,7 @@ async def get_unseen_topic_counts(
     sorted_topics = sorted(topic_counts.items(), key=lambda x: x[1], reverse=True)
     return {
         "topics": [
-            {"name": name, "article_count": count}
-            for name, count in sorted_topics
+            {"name": name, "article_count": count} for name, count in sorted_topics
         ],
         "all_topics": ALL_TOPICS,
     }
@@ -510,11 +509,12 @@ async def get_article_summary(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid angle: {angle}")
 
-    # Check if summary already exists (cached)
+    # Check if summary already exists (cached) for this language
     result = await db.execute(
         select(Summary).where(
             Summary.article_id == article_id,
             Summary.angle == summary_angle,
+            Summary.language == language,
         )
     )
     summary = result.scalar_one_or_none()
@@ -566,6 +566,7 @@ async def get_article_summary(
     new_summary = Summary(
         article_id=article.id,
         angle=summary_angle,
+        language=language,
         text=summary_text,
         model=settings.OPENAI_MODEL,
         source_offsets=paragraphs_used,
@@ -657,9 +658,11 @@ async def get_bookmarks(
 ):
     """Get paginated bookmarked articles."""
     # Count total bookmarks for this user
-    count_query = select(func.count()).where(
-        Bookmark.user_id == current_user.id
-    ).select_from(Bookmark)
+    count_query = (
+        select(func.count())
+        .where(Bookmark.user_id == current_user.id)
+        .select_from(Bookmark)
+    )
     total = (await db.execute(count_query)).scalar() or 0
 
     result = await db.execute(
@@ -886,11 +889,12 @@ async def get_article_summary_stream(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid angle: {angle}")
 
-    # Check cache first
+    # Check cache first (language-aware)
     result = await db.execute(
         select(Summary).where(
             Summary.article_id == article_id,
             Summary.angle == summary_angle,
+            Summary.language == language,
         )
     )
     cached = result.scalar_one_or_none()
@@ -937,6 +941,7 @@ async def get_article_summary_stream(
                 new_summary = Summary(
                     article_id=article.id,
                     angle=summary_angle,
+                    language=language,
                     text="".join(full_text),
                     model=settings.OPENAI_MODEL,
                     source_offsets=[],
@@ -1264,11 +1269,20 @@ async def suggest_questions(
                 f"How does this relate to recent developments in {topic_str}?"
             )
     suggestions.append("Who are the main stakeholders and how are they affected?")
-    if any(kw in (title + " " + snippet).lower() for kw in ["announce", "launch", "release", "introduce", "unveil"]):
+    if any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["announce", "launch", "release", "introduce", "unveil"]
+    ):
         suggestions.append("What problem does this solve and who benefits?")
-    elif any(kw in (title + " " + snippet).lower() for kw in ["regulation", "law", "policy", "government", "ban"]):
+    elif any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["regulation", "law", "policy", "government", "ban"]
+    ):
         suggestions.append("What are the potential consequences of this policy?")
-    elif any(kw in (title + " " + snippet).lower() for kw in ["research", "study", "findings", "discover"]):
+    elif any(
+        kw in (title + " " + snippet).lower()
+        for kw in ["research", "study", "findings", "discover"]
+    ):
         suggestions.append("What are the limitations of this research?")
     else:
         suggestions.append("What are the counterarguments to this?")

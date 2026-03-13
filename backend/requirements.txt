@@ -48,6 +48,14 @@ trafilatura>=2.0.0,<3.0.0
 beautifulsoup4>=4.12.0,<5.0.0
 lxml>=5.0.0,<6.0.0
 
+# Email template escaping
+MarkupSafe>=2.1.0,<3.0.0
+
+# Gmail API (replaces SMTP for email sending)
+google-api-python-client>=2.0.0
+google-auth>=2.0.0
+google-auth-oauthlib>=1.0.0
+
 # Testing
 pytest>=8.0.0,<9.0.0
 pytest-asyncio>=0.23.0,<0.24.0

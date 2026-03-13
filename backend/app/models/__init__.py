@@ -10,6 +10,7 @@ from app.models.user_preference import UserPreference
 from app.models.notification import Notification
 from app.models.subscription import UserSourceSubscription
 from app.models.reading_streak import ReadingStreak
+from app.models.feedback import Feedback
 
 __all__ = [
     "User",
@@ -24,4 +25,5 @@ __all__ = [
     "Notification",
     "UserSourceSubscription",
     "ReadingStreak",
+    "Feedback",
 ]

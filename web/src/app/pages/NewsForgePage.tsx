@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef, FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { generateDraft, getGenerationJob, listGenerationJobs, getBookmarks } from '../../lib/api'
+import { generateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob } from '../../lib/api'
 import Markdown from 'react-markdown'
 import {
   Sparkles, Loader2, PenTool,
   AlertCircle, ChevronDown, ChevronUp, Newspaper, TrendingUp,
-  Globe, Lightbulb, History, Edit3, Eye, Copy, Check, Search, X, Bookmark
+  Globe, Lightbulb, History, Edit3, Eye, Copy, Check, Search, X, Bookmark, Trash2
 } from 'lucide-react'
 
 interface GenerationJob {
@@ -54,9 +54,9 @@ export default function NewsForgePage() {
       .then(setHistory)
       .catch(() => { })
       .finally(() => setHistoryLoading(false))
-    getBookmarks()
-      .then((items: any[]) => setAllBookmarks(
-        items.map((a) => ({ id: a.id, title: a.title, source_name: a.source_name }))
+    getBookmarks(100)
+      .then((data: any) => setAllBookmarks(
+        (data.articles || []).map((a: any) => ({ id: a.id, title: a.title, source_name: a.source_name }))
       ))
       .catch(() => {})
   }, [])
@@ -132,6 +132,15 @@ export default function NewsForgePage() {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     }).catch(() => { })
+  }
+
+  const handleDeleteJob = async (jobId: string, e: React.MouseEvent) => {
+    e.stopPropagation()
+    try {
+      await deleteGenerationJob(jobId)
+      setHistory((prev) => prev.filter((h) => h.id !== jobId))
+      if (job?.id === jobId) setJob(null)
+    } catch {}
   }
 
   const statusConfig: Record<string, { labelKey: string; color: string }> = {
@@ -420,19 +429,30 @@ export default function NewsForgePage() {
           </h3>
           <div className="space-y-2">
             {history.map((h) => (
-              <button
+              <div
                 key={h.id}
-                onClick={() => { setJob(h); setShowHistory(false); setEditMode(false) }}
-                className={`w-full flex items-center justify-between p-3 rounded-xl text-left transition-colors ${job?.id === h.id ? 'bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20' : 'hover:bg-[var(--color-surface)] border border-transparent'}`}
+                className={`flex items-center justify-between p-3 rounded-xl transition-colors ${job?.id === h.id ? 'bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20' : 'hover:bg-[var(--color-surface)] border border-transparent'}`}
               >
-                <div className="min-w-0 flex-1">
+                <button
+                  onClick={() => { setJob(h); setShowHistory(false); setEditMode(false) }}
+                  className="min-w-0 flex-1 text-left"
+                >
                   <p className="text-sm text-[var(--color-text-primary)] truncate">{h.prompt}</p>
                   <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{formatDate(h.created_at)}</p>
+                </button>
+                <div className="flex items-center gap-1.5 shrink-0 ml-3">
+                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${statusConfig[h.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'}`}>
+                    {t(statusConfig[h.status]?.labelKey || h.status)}
+                  </span>
+                  <button
+                    onClick={(e) => handleDeleteJob(h.id, e)}
+                    className="p-1 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
+                    title={t('common.delete')}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ml-3 ${statusConfig[h.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'}`}>
-                  {t(statusConfig[h.status]?.labelKey || h.status)}
-                </span>
-              </button>
+              </div>
             ))}
           </div>
         </div>

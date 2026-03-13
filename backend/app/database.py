@@ -62,6 +62,18 @@ async def init_db():
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_article_seen_unique ON user_article_seen (user_id, article_id)",
             # Summary language preference (2026-03-13)
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR DEFAULT 'en'",
+            # Summary language column (2026-03-13)
+            "ALTER TABLE summaries ADD COLUMN IF NOT EXISTS language VARCHAR(10) DEFAULT 'en'",
+            # Business account verification columns
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_business_account BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_verified BOOLEAN DEFAULT FALSE",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_domain VARCHAR(255)",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_verification_token VARCHAR(255)",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_verification_expires TIMESTAMPTZ",
+            # Feedback table — allow anonymous submissions
+            "ALTER TABLE feedback ALTER COLUMN user_id DROP NOT NULL",
+            # Credits-based pricing columns
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS credits_balance INTEGER DEFAULT 0",
         ]
         for stmt in alter_statements:
             try:

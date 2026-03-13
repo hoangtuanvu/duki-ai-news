@@ -1,9 +1,11 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
 import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences, getRelatedArticles, getSuggestedQuestions, getPublicArticle } from '../../lib/api'
+import { trackArticleView, trackSummaryGenerated, trackQAAsked, trackLanguageSwitch, trackBookmark, trackDwell } from '../../lib/analytics'
 import Markdown from 'react-markdown'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../store/authStore'
+import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import {
   ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
   Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
@@ -29,6 +31,7 @@ interface ArticleData {
   reading_time_minutes: number | null
   is_bookmarked: boolean
   angles_available: string[]
+  topics?: string[] | null
 }
 
 interface SummaryData {
@@ -185,6 +188,7 @@ export default function ArticlePage() {
   const { id } = useParams<{ id: string }>()
   const user = useAuthStore((s) => s.user)
   const isAnon = !user
+  const recordRead = useLocalPrefsStore((s) => s.recordRead)
   const [article, setArticle] = useState<ArticleData | null>(null)
   const [activeAngle, setActiveAngle] = useState<string>('summary')
   const [summaries, setSummaries] = useState<Record<string, SummaryData>>({})
@@ -238,6 +242,8 @@ export default function ArticlePage() {
         setArticle(data)
         setAnchors(anchorData)
         setBookmarked(data.is_bookmarked ?? false)
+        trackArticleView(id, data.title)
+        recordRead(id, data.topics || [])
         if (!isAnon) {
           markSeen(id, 'web').catch(() => { })
           getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
@@ -270,6 +276,7 @@ export default function ArticlePage() {
       const seconds = Math.round((Date.now() - dwellStartRef.current) / 1000)
       if (seconds >= 5) {
         reportDwellTime(id, Math.min(seconds, 7200)).catch(() => { })
+        trackDwell(id, Math.min(seconds, 7200))
       }
     }
   }, [id])
@@ -308,6 +315,7 @@ export default function ArticlePage() {
       } else {
         setSummaryError(true)
       }
+      trackSummaryGenerated(id, angle, summaryLang)
     } finally {
       setSummaryLoading(false)
     }
@@ -315,7 +323,9 @@ export default function ArticlePage() {
 
   const handleToggleBookmark = async () => {
     if (!id) return
-    setBookmarked((prev) => !prev)
+    const newState = !bookmarked
+    setBookmarked(newState)
+    trackBookmark(id, newState ? 'add' : 'remove')
     try { await toggleBookmark(id) } catch { setBookmarked((prev) => !prev) }
   }
 
@@ -325,6 +335,7 @@ export default function ArticlePage() {
     setQaMessages((prev) => [...prev, { role: 'user', text: question }])
     setQaInput('')
     setQaLoading(true)
+    trackQAAsked(id, summaryLang)
 
     // Always attempt streaming first; fall back to non-streaming if the stream endpoint is unavailable
     let streamSucceeded = false
@@ -444,10 +455,10 @@ export default function ArticlePage() {
               <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
             ) : (
               <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
-              )}
-            </button>
-          )}
-        </div>
+            )}
+          </button>
+        )}
+      </div>
 
       {/* Hero thumbnail */}
       {article.thumbnail_url && (
@@ -516,6 +527,7 @@ export default function ArticlePage() {
               value={summaryLang}
               onChange={(e) => {
                 const lang = e.target.value
+                trackLanguageSwitch(summaryLang, lang)
                 setSummaryLang(lang)
                 setSummaries({})
                 setStreamingText('')
