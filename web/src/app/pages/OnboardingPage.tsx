@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { completeOnboarding } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
+import { useTranslation } from 'react-i18next'
 import { Newspaper, ArrowRight, Sparkles, Check } from 'lucide-react'
 
 const ALL_TOPICS = [
@@ -13,6 +14,7 @@ const ALL_TOPICS = [
 ]
 
 export default function OnboardingPage() {
+  const { t } = useTranslation()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [blocked, setBlocked] = useState<Set<string>>(new Set())
   const [step, setStep] = useState<1 | 2>(1)
@@ -81,10 +83,10 @@ export default function OnboardingPage() {
           <div>
             <div className="text-center mb-6">
               <h1 className="text-2xl font-bold text-[var(--color-text-primary)] mb-2">
-                What topics interest you?
+                {t('onboarding.step1Title')}
               </h1>
               <p className="text-sm text-[var(--color-text-tertiary)]">
-                Select at least 1 topic to personalize your news feed
+                {t('onboarding.step1Subtitle')}
               </p>
             </div>
 
@@ -112,14 +114,14 @@ export default function OnboardingPage() {
                 onClick={() => { handleComplete() }}
                 className="text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]"
               >
-                Skip for now
+                {t('onboarding.skip')}
               </button>
               <button
                 onClick={() => setStep(2)}
                 disabled={selected.size < 1}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 transition-colors"
               >
-                Next <ArrowRight className="w-4 h-4" />
+                {t('onboarding.next')} <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -129,10 +131,10 @@ export default function OnboardingPage() {
           <div>
             <div className="text-center mb-6">
               <h1 className="text-2xl font-bold text-[var(--color-text-primary)] mb-2">
-                Any topics to avoid?
+                {t('onboarding.step2Title')}
               </h1>
               <p className="text-sm text-[var(--color-text-tertiary)]">
-                Optional — block topics you never want to see
+                {t('onboarding.step2Subtitle')}
               </p>
             </div>
 
@@ -159,12 +161,12 @@ export default function OnboardingPage() {
                 onClick={() => setStep(1)}
                 className="text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]"
               >
-                Back
+                {t('onboarding.back')}
               </button>
               <button
                 onClick={handleComplete}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
-                <Sparkles className="w-4 h-4" /> Get Started
+                <Sparkles className="w-4 h-4" /> {t('onboarding.getStarted')}
               </button>
             </div>
           </div>

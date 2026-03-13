@@ -503,8 +503,8 @@ export async function getRelatedArticles(articleId: string, limit = 5) {
 }
 
 // Suggest context-aware questions for article Q&A
-export async function getSuggestedQuestions(articleId: string): Promise<string[]> {
-  const data = await api(`/api/v1/articles/${encodeURIComponent(articleId)}/suggest-questions`)
+export async function getSuggestedQuestions(articleId: string, language = 'en'): Promise<string[]> {
+  const data = await api(`/api/v1/articles/${encodeURIComponent(articleId)}/suggest-questions?language=${encodeURIComponent(language)}`)
   return data.suggestions ?? []
 }
 

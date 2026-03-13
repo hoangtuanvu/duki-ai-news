@@ -1105,10 +1105,11 @@ async def get_related_articles(
 @router.get("/{article_id}/suggest-questions")
 async def suggest_questions(
     article_id: UUID,
+    language: str = Query("en"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Generate context-aware suggested questions based on article content."""
+    """Generate context-aware suggested questions based on AI summary or article content."""
     result = await db.execute(
         select(Article).where(Article.id == article_id, Article.is_deleted == False)
     )
@@ -1117,20 +1118,42 @@ async def suggest_questions(
         raise HTTPException(status_code=404, detail="Article not found")
 
     title = article.title or ""
+
+    # Prefer stored AI summary for richer context; fall back to plaintext snippet
+    summary_result = await db.execute(
+        select(Summary.text)
+        .where(
+            Summary.article_id == article_id,
+            Summary.angle == SummaryAngle.SUMMARY,
+        )
+        .order_by(Summary.created_at.desc())
+        .limit(1)
+    )
+    context = summary_result.scalar_one_or_none()
+    if not context:
+        if article.metadata_ and article.metadata_.get("extractive_summary"):
+            context = article.metadata_["extractive_summary"][:1500]
+        elif article.plaintext:
+            context = article.plaintext[:1500]
+        else:
+            context = title
+
+    # Try AI-generated questions
+    try:
+        from app.services import ai_service
+
+        ai_questions = await ai_service.suggest_questions_ai(title, context, language)
+        if ai_questions:
+            return {"suggestions": ai_questions}
+    except Exception:
+        pass  # Fall through to templates
+
+    # Template fallback
     topics = article.topics or []
-    # Use extractive summary or first 500 chars of plaintext for context
-    snippet = ""
-    if article.metadata_ and article.metadata_.get("extractive_summary"):
-        snippet = article.metadata_["extractive_summary"][:500]
-    elif article.plaintext:
-        snippet = article.plaintext[:500]
-
-    # Build content-aware suggestions without AI call (fast, free)
+    snippet = context[:500]
     suggestions = []
-
     if title:
         suggestions.append(f'What are the key takeaways from "{title[:60]}"?')
-
     if topics:
         topic_str = (
             topics[0]
@@ -1143,27 +1166,14 @@ async def suggest_questions(
             suggestions.append(
                 f"How does this relate to recent developments in {topic_str}?"
             )
-
     suggestions.append("Who are the main stakeholders and how are they affected?")
-
-    if any(
-        kw in (title + " " + snippet).lower()
-        for kw in ["announce", "launch", "release", "introduce", "unveil"]
-    ):
+    if any(kw in (title + " " + snippet).lower() for kw in ["announce", "launch", "release", "introduce", "unveil"]):
         suggestions.append("What problem does this solve and who benefits?")
-    elif any(
-        kw in (title + " " + snippet).lower()
-        for kw in ["regulation", "law", "policy", "government", "ban"]
-    ):
+    elif any(kw in (title + " " + snippet).lower() for kw in ["regulation", "law", "policy", "government", "ban"]):
         suggestions.append("What are the potential consequences of this policy?")
-    elif any(
-        kw in (title + " " + snippet).lower()
-        for kw in ["research", "study", "findings", "discover"]
-    ):
+    elif any(kw in (title + " " + snippet).lower() for kw in ["research", "study", "findings", "discover"]):
         suggestions.append("What are the limitations of this research?")
     else:
         suggestions.append("What are the counterarguments to this?")
-
     suggestions.append("What could happen next?")
-
     return {"suggestions": suggestions[:4]}

@@ -78,7 +78,7 @@ export default function AdminPage() {
       setSources(srcData)
       setStats(statsData)
     } catch (err: any) {
-      setError(err.message || 'Failed to load admin data')
+      setError(err.message || t('admin.loadError'))
     } finally {
       setLoading(false)
     }
@@ -100,10 +100,10 @@ export default function AdminPage() {
       const next = { ...user!, is_admin: true }
       setUser(next)
       setStoredUser(next)
-      setMakeAdminSuccess('Admin access granted! Reloading…')
+      setMakeAdminSuccess(t('admin.accessGranted'))
       setTimeout(() => window.location.reload(), 1000)
     } catch (err: any) {
-      setMakeAdminError(err.message || 'Invalid key')
+      setMakeAdminError(err.message || t('admin.invalidKey'))
     } finally {
       setMakingAdmin(false)
     }
@@ -117,17 +117,17 @@ export default function AdminPage() {
           <div className="w-12 h-12 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto mb-4">
             <Lock className="w-6 h-6 text-[var(--color-ai-accent)]" />
           </div>
-          <h1 className="text-xl font-bold text-[var(--color-text-primary)] mb-1">Admin Access Required</h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mb-6">
-            Enter your <code className="bg-[var(--color-surface)] px-1 py-0.5 rounded text-xs">ADMIN_SETUP_KEY</code> from <code className="bg-[var(--color-surface)] px-1 py-0.5 rounded text-xs">backend/.env</code> to promote your account.
-          </p>
+          <h1 className="text-xl font-bold text-[var(--color-text-primary)] mb-1">{t('admin.accessRequired')}</h1>
+          <p className="text-sm text-[var(--color-text-tertiary)] mb-6"
+            dangerouslySetInnerHTML={{ __html: t('admin.unlockInstructions') }}
+          />
           <div className="flex gap-2">
             <input
               type="password"
               value={adminKey}
               onChange={(e) => setAdminKey(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleMakeAdmin()}
-              placeholder="Admin setup key…"
+              placeholder={t('admin.setupKeyPlaceholder')}
               className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
             />
             <button
@@ -136,7 +136,7 @@ export default function AdminPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40"
             >
               {makingAdmin ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-              Unlock
+              {t('admin.unlock')}
             </button>
           </div>
           {makeAdminError && (
@@ -145,10 +145,9 @@ export default function AdminPage() {
           {makeAdminSuccess && (
             <p className="mt-3 text-sm text-[var(--color-trust-high)]">{makeAdminSuccess}</p>
           )}
-          <p className="mt-6 text-xs text-[var(--color-text-tertiary)]">
-            Key is set via <code className="bg-[var(--color-surface)] px-1 rounded">ADMIN_SETUP_KEY</code> in <code className="bg-[var(--color-surface)] px-1 rounded">backend/.env</code>.
-            Default dev key: <code className="bg-[var(--color-surface)] px-1 rounded">duki-dev-admin-2026</code>
-          </p>
+          <p className="mt-6 text-xs text-[var(--color-text-tertiary)]"
+            dangerouslySetInnerHTML={{ __html: t('admin.keyHelpText') }}
+          />
         </div>
       </div>
     )
@@ -171,7 +170,7 @@ export default function AdminPage() {
   }
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Deactivate this source?')) return
+    if (!confirm(t('admin.confirmDeactivate'))) return
     try {
       await adminDeleteSource(id)
       await loadData()
@@ -292,10 +291,10 @@ export default function AdminPage() {
         <div className="flex gap-2">
           <button onClick={handleSeed} disabled={seeding} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] disabled:opacity-40">
             {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
-            Seed defaults
+            {t('admin.seedDefaults')}
           </button>
           <button onClick={loadData} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]">
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            <RefreshCw className="w-3.5 h-3.5" /> {t('admin.refresh')}
           </button>
         </div>
       </div>
@@ -310,10 +309,10 @@ export default function AdminPage() {
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           {[
-            { label: 'Users', value: stats.users, icon: Users, color: 'var(--color-ai-accent)' },
-            { label: 'Sources', value: stats.sources, icon: Rss, color: 'var(--color-trust-high)' },
-            { label: 'Active', value: stats.active_sources, icon: Activity, color: 'var(--color-trust-mid)' },
-            { label: 'Articles', value: stats.articles, icon: FileText, color: 'var(--color-text-primary)' },
+            { label: t('admin.users'), value: stats.users, icon: Users, color: 'var(--color-ai-accent)' },
+            { label: t('admin.sourceList'), value: stats.sources, icon: Rss, color: 'var(--color-trust-high)' },
+            { label: t('admin.active'), value: stats.active_sources, icon: Activity, color: 'var(--color-trust-mid)' },
+            { label: t('admin.articles'), value: stats.articles, icon: FileText, color: 'var(--color-text-primary)' },
           ].map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4 text-center">
               <Icon className="w-5 h-5 mx-auto mb-1" style={{ color }} />
@@ -352,34 +351,34 @@ export default function AdminPage() {
         <>
           {/* Add source form */}
           <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 mb-6">
-            <h2 className="font-semibold text-[var(--color-text-primary)] mb-3">Add Source</h2>
+            <h2 className="font-semibold text-[var(--color-text-primary)] mb-3">{t('admin.addSource')}</h2>
             <div className="grid gap-2 sm:grid-cols-3 mb-3">
               <input
                 type="text" value={newUrl} onChange={(e) => setNewUrl(e.target.value)}
-                placeholder="Site URL *"
+                placeholder={t('admin.siteUrlPlaceholder')}
                 className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
               <input
                 type="text" value={newFeedUrl} onChange={(e) => setNewFeedUrl(e.target.value)}
-                placeholder="Feed URL (optional)"
+                placeholder={t('admin.feedUrlPlaceholder')}
                 className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
               <input
                 type="text" value={newName} onChange={(e) => setNewName(e.target.value)}
-                placeholder="Display name (optional)"
+                placeholder={t('admin.displayNamePlaceholder')}
                 className="px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
             </div>
             <button onClick={handleAdd} disabled={adding || !newUrl.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40">
               {adding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-              Add Source
+              {t('admin.addSource')}
             </button>
           </div>
 
           {/* Source list */}
           <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
             <div className="px-5 py-3 border-b border-[var(--color-border)]">
-              <h2 className="font-semibold text-[var(--color-text-primary)]">Sources ({sources.length})</h2>
+              <h2 className="font-semibold text-[var(--color-text-primary)]">{t('admin.sourcesCount', { count: sources.length })}</h2>
             </div>
             <div className="divide-y divide-[var(--color-border)]">
               {sources.map((s) => {
@@ -393,14 +392,14 @@ export default function AdminPage() {
                           {s.name || s.url}
                         </span>
                         {!s.is_active && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">Inactive</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">{t('admin.inactive')}</span>
                         )}
                       </div>
                       <div className="text-xs text-[var(--color-text-tertiary)] truncate">{s.url}</div>
                       <div className="flex items-center gap-3 mt-1 text-[11px] text-[var(--color-text-tertiary)]">
-                        <span style={{ color: healthColor }}>Health: {healthPct}%</span>
-                        {s.error_count > 0 && <span className="text-[var(--color-trust-low)]">Errors: {s.error_count}</span>}
-                        {s.last_fetched_at && <span>Last fetch: {new Date(s.last_fetched_at).toLocaleString()}</span>}
+                        <span style={{ color: healthColor }}>{t('admin.health', { pct: healthPct })}</span>
+                        {s.error_count > 0 && <span className="text-[var(--color-trust-low)]">{t('admin.errors', { count: s.error_count })}</span>}
+                        {s.last_fetched_at && <span>{t('admin.lastFetch', { date: new Date(s.last_fetched_at).toLocaleString() })}</span>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -408,14 +407,14 @@ export default function AdminPage() {
                         onClick={() => handleIngest(s.id)}
                         disabled={ingestingIds.has(s.id)}
                         className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-ai-accent)] disabled:opacity-40"
-                        title="Trigger ingestion"
+                        title={t('admin.triggerIngestion')}
                       >
                         {ingestingIds.has(s.id) ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
                       </button>
                       <button
                         onClick={() => handleDelete(s.id)}
                         className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-trust-low)]"
-                        title="Deactivate source"
+                        title={t('admin.deactivateSource')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -425,7 +424,7 @@ export default function AdminPage() {
               })}
               {sources.length === 0 && (
                 <div className="px-5 py-8 text-center text-sm text-[var(--color-text-tertiary)]">
-                  No sources yet. Seed default sources or add one manually.
+                  {t('admin.noSourcesHint')}
                 </div>
               )}
             </div>
@@ -463,7 +462,7 @@ export default function AdminPage() {
                   <div key={u.id} className="px-5 py-3 flex items-center gap-3">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-[var(--color-text-primary)]">{u.name || 'No name'}</span>
+                        <span className="font-medium text-sm text-[var(--color-text-primary)]">{u.name || t('admin.noName')}</span>
                         {u.is_admin && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] font-medium">Admin</span>
                         )}
@@ -475,7 +474,7 @@ export default function AdminPage() {
                       </div>
                       <div className="text-xs text-[var(--color-text-tertiary)]">{u.email}</div>
                       <div className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">
-                        AI: {u.ai_usage_count || 0} · Q&A: {u.qa_usage_count || 0} · Joined: {new Date(u.created_at).toLocaleDateString()}
+                        AI: {u.ai_usage_count || 0} · Q&A: {u.qa_usage_count || 0} · {t('admin.joined', { date: new Date(u.created_at).toLocaleDateString() })}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -498,7 +497,7 @@ export default function AdminPage() {
                   </div>
                 ))}
                 {adminUsers.length === 0 && (
-                  <div className="px-5 py-8 text-center text-sm text-[var(--color-text-tertiary)]">No users found</div>
+                  <div className="px-5 py-8 text-center text-sm text-[var(--color-text-tertiary)]">{t('admin.noUsersFound')}</div>
                 )}
               </div>
             </div>
@@ -519,13 +518,13 @@ export default function AdminPage() {
                 type="text"
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
-                placeholder="Notification title"
+                placeholder={t('admin.notifTitlePlaceholder')}
                 className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
               <textarea
                 value={notifBody}
                 onChange={(e) => setNotifBody(e.target.value)}
-                placeholder="Notification body..."
+                placeholder={t('admin.notifBodyPlaceholder')}
                 rows={3}
                 className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)] resize-none"
               />
@@ -546,7 +545,7 @@ export default function AdminPage() {
               <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('admin.sendDigest')}
             </h2>
             <p className="text-sm text-[var(--color-text-tertiary)] mb-4">
-              Generate and send today's AI news digest to all users with notifications enabled.
+              {t('admin.digestDesc')}
             </p>
             <button
               onClick={handleSendDigest}

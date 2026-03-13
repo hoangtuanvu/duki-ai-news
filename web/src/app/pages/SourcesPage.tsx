@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { getSources, createSource, triggerIngestion, deleteSource, unsubscribeSource, updateSource } from '../../lib/api'
 import {
   Plus, Rss, Shield, AlertCircle, CheckCircle, RefreshCw,
-  AlertTriangle, Globe, Clock, Zap, Trash2, ExternalLink, Edit2, X, Check
+  AlertTriangle, Globe, Clock, Zap, Trash2, ExternalLink, Edit2, X, Check, Pause, Play
 } from 'lucide-react'
 
 interface Source {
@@ -161,6 +161,20 @@ export default function SourcesPage() {
 
   const cancelEdit = () => {
     setEditingId(null)
+  }
+
+  const handleToggleActive = async (source: Source) => {
+    const newActive = !source.is_active
+    setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: newActive } : s))
+    try {
+      await updateSource(source.id, { is_active: newActive })
+      setSuccess(newActive ? t('sources.resumed') : t('sources.paused'))
+      setTimeout(() => setSuccess(''), 4000)
+    } catch (err: any) {
+      // Revert on failure
+      setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: source.is_active } : s))
+      setError(err.message)
+    }
   }
 
   const handleSaveEdit = async (sourceId: string) => {
@@ -411,6 +425,19 @@ export default function SourcesPage() {
                       )}
                       Fetch
                     </button>
+                    {source.is_owner && (
+                      <button
+                        onClick={() => handleToggleActive(source)}
+                        className={`p-2 rounded-lg transition-colors ${
+                          source.is_active
+                            ? 'text-[var(--color-trust-mid)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/8'
+                            : 'text-[var(--color-trust-high)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
+                        }`}
+                        title={source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')}
+                      >
+                        {source.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                     {source.is_owner && (
                       <button
                         onClick={() => startEdit(source)}

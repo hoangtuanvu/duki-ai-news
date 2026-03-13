@@ -11,18 +11,6 @@ import {
 } from 'lucide-react'
 
 const ANGLES = ['summary', 'context', 'implications', 'counterpoint'] as const
-const ANGLE_LABELS: Record<string, string> = {
-  summary: 'Summary',
-  context: 'Context',
-  implications: 'Implications',
-  counterpoint: 'Counterpoint',
-}
-const ANGLE_DESCRIPTIONS: Record<string, string> = {
-  summary: 'Key points from the article',
-  context: 'Background a reader needs',
-  implications: 'What this means and why it matters',
-  counterpoint: 'Alternative or opposing perspective',
-}
 
 interface ArticleData {
   id: string
@@ -247,7 +235,7 @@ export default function ArticlePage() {
         markSeen(id, 'web').catch(() => { })
         // Load related articles and suggested questions in parallel (non-blocking)
         getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
-        getSuggestedQuestions(id).then(setSuggestedQuestions).catch(() => { })
+        getSuggestedQuestions(id, i18n.language?.startsWith('vi') ? 'vi' : 'en').then(setSuggestedQuestions).catch(() => { })
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
@@ -353,13 +341,13 @@ export default function ArticlePage() {
             setUsageLimitHit(true)
             setQaMessages((prev) => {
               const updated = [...prev]
-              updated[updated.length - 1] = { role: 'assistant', text: 'You\'ve reached your AI usage limit for this month. Upgrade your plan for more.' }
+              updated[updated.length - 1] = { role: 'assistant', text: t('article.limitReachedFull') }
               return updated
             })
           } else {
             setQaMessages((prev) => {
               const updated = [...prev]
-              updated[updated.length - 1] = { role: 'assistant', text: 'Sorry, I couldn\'t answer that. Please try again.' }
+              updated[updated.length - 1] = { role: 'assistant', text: t('article.sorryTryAgain') }
               return updated
             })
           }
@@ -386,9 +374,9 @@ export default function ArticlePage() {
             updated[updated.length - 1] = {
               role: 'assistant',
               text: isLimit
-                ? 'You\'ve reached your AI usage limit for this month. Upgrade your plan for more.'
-                : msg.includes('503') ? 'AI service is temporarily unavailable. Please try again later.'
-                  : 'Sorry, I couldn\'t answer that. Please try again.',
+                ? t('article.limitReachedFull')
+                : msg.includes('503') ? t('article.aiUnavailable')
+                  : t('article.sorryTryAgain'),
             }
             return updated
           })
@@ -415,10 +403,10 @@ export default function ArticlePage() {
     return (
       <div className="max-w-2xl mx-auto">
         <Link to="/feeds" className="text-sm text-[var(--color-ai-accent)] flex items-center gap-1 mb-6 hover:underline">
-          <ArrowLeft className="w-4 h-4" /> Back to feed
+          <ArrowLeft className="w-4 h-4" /> {t('article.back')}
         </Link>
         <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100" role="alert">
-          {error || 'Article not found'}
+          {error || t('article.notFound')}
         </div>
       </div>
     )
@@ -432,13 +420,13 @@ export default function ArticlePage() {
       {/* Back + bookmark bar */}
       <div className="flex items-center justify-between mb-6">
         <Link to="/feeds" className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline">
-          <ArrowLeft className="w-4 h-4" /> Back to feed
+          <ArrowLeft className="w-4 h-4" /> {t('article.back')}
         </Link>
-        <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? 'Remove bookmark' : 'Save for later'}>
+        <button onClick={handleToggleBookmark} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg transition-colors" title={bookmarked ? t('article.removeBookmarkTitle') : t('article.saveForLater')}>
           {bookmarked ? (
-            <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">Saved</span></>
+            <><BookmarkCheck className="w-4 h-4 text-[var(--color-ai-accent)]" /><span className="text-[var(--color-ai-accent)] font-medium">{t('article.saved')}</span></>
           ) : (
-            <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">Save</span></>
+            <><Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)]" /><span className="text-[var(--color-text-tertiary)]">{t('article.save')}</span></>
           )}
         </button>
       </div>
@@ -459,12 +447,12 @@ export default function ArticlePage() {
             <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{new Date(article.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span></>
           )}
           {article.reading_time_minutes != null && (
-            <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" />{article.reading_time_minutes} min read</span></>
+            <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" />{t('article.minRead', { count: article.reading_time_minutes })}</span></>
           )}
         </div>
 
         <h1 className="text-2xl sm:text-[28px] font-bold text-[var(--color-text-primary)] tracking-tight leading-tight mb-4" style={{ lineHeight: '1.15' }}>
-          {article.title || 'Untitled'}
+          {article.title || t('common.untitled')}
         </h1>
 
         {article.trust_score != null && (
@@ -499,7 +487,7 @@ export default function ArticlePage() {
               <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit">
                 {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
                   <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
-                    {ANGLE_LABELS[angle] || t(`article.${angle}`)}
+                    {t(`article.${angle}`)}
                   </button>
                 ))}
               </div>
@@ -513,6 +501,7 @@ export default function ArticlePage() {
                   setSummaries({})
                   setStreamingText('')
                   autoLoadedRef.current = false
+                  if (id) getSuggestedQuestions(id, e.target.value).then(setSuggestedQuestions).catch(() => { })
                 }}
                 className="text-xs bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-lg px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               >
@@ -662,7 +651,7 @@ export default function ArticlePage() {
                   <ExternalLink className="w-4 h-4" /> {t('article.openBrowser')}
                 </a>
                 <p className="text-[11px] text-[var(--color-text-tertiary)]">
-                  Source: <span className="font-medium">{article.source_name}</span>
+                  {t('article.source')} <span className="font-medium">{article.source_name}</span>
                 </p>
               </div>
             )}
@@ -688,10 +677,10 @@ export default function ArticlePage() {
                 }}
                 ref={(el) => {
                   if (el && iframeState === 'loading') {
-                    // Timeout: if iframe doesn't fire onLoad in 10s, assume blocked
+                    // Timeout: if iframe doesn't fire onLoad in 5s, assume blocked
                     iframeTimeoutRef.current = setTimeout(() => {
                       setIframeState('blocked')
-                    }, 10_000)
+                    }, 5_000)
                   }
                 }}
               />
@@ -720,7 +709,7 @@ export default function ArticlePage() {
               {anchors.map((anchor) => (
                 <div key={anchor.id} className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4">
                   <p className="text-sm text-[var(--color-text-secondary)] italic" style={{ lineHeight: '1.6' }}>"{anchor.snippet}"</p>
-                  {anchor.confidence != null && <p className="text-[11px] text-[var(--color-text-tertiary)] mt-2">Confidence: {Math.round(anchor.confidence * 100)}%</p>}
+                  {anchor.confidence != null && <p className="text-[11px] text-[var(--color-text-tertiary)] mt-2">{t('article.anchorConfidence', { pct: Math.round(anchor.confidence * 100) })}</p>}
                 </div>
               ))}
             </div>

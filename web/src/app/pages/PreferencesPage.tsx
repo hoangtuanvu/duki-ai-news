@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getPreferences, updatePreferences, getSources, getActivitySummary, getSuggestedTopics } from '../../lib/api'
+import { useTranslation } from 'react-i18next'
 import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp } from 'lucide-react'
 
 interface Preferences {
@@ -36,6 +37,7 @@ const SUGGESTED_TOPICS = [
 ]
 
 export default function PreferencesPage() {
+  const { t } = useTranslation()
   const [prefs, setPrefs] = useState<Preferences | null>(null)
   const [sources, setSources] = useState<SourceOption[]>([])
   const [loading, setLoading] = useState(true)
@@ -75,29 +77,29 @@ export default function PreferencesPage() {
 
   const addTopic = (topic: string) => {
     if (!prefs || !topic.trim()) return
-    const t = topic.trim()
-    if (prefs.preferred_topics.includes(t)) return
-    save({ preferred_topics: [...prefs.preferred_topics, t] })
+    const trimmed = topic.trim()
+    if (prefs.preferred_topics.includes(trimmed)) return
+    save({ preferred_topics: [...prefs.preferred_topics, trimmed] })
     setNewTopic('')
-    setSuggestedFromActivity((prev) => prev.filter((s) => s.topic !== t))
+    setSuggestedFromActivity((prev) => prev.filter((s) => s.topic !== trimmed))
   }
 
   const removeTopic = (topic: string) => {
     if (!prefs) return
-    save({ preferred_topics: prefs.preferred_topics.filter((t) => t !== topic) })
+    save({ preferred_topics: prefs.preferred_topics.filter((tp) => tp !== topic) })
   }
 
   const addBlockedTopic = (topic: string) => {
     if (!prefs || !topic.trim()) return
-    const t = topic.trim()
-    if (prefs.blocked_topics.includes(t)) return
-    save({ blocked_topics: [...prefs.blocked_topics, t] })
+    const trimmed = topic.trim()
+    if (prefs.blocked_topics.includes(trimmed)) return
+    save({ blocked_topics: [...prefs.blocked_topics, trimmed] })
     setNewBlockedTopic('')
   }
 
   const removeBlockedTopic = (topic: string) => {
     if (!prefs) return
-    save({ blocked_topics: prefs.blocked_topics.filter((t) => t !== topic) })
+    save({ blocked_topics: prefs.blocked_topics.filter((tp) => tp !== topic) })
   }
 
   const toggleBlockedSource = (sourceId: string) => {
@@ -133,13 +135,13 @@ export default function PreferencesPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight flex items-center gap-2">
-            <Settings className="w-6 h-6" /> Preferences
+            <Settings className="w-6 h-6" /> {t('preferences.title')}
           </h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">Personalize your news feed</p>
+          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('preferences.subtitle')}</p>
         </div>
         {saved && (
           <span className="text-xs font-medium text-[var(--color-trust-high)] flex items-center gap-1">
-            <Check className="w-3.5 h-3.5" /> Saved
+            <Check className="w-3.5 h-3.5" /> {t('common.saved')}
           </span>
         )}
       </div>
@@ -150,26 +152,26 @@ export default function PreferencesPage() {
         {activity && activity.total_articles_read > 0 && (
           <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
             <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
-              <BarChart2 className="w-4 h-4 text-[var(--color-ai-accent)]" /> Your Reading Activity
-              <span className="text-xs font-normal text-[var(--color-text-tertiary)] ml-auto">Last {activity.period_days} days</span>
+              <BarChart2 className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('preferences.readingActivity')}
+              <span className="text-xs font-normal text-[var(--color-text-tertiary)] ml-auto">{t('preferences.lastNDays', { count: activity.period_days })}</span>
             </h2>
             <div className="grid grid-cols-3 gap-3 mb-4">
               <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
                 <p className="text-xl font-bold text-[var(--color-text-primary)]">{activity.total_articles_read}</p>
-                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">articles read</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('preferences.articlesRead')}</p>
               </div>
               <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
                 <p className="text-xl font-bold text-[var(--color-text-primary)]">{formatDwell(activity.total_dwell_seconds)}</p>
-                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">reading time</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('preferences.readingTime')}</p>
               </div>
               <div className="text-center p-3 bg-[var(--color-surface)] rounded-xl">
                 <p className="text-xl font-bold text-[var(--color-text-primary)]">{Math.round(activity.interest_profile_strength * 100)}%</p>
-                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">profile strength</p>
+                <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('preferences.profileStrength')}</p>
               </div>
             </div>
             {activity.top_topics.length > 0 && (
               <div className="mb-3">
-                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">Top topics you've read:</p>
+                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">{t('preferences.topTopics')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {activity.top_topics.map(({ topic, count }) => (
                     <span key={topic} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
@@ -182,7 +184,7 @@ export default function PreferencesPage() {
             )}
             {activity.top_sources.length > 0 && (
               <div>
-                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">Most-read sources:</p>
+                <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-2">{t('preferences.mostReadSources')}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {activity.top_sources.map(({ source_id, name, count }) => (
                     <span key={source_id} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
@@ -200,10 +202,10 @@ export default function PreferencesPage() {
         {suggestedFromActivity.length > 0 && (
           <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/5 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl p-5">
             <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <TrendingUp className="w-4 h-4 text-[var(--color-ai-accent)]" /> Discovered for You
+              <TrendingUp className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('preferences.discoveredForYou')}
             </h2>
             <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-              Topics you read often but haven't followed yet — click to follow:
+              {t('preferences.discoveredDesc')}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {suggestedFromActivity.map(({ topic, read_count }) => (
@@ -224,9 +226,9 @@ export default function PreferencesPage() {
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="font-semibold text-[var(--color-text-primary)]">Personalized Feed</h2>
+              <h2 className="font-semibold text-[var(--color-text-primary)]">{t('preferences.personalizedFeed')}</h2>
               <p className="text-sm text-[var(--color-text-tertiary)] mt-0.5">
-                Rank articles based on your reading interests
+                {t('preferences.personalizedDesc')}
               </p>
             </div>
             <button
@@ -241,7 +243,7 @@ export default function PreferencesPage() {
         {/* Minimum trust score */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-            <Shield className="w-4 h-4 text-[var(--color-trust-high)]" /> Minimum Trust Score
+            <Shield className="w-4 h-4 text-[var(--color-trust-high)]" /> {t('preferences.minTrustScore')}
           </h2>
           <div className="flex items-center gap-3">
             <input
@@ -260,35 +262,35 @@ export default function PreferencesPage() {
             </span>
           </div>
           <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
-            Only show articles from sources with this trust score or higher
+            {t('preferences.minTrustDesc')}
           </p>
         </div>
 
         {/* Preferred topics */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-            <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" /> Preferred Topics
+            <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('preferences.preferredTopics')}
           </h2>
           <div className="flex flex-wrap gap-1.5 mb-3">
-            {prefs.preferred_topics.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
-                {t}
-                <button onClick={() => removeTopic(t)} className="hover:text-[var(--color-trust-low)]"><X className="w-3 h-3" /></button>
+            {prefs.preferred_topics.map((topic) => (
+              <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
+                {topic}
+                <button onClick={() => removeTopic(topic)} className="hover:text-[var(--color-trust-low)]"><X className="w-3 h-3" /></button>
               </span>
             ))}
             {prefs.preferred_topics.length === 0 && (
-              <span className="text-xs text-[var(--color-text-tertiary)]">No preferred topics yet</span>
+              <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noPreferredTopics')}</span>
             )}
           </div>
 
           {/* Suggested topics */}
           {availableSuggestions.length > 0 && (
             <div className="mb-3">
-              <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">Suggestions:</p>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">{t('preferences.suggestions')}</p>
               <div className="flex flex-wrap gap-1">
-                {availableSuggestions.map((t) => (
-                  <button key={t} onClick={() => addTopic(t)} className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors">
-                    + {t}
+                {availableSuggestions.map((topic) => (
+                  <button key={topic} onClick={() => addTopic(topic)} className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors">
+                    + {topic}
                   </button>
                 ))}
               </div>
@@ -300,7 +302,7 @@ export default function PreferencesPage() {
               type="text" value={newTopic}
               onChange={(e) => setNewTopic(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addTopic(newTopic)}
-              placeholder="Add custom topic..."
+              placeholder={t('preferences.addCustomTopic')}
               className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
             />
             <button onClick={() => addTopic(newTopic)} className="p-1.5 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 rounded-lg">
@@ -312,17 +314,17 @@ export default function PreferencesPage() {
         {/* Blocked topics */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-            <X className="w-4 h-4 text-[var(--color-trust-low)]" /> Blocked Topics
+            <X className="w-4 h-4 text-[var(--color-trust-low)]" /> {t('preferences.blockedTopics')}
           </h2>
           <div className="flex flex-wrap gap-1.5 mb-3">
-            {prefs.blocked_topics.map((t) => (
-              <span key={t} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">
-                {t}
-                <button onClick={() => removeBlockedTopic(t)} className="hover:text-[var(--color-text-primary)]"><X className="w-3 h-3" /></button>
+            {prefs.blocked_topics.map((topic) => (
+              <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">
+                {topic}
+                <button onClick={() => removeBlockedTopic(topic)} className="hover:text-[var(--color-text-primary)]"><X className="w-3 h-3" /></button>
               </span>
             ))}
             {prefs.blocked_topics.length === 0 && (
-              <span className="text-xs text-[var(--color-text-tertiary)]">No blocked topics</span>
+              <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noBlockedTopics')}</span>
             )}
           </div>
           <div className="flex gap-2">
@@ -330,7 +332,7 @@ export default function PreferencesPage() {
               type="text" value={newBlockedTopic}
               onChange={(e) => setNewBlockedTopic(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && addBlockedTopic(newBlockedTopic)}
-              placeholder="Block a topic..."
+              placeholder={t('preferences.blockTopic')}
               className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
             />
             <button onClick={() => addBlockedTopic(newBlockedTopic)} className="p-1.5 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 rounded-lg">
@@ -342,10 +344,10 @@ export default function PreferencesPage() {
         {/* Source blocking */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
           <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-            <Rss className="w-4 h-4 text-[var(--color-text-tertiary)]" /> Source Visibility
+            <Rss className="w-4 h-4 text-[var(--color-text-tertiary)]" /> {t('preferences.sourceVisibility')}
           </h2>
           <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-            Toggle sources to hide from your feed
+            {t('preferences.sourceVisibilityDesc')}
           </p>
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {sources.map((s) => {
@@ -359,13 +361,13 @@ export default function PreferencesPage() {
                     onClick={() => toggleBlockedSource(s.id)}
                     className={`text-xs px-2.5 py-1 rounded-md font-medium ${blocked ? 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]' : 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'}`}
                   >
-                    {blocked ? 'Blocked' : 'Visible'}
+                    {blocked ? t('preferences.blocked') : t('preferences.visible')}
                   </button>
                 </div>
               )
             })}
             {sources.length === 0 && (
-              <span className="text-xs text-[var(--color-text-tertiary)]">No sources yet</span>
+              <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noSources')}</span>
             )}
           </div>
         </div>

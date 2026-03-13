@@ -98,25 +98,37 @@ async def multi_angle_summary(
     plaintext: str, angle: SummaryAngle, language: str = "en"
 ) -> Optional[tuple[str, list[int]]]:
     """Returns (summary_text, source_paragraph_indices_used)."""
+    word_count = len(plaintext.split())
+    if word_count < 200:
+        length_hint = "2–3 sentences"
+    elif word_count < 600:
+        length_hint = "4–5 sentences"
+    else:
+        length_hint = "6–8 sentences"
+    third_person = "Always write in the third person (he/she/they/it). Never use 'I', 'we', or 'you'."
     angle_instructions = {
         SummaryAngle.SUMMARY: (
-            "Write a concise, well-structured summary of the article in 3–5 sentences. "
+            f"Write a well-structured summary of the article in {length_hint}. "
+            f"{third_person} "
             "Use **bold** for key entities, dates, numbers, and critical facts. "
             "If the article references URLs or links, include them as Markdown links [text](url). "
             "Use bullet points (•) for lists of 3+ items."
         ),
         SummaryAngle.CONTEXT: (
-            "In 3–5 sentences, explain the background context a reader needs to understand this article. "
+            f"In {length_hint}, explain the background context a reader needs to understand this article. "
+            f"{third_person} "
             "Use **bold** for key names, organizations, and dates. "
             "Reference any relevant URLs from the article as Markdown links."
         ),
         SummaryAngle.IMPLICATIONS: (
-            "In 3–5 sentences, explain what this means and why it matters. "
+            f"In {length_hint}, explain what this means and why it matters. "
+            f"{third_person} "
             "Use **bold** for key consequences and stakeholders. "
             "If applicable, mention relevant sources or links from the article."
         ),
         SummaryAngle.COUNTERPOINT: (
-            "In 3–5 sentences, present the strongest alternative or opposing perspective. "
+            f"In {length_hint}, present the strongest alternative or opposing perspective. "
+            f"{third_person} "
             "Use **bold** for key counterarguments and sources. "
             "Be fair and balanced — present the counterpoint without dismissing it."
         ),
@@ -128,7 +140,7 @@ async def multi_angle_summary(
         f"Language: {language}."
     )
     result = await _chat_json(
-        system=system, user=plaintext[:6000], temperature=0.3, max_tokens=500
+        system=system, user=plaintext[:6000], temperature=0.3, max_tokens=800
     )
     if not result:
         return None
@@ -242,6 +254,14 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
     """Stream a multi-angle summary. Yields text chunks."""
     if not _has_valid_key():
         return
+    word_count = len(plaintext.split())
+    if word_count < 200:
+        length_hint = "2–3 sentences"
+    elif word_count < 600:
+        length_hint = "4–5 sentences"
+    else:
+        length_hint = "6–8 sentences"
+    third_person = "Always write in the third person (he/she/they/it). Never use 'I', 'we', or 'you'."
     formatting = (
         "Use **bold** for key entities, dates, and numbers. "
         "Include Markdown links [text](url) when the article mentions specific URLs. "
@@ -249,22 +269,26 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
     )
     angle_instructions = {
         SummaryAngle.SUMMARY: (
-            "Write a concise, neutral summary (3–5 sentences) of the article. "
+            f"Write a neutral summary ({length_hint}) of the article. "
+            f"{third_person} "
             "Highlight the **who**, **what**, **when**, **where**, and **why**. "
             + formatting
         ),
         SummaryAngle.CONTEXT: (
-            "Explain the background context a reader needs to understand this article (3–5 sentences). "
+            f"Explain the background context a reader needs to understand this article ({length_hint}). "
+            f"{third_person} "
             "Reference relevant history, prior events, or related developments. "
             + formatting
         ),
         SummaryAngle.IMPLICATIONS: (
-            "Explain what this means going forward and why it matters (3–5 sentences). "
+            f"Explain what this means going forward and why it matters ({length_hint}). "
+            f"{third_person} "
             "Highlight potential consequences, affected stakeholders, and broader significance. "
             + formatting
         ),
         SummaryAngle.COUNTERPOINT: (
-            "Present the strongest alternative or opposing perspective (3–5 sentences). "
+            f"Present the strongest alternative or opposing perspective ({length_hint}). "
+            f"{third_person} "
             "Fairly represent dissenting views, caveats, or criticisms. " + formatting
         ),
     }
@@ -286,3 +310,26 @@ async def multi_angle_summary_stream(plaintext: str, angle, language: str = "en"
     except Exception as e:
         logger.warning("OpenAI streaming summary error: %s", e)
         raise
+
+
+async def suggest_questions_ai(
+    article_title: str, article_context: str, language: str = "en"
+) -> Optional[list[str]]:
+    """Generate context-aware Q&A suggestions from article content or summary."""
+    result = await _chat_json(
+        system=(
+            "You are a curious reader of a news article. Based on the title and excerpt provided, "
+            "generate exactly 4 thoughtful, specific questions that an engaged reader would want answered. "
+            "Questions must be specific to this article — not generic. "
+            "Mix factual, analytical, and forward-looking questions. "
+            f"Respond in {language}. "
+            'Return JSON: {"questions": ["...", "...", "...", "..."] }'
+        ),
+        user=f"TITLE: {article_title}\n\nCONTEXT: {article_context[:1500]}",
+        temperature=0.5,
+        max_tokens=350,
+    )
+    if not result:
+        return None
+    questions = result.get("questions", [])
+    return questions[:4] if isinstance(questions, list) else None

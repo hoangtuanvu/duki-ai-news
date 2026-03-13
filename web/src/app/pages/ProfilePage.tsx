@@ -126,28 +126,28 @@ export default function ProfilePage() {
 
   const addTopic = (topic: string) => {
     if (!prefs || !topic.trim()) return
-    const t = topic.trim()
-    if (prefs.preferred_topics.includes(t)) return
-    save({ preferred_topics: [...prefs.preferred_topics, t] })
+    const trimmed = topic.trim()
+    if (prefs.preferred_topics.includes(trimmed)) return
+    save({ preferred_topics: [...prefs.preferred_topics, trimmed] })
     setNewTopic('')
   }
 
   const removeTopic = (topic: string) => {
     if (!prefs) return
-    save({ preferred_topics: prefs.preferred_topics.filter((t) => t !== topic) })
+    save({ preferred_topics: prefs.preferred_topics.filter((tp) => tp !== topic) })
   }
 
   const addBlockedTopic = (topic: string) => {
     if (!prefs || !topic.trim()) return
-    const t = topic.trim()
-    if (prefs.blocked_topics.includes(t)) return
-    save({ blocked_topics: [...prefs.blocked_topics, t] })
+    const trimmed = topic.trim()
+    if (prefs.blocked_topics.includes(trimmed)) return
+    save({ blocked_topics: [...prefs.blocked_topics, trimmed] })
     setNewBlockedTopic('')
   }
 
   const removeBlockedTopic = (topic: string) => {
     if (!prefs) return
-    save({ blocked_topics: prefs.blocked_topics.filter((t) => t !== topic) })
+    save({ blocked_topics: prefs.blocked_topics.filter((tp) => tp !== topic) })
   }
 
   const toggleBlockedSource = (sourceId: string) => {
@@ -192,9 +192,9 @@ export default function ProfilePage() {
     updateProfileFull({ locale: lang }).catch(() => {})
   }
 
-  const handleThemeChange = (t: 'light' | 'dark' | 'system') => {
-    setTheme(t)
-    updateProfileFull({ theme: t }).catch(() => {})
+  const handleThemeChange = (newTheme: 'light' | 'dark' | 'system') => {
+    setTheme(newTheme)
+    updateProfileFull({ theme: newTheme }).catch(() => {})
   }
 
   const handleUpgrade = async (planId: string) => {
@@ -217,7 +217,7 @@ export default function ProfilePage() {
   }
 
   const availableSuggestions = prefs
-    ? SUGGESTED_TOPICS.filter((t) => !prefs.preferred_topics.includes(t) && !prefs.blocked_topics.includes(t))
+    ? SUGGESTED_TOPICS.filter((tp) => !prefs.preferred_topics.includes(tp) && !prefs.blocked_topics.includes(tp))
     : []
 
   return (
@@ -271,14 +271,14 @@ export default function ProfilePage() {
               )}
               <div>
                 <h2 className="font-semibold text-lg text-[var(--color-text-primary)]">
-                  {user?.name || 'Anonymous'}
+                  {user?.name || t('profile.anonymous')}
                 </h2>
                 <span className="text-sm text-[var(--color-text-tertiary)] flex items-center gap-1">
                   <Mail className="w-3.5 h-3.5" /> {user?.email}
                 </span>
                 {user?.auth_provider === 'google' && (
                   <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1 mt-0.5">
-                    <Globe className="w-3 h-3" /> Google account
+                    <Globe className="w-3 h-3" /> {t('profile.googleAccount')}
                   </span>
                 )}
               </div>
@@ -291,7 +291,7 @@ export default function ProfilePage() {
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && saveProfile()}
-                  placeholder="Your name"
+                  placeholder={t('profile.namePlaceholder')}
                   className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
                 />
                 <button onClick={saveProfile} className="px-3 py-2 text-sm font-medium bg-[var(--color-ai-accent)] text-white rounded-lg hover:bg-[var(--color-ai-accent)]/90">
@@ -535,23 +535,23 @@ export default function ProfilePage() {
               <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.preferredTopics')}
             </h2>
             <div className="flex flex-wrap gap-1.5 mb-3">
-              {prefs.preferred_topics.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
-                  {t}
-                  <button onClick={() => removeTopic(t)} className="hover:text-[var(--color-trust-low)]"><X className="w-3 h-3" /></button>
+              {prefs.preferred_topics.map((topic) => (
+                <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
+                  {topic}
+                  <button onClick={() => removeTopic(topic)} className="hover:text-[var(--color-trust-low)]"><X className="w-3 h-3" /></button>
                 </span>
               ))}
               {prefs.preferred_topics.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">No preferred topics yet</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noPreferredTopics')}</span>
               )}
             </div>
             {availableSuggestions.length > 0 && (
               <div className="mb-3">
-                <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">Suggestions:</p>
+                <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">{t('preferences.suggestions')}</p>
                 <div className="flex flex-wrap gap-1">
-                  {availableSuggestions.map((t) => (
-                    <button key={t} onClick={() => addTopic(t)} className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors">
-                      + {t}
+                  {availableSuggestions.map((topic) => (
+                    <button key={topic} onClick={() => addTopic(topic)} className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors">
+                      + {topic}
                     </button>
                   ))}
                 </div>
@@ -562,7 +562,7 @@ export default function ProfilePage() {
                 type="text" value={newTopic}
                 onChange={(e) => setNewTopic(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && addTopic(newTopic)}
-                placeholder="Add custom topic..."
+                placeholder={t('preferences.addCustomTopic')}
                 className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
               <button onClick={() => addTopic(newTopic)} className="p-1.5 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 rounded-lg">
@@ -577,14 +577,14 @@ export default function ProfilePage() {
               <X className="w-4 h-4 text-[var(--color-trust-low)]" /> {t('profile.blockedTopics')}
             </h2>
             <div className="flex flex-wrap gap-1.5 mb-3">
-              {prefs.blocked_topics.map((t) => (
-                <span key={t} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">
-                  {t}
-                  <button onClick={() => removeBlockedTopic(t)} className="hover:text-[var(--color-text-primary)]"><X className="w-3 h-3" /></button>
+              {prefs.blocked_topics.map((topic) => (
+                <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">
+                  {topic}
+                  <button onClick={() => removeBlockedTopic(topic)} className="hover:text-[var(--color-text-primary)]"><X className="w-3 h-3" /></button>
                 </span>
               ))}
               {prefs.blocked_topics.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">No blocked topics</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noBlockedTopics')}</span>
               )}
             </div>
             <div className="flex gap-2">
@@ -592,7 +592,7 @@ export default function ProfilePage() {
                 type="text" value={newBlockedTopic}
                 onChange={(e) => setNewBlockedTopic(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && addBlockedTopic(newBlockedTopic)}
-                placeholder="Block a topic..."
+                placeholder={t('preferences.blockTopic')}
                 className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
               />
               <button onClick={() => addBlockedTopic(newBlockedTopic)} className="p-1.5 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 rounded-lg">
@@ -606,7 +606,7 @@ export default function ProfilePage() {
             <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
               <Rss className="w-4 h-4 text-[var(--color-text-tertiary)]" /> {t('profile.sourceVisibility')}
             </h2>
-            <p className="text-xs text-[var(--color-text-tertiary)] mb-3">Toggle sources to hide from your feed</p>
+            <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('preferences.sourceVisibilityDesc')}</p>
             <div className="space-y-2 max-h-60 overflow-y-auto">
               {sources.map((s) => {
                 const blocked = prefs.blocked_source_ids.includes(s.id)
@@ -619,13 +619,13 @@ export default function ProfilePage() {
                       onClick={() => toggleBlockedSource(s.id)}
                       className={`text-xs px-2.5 py-1 rounded-md font-medium ${blocked ? 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]' : 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'}`}
                     >
-                      {blocked ? 'Blocked' : 'Visible'}
+                      {blocked ? t('preferences.blocked') : t('preferences.visible')}
                     </button>
                   </div>
                 )
               })}
               {sources.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">No sources yet</span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noSources')}</span>
               )}
             </div>
           </div>
@@ -698,7 +698,7 @@ export default function ProfilePage() {
 
               {usage.resets_at && (
                 <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
-                  Resets {new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}
+                  {t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })}
                 </p>
               )}
             </div>
