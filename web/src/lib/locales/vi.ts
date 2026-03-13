@@ -550,14 +550,66 @@ export default {
   'terms.contact': 'Liên hệ legal@dukiai-news.com cho mọi câu hỏi về Điều khoản.',
 
   // Onboarding
-  'onboarding.step1Title': 'Bạn quan tâm chủ đề nào?',
-  'onboarding.step1Subtitle': 'Chọn ít nhất 1 chủ đề để cá nhân hóa bảng tin',
-  'onboarding.step2Title': 'Có chủ đề nào muốn tránh?',
-  'onboarding.step2Subtitle': 'Tùy chọn — chặn chủ đề bạn không muốn thấy',
-  'onboarding.skip': 'Bỏ qua',
-  'onboarding.next': 'Tiếp tục',
+  'onboarding.stepLabel': 'Bước {{current}} / {{total}}',
   'onboarding.back': 'Quay lại',
+  'onboarding.next': 'Tiếp tục',
+  'onboarding.skip': 'Bỏ qua',
   'onboarding.getStarted': 'Bắt đầu',
+
+  // Onboarding — Chào mừng (bước 1)
+  'onboarding.welcome.titleName': 'Chào mừng, {{name}}! 👋',
+  'onboarding.welcome.title': 'Chào mừng đến DukiNews! 👋',
+  'onboarding.welcome.subtitle': 'Chỉ 2 phút để có bảng tin thông minh, cá nhân hóa, toàn bài chưa đọc dành riêng cho bạn.',
+  'onboarding.welcome.cta': 'Bắt đầu thiết lập',
+  'onboarding.welcome.eta': 'Khoảng 2 phút · Có thể bỏ qua bất kỳ bước',
+
+  // Onboarding — Chủ đề (bước 2)
+  'onboarding.step1Title': 'Bạn quan tâm chủ đề nào?',
+  'onboarding.step1Subtitle': 'Chọn ít nhất 1 chủ đề để cá nhân hóa bảng tin chưa đọc',
+  'onboarding.topicsSelected': 'Đã chọn {{count}} chủ đề',
+
+  // Onboarding — Chặn chủ đề (bước 3)
+  'onboarding.step2Title': 'Có chủ đề nào muốn tránh?',
+  'onboarding.step2Subtitle': 'Tùy chọn — chặn chủ đề bạn không bao giờ muốn thấy',
+  'onboarding.topicsBlocked': 'Đã chặn {{count}} chủ đề',
+  'onboarding.allTopicsSelected': 'Tất cả chủ đề còn lại đã được chọn ở trên',
+  'onboarding.clickToRemove': 'Nhấn để bỏ chọn',
+  'onboarding.clickToAdd': 'Nhấn để chọn',
+
+  // Onboarding — Thêm nguồn (bước 4)
+  'onboarding.source.title': 'Thêm nguồn tin đầu tiên',
+  'onboarding.source.subtitle': 'Chọn nguồn phổ biến bên dưới hoặc dán bất kỳ URL website hay RSS feed',
+  'onboarding.source.placeholder': 'https://example.com hoặc URL RSS…',
+  'onboarding.source.add': 'Thêm',
+  'onboarding.source.added': 'Đã thêm {{count}} nguồn — bài viết sẽ xuất hiện ngay',
+
+  // Onboarding — Thẻ tính năng (bước 1 + bước 5)
+  'onboarding.feature.unseenFeed.title': 'Bảng tin chưa đọc',
+  'onboarding.feature.unseenFeed.desc': 'Không bao giờ thấy cùng một bài viết hai lần. Bloom filter đảm bảo bảng tin luôn mới.',
+  'onboarding.feature.unseenFeed.short': 'Luôn có bài mới',
+  'onboarding.feature.multiAngle.title': 'AI Đa chiều',
+  'onboarding.feature.multiAngle.desc': 'Mỗi bài được tóm tắt từ 4 góc độ: tóm tắt, bối cảnh, tác động và phản biện.',
+  'onboarding.feature.multiAngle.short': '4 góc nhìn AI mỗi bài',
+  'onboarding.feature.trustScore.title': 'Điểm tin cậy',
+  'onboarding.feature.trustScore.desc': 'Điểm uy tín thời gian thực cho mỗi nguồn dựa trên độ tin cậy, tần suất và tỷ lệ lỗi.',
+  'onboarding.feature.trustScore.short': 'Uy tín nguồn một cái nhìn',
+  'onboarding.feature.bookmarks.title': 'Đánh dấu',
+  'onboarding.feature.bookmarks.desc': 'Lưu bài để đọc sau hoặc dùng làm nguồn tham khảo trong NewsForge.',
+  'onboarding.feature.bookmarks.short': 'Lưu đọc sau',
+  'onboarding.feature.qa.title': 'Hỏi đáp bài viết',
+  'onboarding.feature.qa.desc': 'Đặt câu hỏi AI về bất kỳ bài viết nào. Câu trả lời dựa trên nội dung nguồn.',
+  'onboarding.feature.qa.short': 'Hỏi đáp AI',
+  'onboarding.feature.newsforge.title': 'NewsForge',
+  'onboarding.feature.newsforge.desc': 'Tạo bản thảo biên tập hỗ trợ AI với xuất xứ và trích dẫn nguồn đầy đủ.',
+  'onboarding.feature.newsforge.short': 'Soạn thảo AI',
+
+  // Onboarding — Hoàn thành (bước 5)
+  'onboarding.done.title': 'Bạn đã sẵn sàng! 🎉',
+  'onboarding.done.subtitle': 'Bảng tin cá nhân hóa đã sẵn sàng. Đây là những gì bạn có thể làm:',
+  'onboarding.done.topics': '{{count}} chủ đề đã theo dõi',
+  'onboarding.done.blocked': '{{count}} chủ đề đã chặn',
+  'onboarding.done.sources': '{{count}} nguồn đã thêm',
+  'onboarding.done.cta': 'Khám phá bảng tin',
 
   // Preferences
   'preferences.title': 'Tùy chọn',

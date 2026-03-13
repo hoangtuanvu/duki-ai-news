@@ -66,25 +66,15 @@ function TrustGauge({ score }: { score: number }) {
   )
 }
 
-/** Format extractive summary into bullet points or structured key facts */
+/** Render extractive summary with full markdown support (handles **bold**, lists, etc.) */
 function FormalizedSummary({ text }: { text: string }) {
-  const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 10)
-  if (sentences.length <= 2) {
-    return (
-      <p className="text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>
-        {text}
-      </p>
-    )
-  }
   return (
-    <ul className="space-y-2.5">
-      {sentences.map((sentence, i) => (
-        <li key={i} className="flex gap-2.5 text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>
-          <span className="text-[var(--color-ai-accent)] font-bold mt-0.5 shrink-0">•</span>
-          <span>{sentence.trim()}</span>
-        </li>
-      ))}
-    </ul>
+    <div
+      className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_ul]:space-y-1 [&_ol]:space-y-1 [&_p]:text-sm [&_li]:text-sm [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-['•'] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0"
+      style={{ fontFamily: 'var(--font-serif)' }}
+    >
+      <Markdown>{text}</Markdown>
+    </div>
   )
 }
 

@@ -57,6 +57,19 @@ function timeAgo(dateStr: string) {
   return new Date(dateStr).toLocaleDateString()
 }
 
+/** Strip common markdown syntax for plain-text previews in feed cards */
+function stripMarkdown(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')   // **bold**
+    .replace(/\*(.+?)\*/g, '$1')        // *italic*
+    .replace(/^#{1,6}\s+/gm, '')        // ## headings
+    .replace(/^[-*+]\s+/gm, '')         // bullet list markers
+    .replace(/\[(.+?)\]\(.+?\)/g, '$1') // [link](url)
+    .replace(/`(.+?)`/g, '$1')          // `code`
+    .replace(/\n+/g, ' ')               // newlines → space
+    .trim()
+}
+
 function TrustBadge({ score }: { score: number | null }) {
   if (score == null) return null
   const pct = Math.round(score * 100)
@@ -747,10 +760,10 @@ export default function FeedPage() {
                           </h2>
                         </Link>
 
-                        {/* Summary — desktop only */}
+                        {/* Summary — shown on all screen sizes, markdown stripped */}
                         {article.extractive_summary && (
-                          <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed hidden sm:block">
-                            {article.extractive_summary}
+                          <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed">
+                            {stripMarkdown(article.extractive_summary)}
                           </p>
                         )}
 

@@ -550,14 +550,66 @@ export default {
   'terms.contact': 'Contact us at legal@dukiai-news.com for any questions about these Terms.',
 
   // Onboarding
-  'onboarding.step1Title': 'What topics interest you?',
-  'onboarding.step1Subtitle': 'Select at least 1 topic to personalize your news feed',
-  'onboarding.step2Title': 'Any topics to avoid?',
-  'onboarding.step2Subtitle': 'Optional — block topics you never want to see',
-  'onboarding.skip': 'Skip for now',
-  'onboarding.next': 'Next',
+  'onboarding.stepLabel': 'Step {{current}} of {{total}}',
   'onboarding.back': 'Back',
+  'onboarding.next': 'Next',
+  'onboarding.skip': 'Skip for now',
   'onboarding.getStarted': 'Get Started',
+
+  // Onboarding — Welcome (step 1)
+  'onboarding.welcome.titleName': 'Welcome, {{name}}! 👋',
+  'onboarding.welcome.title': 'Welcome to DukiNews! 👋',
+  'onboarding.welcome.subtitle': "You're 2 minutes away from a smarter, unseen-first news experience tailored just for you.",
+  'onboarding.welcome.cta': "Let's get started",
+  'onboarding.welcome.eta': 'Takes about 2 minutes · Skip any step',
+
+  // Onboarding — Topics (step 2)
+  'onboarding.step1Title': 'What topics interest you?',
+  'onboarding.step1Subtitle': 'Select at least 1 topic to personalize your unseen feed',
+  'onboarding.topicsSelected': '{{count}} selected',
+
+  // Onboarding — Block topics (step 3)
+  'onboarding.step2Title': 'Any topics to avoid?',
+  'onboarding.step2Subtitle': 'Optional — block topics you never want to see in your feed',
+  'onboarding.topicsBlocked': '{{count}} blocked',
+  'onboarding.allTopicsSelected': 'All other topics already selected above',
+  'onboarding.clickToRemove': 'Click to remove',
+  'onboarding.clickToAdd': 'Click to add',
+
+  // Onboarding — Add source (step 4)
+  'onboarding.source.title': 'Add your first news source',
+  'onboarding.source.subtitle': 'Tap a popular source below, or paste any website or RSS feed URL',
+  'onboarding.source.placeholder': 'https://example.com or RSS URL…',
+  'onboarding.source.add': 'Add',
+  'onboarding.source.added': '{{count}} source added — articles will appear shortly',
+
+  // Onboarding — Feature tiles (used in step 1 + step 5)
+  'onboarding.feature.unseenFeed.title': 'Unseen Feed',
+  'onboarding.feature.unseenFeed.desc': 'Never see the same article twice. Bloom filters ensure your feed is always fresh.',
+  'onboarding.feature.unseenFeed.short': 'Always-fresh articles',
+  'onboarding.feature.multiAngle.title': 'Multi-Angle AI',
+  'onboarding.feature.multiAngle.desc': 'Every article summarised from 4 angles: summary, context, implications, and counterpoint.',
+  'onboarding.feature.multiAngle.short': '4 AI perspectives per story',
+  'onboarding.feature.trustScore.title': 'Trust Scores',
+  'onboarding.feature.trustScore.desc': 'Real-time credibility scores for every source based on reliability, cadence, and errors.',
+  'onboarding.feature.trustScore.short': 'Source credibility at a glance',
+  'onboarding.feature.bookmarks.title': 'Bookmarks',
+  'onboarding.feature.bookmarks.desc': 'Save articles to read later or use as sources inside NewsForge.',
+  'onboarding.feature.bookmarks.short': 'Save for later',
+  'onboarding.feature.qa.title': 'Article Q&A',
+  'onboarding.feature.qa.desc': 'Ask AI questions about any article. Answers are grounded in the source content.',
+  'onboarding.feature.qa.short': 'AI-powered Q&A',
+  'onboarding.feature.newsforge.title': 'NewsForge',
+  'onboarding.feature.newsforge.desc': 'Generate AI-assisted editorial drafts with full provenance and source attribution.',
+  'onboarding.feature.newsforge.short': 'AI editorial composer',
+
+  // Onboarding — Done (step 5)
+  'onboarding.done.title': "You're all set! 🎉",
+  'onboarding.done.subtitle': "Your personalized feed is ready. Here's a quick look at what you can do:",
+  'onboarding.done.topics': '{{count}} topics followed',
+  'onboarding.done.blocked': '{{count}} topics blocked',
+  'onboarding.done.sources': '{{count}} source added',
+  'onboarding.done.cta': 'Explore my feed',
 
   // Preferences
   'preferences.title': 'Preferences',
