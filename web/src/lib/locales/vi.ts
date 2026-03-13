@@ -667,4 +667,116 @@ export default {
   'verifyEmail.signIn': 'Đăng nhập vào tài khoản',
   'verifyEmail.backToLogin': 'Quay lại đăng nhập',
   'verifyEmail.requestNewLink': 'Đăng nhập để yêu cầu link xác minh mới.',
+
+  // Login Promo Banner
+  'loginPromo.unlock': 'Mở khóa bảng tin cá nhân của bạn',
+  'loginPromo.desc': 'Đăng nhập miễn phí để nhận tóm tắt AI, đề xuất cá nhân hóa, và đồng bộ trên mọi thiết bị.',
+  'loginPromo.aiSummaries': 'Tóm tắt AI',
+  'loginPromo.crossDevice': 'Đồng bộ đa thiết bị',
+  'loginPromo.private': 'Riêng tư & bảo mật',
+  'loginPromo.smartDigest': 'Thông báo Digest thông minh',
+  'loginPromo.cta': 'Đăng nhập miễn phí',
+
+  // Topic Filter
+  'topicFilter.all': 'Tất cả',
+  'topicFilter.scrollLeft': 'Cuộn trái',
+  'topicFilter.scrollRight': 'Cuộn phải',
+
+  // Reading Streak
+  'streak.dayLabels': 'T2,T3,T4,T5,T6,T7,CN',
+  'streak.articles': 'bài viết',
+
+  // Feedback Widget
+  'feedback.title': 'Gửi phản hồi',
+  'feedback.thankYou': 'Cảm ơn phản hồi của bạn!',
+  'feedback.category': 'Danh mục',
+  'feedback.cat_general': 'Chung',
+  'feedback.cat_bug': 'Lỗi',
+  'feedback.cat_feature': 'Tính năng',
+  'feedback.cat_content': 'Nội dung',
+  'feedback.cat_ui': 'Giao diện',
+  'feedback.subject': 'Tiêu đề',
+  'feedback.subjectPlaceholder': 'Mô tả ngắn...',
+  'feedback.details': 'Chi tiết',
+  'feedback.detailsPlaceholder': 'Cho chúng tôi biết thêm...',
+  'feedback.rating': 'Bạn đánh giá ứng dụng thế nào?',
+  'feedback.send': 'Gửi phản hồi',
+  'feedback.error': 'Không gửi được phản hồi',
+
+  // Article Modal (split-panel layout)
+  'modal.close': 'Đóng',
+  'modal.originalContent': 'Nội dung gốc',
+  'modal.aiPanel': 'Phân tích AI',
+  'modal.readOnSource': 'Đọc tại nguồn',
+  'modal.noContentAvailable': 'Nội dung bài viết đầy đủ không có sẵn. Vui lòng đọc tại nguồn gốc.',
+  'modal.paywalled': 'Bài viết này yêu cầu đăng ký trả phí.',
+  'modal.openOriginal': 'Mở bài viết gốc',
+  'modal.contentTab': 'Bài viết',
+  'modal.aiTab': 'AI',
+  'modal.switchToSplit': 'Xem song song',
+  'modal.switchToSingle': 'Xem đơn',
+  'modal.webView': 'Web',
+  'modal.readerView': 'Đọc',
+  'modal.loadingPage': 'Đang tải trang...',
+  'modal.iframeBlocked': 'Trang này chặn nhúng.',
+  'modal.tryWebView': 'Thử lại',
+
+  // Landing plan features (pricing section)
+  'plan.free.feat1': 'Bảng tin chưa đọc',
+  'plan.free.feat2': 'Điểm sức khỏe nguồn',
+  'plan.free.feat3': 'Đánh dấu & tìm kiếm',
+  'plan.free.feat4': '10 tóm tắt AI / tháng',
+  'plan.free.feat5': '5 câu hỏi Q&A / tháng',
+  'plan.free.feat6': 'Cá nhân hóa cơ bản',
+  'plan.pro.feat1': 'Tất cả trong Miễn phí',
+  'plan.pro.feat2': '100 tóm tắt AI / tháng',
+  'plan.pro.feat3': '50 câu hỏi Q&A / tháng',
+  'plan.pro.feat4': 'Tóm tắt đa chiều',
+  'plan.pro.feat5': 'Cá nhân hóa nâng cao',
+  'plan.pro.feat6': 'Truy cập NewsForge',
+  'plan.enterprise.feat1': 'Tất cả trong Plus',
+  'plan.enterprise.feat2': '500 tóm tắt AI / tháng',
+  'plan.enterprise.feat3': '200 câu hỏi Q&A / tháng',
+  'plan.enterprise.feat4': 'Tích hợp nguồn tùy chỉnh',
+  'plan.enterprise.feat5': 'Truy cập API',
+  'plan.enterprise.feat6': 'Hỗ trợ ưu tiên',
+
+  // Language toggle
+  'lang.switchToEnglish': 'Switch to English',
+  'lang.switchToVietnamese': 'Chuyển sang Tiếng Việt',
+
+  // Feed action menu (Google News style)
+  'feed.actionMenu': 'Thao tác khác',
+
+  // Topics (translatable)
+  'topic.AI': 'Trí tuệ nhân tạo',
+  'topic.Machine Learning': 'Học máy',
+  'topic.Robotics': 'Robot',
+  'topic.Healthcare': 'Y tế',
+  'topic.Finance': 'Tài chính',
+  'topic.Climate': 'Khí hậu',
+  'topic.Science': 'Khoa học',
+  'topic.Technology': 'Công nghệ',
+  'topic.Business': 'Kinh doanh',
+  'topic.Education': 'Giáo dục',
+  'topic.Security': 'An ninh',
+  'topic.Space': 'Vũ trụ',
+  'topic.Energy': 'Năng lượng',
+  'topic.Politics': 'Chính trị',
+  'topic.Startups': 'Khởi nghiệp',
+  'topic.Gaming': 'Trò chơi',
+  'topic.Cryptocurrency': 'Tiền điện tử',
+  'topic.Social Media': 'Mạng xã hội',
+  'topic.Cloud Computing': 'Điện toán đám mây',
+  'topic.Data Science': 'Khoa học dữ liệu',
+  'topic.Mobile': 'Di động',
+  'topic.Open Source': 'Mã nguồn mở',
+  'topic.Privacy': 'Quyền riêng tư',
+  'topic.Sustainability': 'Phát triển bền vững',
+
+  // Login page error
+  'login.googleNotConfigured': 'Đăng nhập Google chưa được cấu hình trên máy chủ này.',
+
+  // Pricing page error
+  'pricing.checkoutFailed': 'Không tạo được thanh toán',
 }

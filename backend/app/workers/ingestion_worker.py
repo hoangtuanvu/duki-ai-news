@@ -1,6 +1,7 @@
 """Celery worker for feed ingestion."""
 
 import logging
+import celery.schedules
 from celery import Celery
 from app.config import settings
 
@@ -25,6 +26,7 @@ celery_app.conf.update(
 def ingest_source_task(self, source_id: str, latest_only: bool = True):
     """Fetch + dedup + store new articles for one source."""
     import asyncio
+
     asyncio.run(_ingest_source(source_id, latest_only=latest_only))
 
 
@@ -37,14 +39,18 @@ async def _ingest_source(source_id: str, *, latest_only: bool = True):
 
     async with AsyncSessionLocal() as db:
         try:
-            result = await db.execute(select(Source).where(Source.id == UUID(source_id)))
+            result = await db.execute(
+                select(Source).where(Source.id == UUID(source_id))
+            )
             source = result.scalar_one_or_none()
             if not source:
                 logger.error("Source %s not found", source_id)
                 return
 
             articles = await ingestion_service.ingest_source(
-                source, db, latest_only=latest_only,
+                source,
+                db,
+                latest_only=latest_only,
             )
             await db.commit()
             logger.info("Ingested %d articles from source %s", len(articles), source_id)
@@ -58,6 +64,7 @@ async def _ingest_source(source_id: str, *, latest_only: bool = True):
 def ingest_all_sources_task():
     """Ingest all active sources."""
     import asyncio
+
     asyncio.run(_ingest_all())
 
 
@@ -74,10 +81,89 @@ async def _ingest_all():
         ingest_source_task.delay(str(source.id), latest_only=True)
 
 
+@celery_app.task
+def send_daily_digest_task():
+    """Send daily news digest emails to all users with unseen articles."""
+    import asyncio
+
+    asyncio.run(_send_daily_digest())
+
+
+async def _send_daily_digest():
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select, desc
+    from app.database import AsyncSessionLocal
+    from app.models.user import User
+    from app.models.article import Article, ArticleStatus
+    from app.models.source import Source
+    from app.models.seen import UserArticleSeen
+    from app.services.email_service import send_news_digest_email
+
+    async with AsyncSessionLocal() as db:
+        users = (
+            (await db.execute(select(User).where(User.email_verified == True)))
+            .scalars()
+            .all()
+        )
+
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+
+        for user in users:
+            try:
+                # Get article IDs this user has already seen
+                seen_result = await db.execute(
+                    select(UserArticleSeen.article_id).where(
+                        UserArticleSeen.user_id == user.id
+                    )
+                )
+                seen_ids = {row[0] for row in seen_result.all()}
+
+                # Fetch unseen articles from the last 24 hours
+                query = (
+                    select(Article.id, Article.title, Article.trust_score, Source.name)
+                    .join(Source, Article.source_id == Source.id)
+                    .where(
+                        Article.is_deleted == False,
+                        Article.status == ArticleStatus.READY,
+                        Article.ingested_at >= cutoff,
+                    )
+                )
+                if seen_ids:
+                    query = query.where(Article.id.notin_(seen_ids))
+
+                query = query.order_by(desc(Article.trust_score)).limit(10)
+                result = await db.execute(query)
+                rows = result.all()
+
+                if not rows:
+                    continue
+
+                articles = [
+                    {
+                        "title": title or "Untitled",
+                        "source_name": source_name or "",
+                        "id": str(art_id),
+                        "trust_score": trust_score or 0,
+                    }
+                    for art_id, title, trust_score, source_name in rows
+                ]
+
+                await send_news_digest_email(user.email, user.name, articles)
+                logger.info(
+                    "Sent digest email to %s (%d articles)", user.email, len(articles)
+                )
+            except Exception as e:
+                logger.error("Failed to send digest to %s: %s", user.email, e)
+
+
 # Celery beat schedule
 celery_app.conf.beat_schedule = {
     "ingest-all-sources": {
         "task": "app.workers.ingestion_worker.ingest_all_sources_task",
         "schedule": settings.INGESTION_INTERVAL_MINUTES * 60,
+    },
+    "send-daily-digest": {
+        "task": "app.workers.ingestion_worker.send_daily_digest_task",
+        "schedule": celery.schedules.crontab(hour=7, minute=0),
     },
 }

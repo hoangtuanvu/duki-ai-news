@@ -667,4 +667,116 @@ export default {
   'verifyEmail.signIn': 'Sign in to your account',
   'verifyEmail.backToLogin': 'Back to sign in',
   'verifyEmail.requestNewLink': 'Sign in to request a new verification link.',
+
+  // Login Promo Banner
+  'loginPromo.unlock': 'Unlock your personalized feed',
+  'loginPromo.desc': 'Sign in for free to get AI-powered summaries, personalized recommendations, and sync across all your devices.',
+  'loginPromo.aiSummaries': 'AI Summaries',
+  'loginPromo.crossDevice': 'Cross-device sync',
+  'loginPromo.private': 'Private & secure',
+  'loginPromo.smartDigest': 'Smart Digest alerts',
+  'loginPromo.cta': 'Sign in free',
+
+  // Topic Filter
+  'topicFilter.all': 'All',
+  'topicFilter.scrollLeft': 'Scroll left',
+  'topicFilter.scrollRight': 'Scroll right',
+
+  // Reading Streak
+  'streak.dayLabels': 'M,T,W,T,F,S,S',
+  'streak.articles': 'articles',
+
+  // Feedback Widget
+  'feedback.title': 'Send Feedback',
+  'feedback.thankYou': 'Thank you for your feedback!',
+  'feedback.category': 'Category',
+  'feedback.cat_general': 'General',
+  'feedback.cat_bug': 'Bug',
+  'feedback.cat_feature': 'Feature',
+  'feedback.cat_content': 'Content',
+  'feedback.cat_ui': 'UI',
+  'feedback.subject': 'Subject',
+  'feedback.subjectPlaceholder': 'Brief description...',
+  'feedback.details': 'Details',
+  'feedback.detailsPlaceholder': 'Tell us more...',
+  'feedback.rating': 'How are you enjoying the app?',
+  'feedback.send': 'Send Feedback',
+  'feedback.error': 'Failed to send feedback',
+
+  // Article Modal (split-panel layout)
+  'modal.close': 'Close',
+  'modal.originalContent': 'Original Content',
+  'modal.aiPanel': 'AI Analysis',
+  'modal.readOnSource': 'Read on source',
+  'modal.noContentAvailable': 'Full article content is not available. Read on the original source.',
+  'modal.paywalled': 'This article is behind a paywall.',
+  'modal.openOriginal': 'Open original article',
+  'modal.contentTab': 'Article',
+  'modal.aiTab': 'AI',
+  'modal.switchToSplit': 'Split view',
+  'modal.switchToSingle': 'Single view',
+  'modal.webView': 'Web',
+  'modal.readerView': 'Reader',
+  'modal.loadingPage': 'Loading page...',
+  'modal.iframeBlocked': 'This site blocked embedding.',
+  'modal.tryWebView': 'Try again',
+
+  // Landing plan features (pricing section)
+  'plan.free.feat1': 'Unseen-first feed',
+  'plan.free.feat2': 'Source health scores',
+  'plan.free.feat3': 'Bookmarks & search',
+  'plan.free.feat4': '10 AI summaries / month',
+  'plan.free.feat5': '5 Q&A questions / month',
+  'plan.free.feat6': 'Basic personalization',
+  'plan.pro.feat1': 'Everything in Free',
+  'plan.pro.feat2': '100 AI summaries / month',
+  'plan.pro.feat3': '50 Q&A questions / month',
+  'plan.pro.feat4': 'Multi-angle summaries',
+  'plan.pro.feat5': 'Advanced personalization',
+  'plan.pro.feat6': 'NewsForge access',
+  'plan.enterprise.feat1': 'Everything in Plus',
+  'plan.enterprise.feat2': '500 AI summaries / month',
+  'plan.enterprise.feat3': '200 Q&A questions / month',
+  'plan.enterprise.feat4': 'Custom source integration',
+  'plan.enterprise.feat5': 'API access',
+  'plan.enterprise.feat6': 'Priority support',
+
+  // Language toggle
+  'lang.switchToEnglish': 'Switch to English',
+  'lang.switchToVietnamese': 'Chuyển sang Tiếng Việt',
+
+  // Feed action menu (Google News style)
+  'feed.actionMenu': 'More actions',
+
+  // Topics (translatable)
+  'topic.AI': 'AI',
+  'topic.Machine Learning': 'Machine Learning',
+  'topic.Robotics': 'Robotics',
+  'topic.Healthcare': 'Healthcare',
+  'topic.Finance': 'Finance',
+  'topic.Climate': 'Climate',
+  'topic.Science': 'Science',
+  'topic.Technology': 'Technology',
+  'topic.Business': 'Business',
+  'topic.Education': 'Education',
+  'topic.Security': 'Security',
+  'topic.Space': 'Space',
+  'topic.Energy': 'Energy',
+  'topic.Politics': 'Politics',
+  'topic.Startups': 'Startups',
+  'topic.Gaming': 'Gaming',
+  'topic.Cryptocurrency': 'Cryptocurrency',
+  'topic.Social Media': 'Social Media',
+  'topic.Cloud Computing': 'Cloud Computing',
+  'topic.Data Science': 'Data Science',
+  'topic.Mobile': 'Mobile',
+  'topic.Open Source': 'Open Source',
+  'topic.Privacy': 'Privacy',
+  'topic.Sustainability': 'Sustainability',
+
+  // Login page error
+  'login.googleNotConfigured': 'Google sign-in is not configured on this server.',
+
+  // Pricing page error
+  'pricing.checkoutFailed': 'Failed to create checkout',
 }

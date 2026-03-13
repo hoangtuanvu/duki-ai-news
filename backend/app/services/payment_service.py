@@ -224,9 +224,26 @@ async def handle_webhook_event(
             if user:
                 from app.services import usage_service
 
-                await usage_service.add_credits(user, credits_amount, db)
+                result_info = await usage_service.add_credits(user, credits_amount, db)
                 logger.info(
                     "Webhook: added %d credits to user %s",
                     credits_amount,
                     user.id,
                 )
+
+                # Send purchase confirmation email
+                try:
+                    from app.services.email_service import send_credits_purchase_email
+
+                    await send_credits_purchase_email(
+                        email=user.email,
+                        name=user.name,
+                        credits_added=credits_amount,
+                        total_credits=result_info["credits_balance"],
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "Failed to send credits purchase email to %s: %s",
+                        user.email,
+                        e,
+                    )

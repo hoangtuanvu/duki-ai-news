@@ -637,6 +637,9 @@ async def delete_account(
 
     uid = current_user.id
     # Delete related data (order matters for FK constraints)
+    from app.models.source import Source
+    from app.models.feedback import Feedback
+
     await db.execute(sa_delete(Bookmark).where(Bookmark.user_id == uid))
     await db.execute(sa_delete(UserArticleSeen).where(UserArticleSeen.user_id == uid))
     await db.execute(sa_delete(GenerationJob).where(GenerationJob.user_id == uid))
@@ -646,6 +649,13 @@ async def delete_account(
     )
     await db.execute(sa_delete(ReadingStreak).where(ReadingStreak.user_id == uid))
     await db.execute(sa_delete(Notification).where(Notification.user_id == uid))
+    await db.execute(sa_delete(Feedback).where(Feedback.user_id == uid))
+    # Detach or delete sources owned by this user
+    from sqlalchemy import update as sa_update
+
+    await db.execute(
+        sa_update(Source).where(Source.user_id == uid).values(user_id=None)
+    )
     # Delete the user
     await db.execute(sa_delete(User).where(User.id == uid))
     await db.flush()

@@ -10,11 +10,14 @@ Free users receive FREE_MONTHLY_CREDITS every month (auto-refilled).
 Users can purchase additional credit packages.
 """
 
+import logging
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.user import User, PlanTier
+
+logger = logging.getLogger(__name__)
 
 
 def _get_credit_cost(action: str) -> int:
@@ -98,6 +101,22 @@ async def deduct_credits(user: User, action: str, db: AsyncSession) -> dict:
         from app.services import notification_service
 
         await notification_service.create_usage_warning(user, action, db)
+
+        # Also send warning email
+        try:
+            from app.services.email_service import send_usage_warning_email
+
+            balance = user.credits_balance or 0
+            await send_usage_warning_email(
+                email=user.email,
+                name=user.name,
+                usage_type=action,
+                used=cost,
+                limit=balance + cost,
+                plan=user.plan or "free",
+            )
+        except Exception:
+            logger.warning("Failed to send usage warning email to %s", user.email)
 
     return {
         "credits_balance": user.credits_balance,

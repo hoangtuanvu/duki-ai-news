@@ -23,10 +23,16 @@ interface Plan {
   features: string[]
 }
 
+const DEFAULT_PLAN_FEATURE_KEYS: Record<string, string[]> = {
+  free: ['plan.free.feat1', 'plan.free.feat2', 'plan.free.feat3', 'plan.free.feat4', 'plan.free.feat5', 'plan.free.feat6'],
+  pro: ['plan.pro.feat1', 'plan.pro.feat2', 'plan.pro.feat3', 'plan.pro.feat4', 'plan.pro.feat5', 'plan.pro.feat6'],
+  enterprise: ['plan.enterprise.feat1', 'plan.enterprise.feat2', 'plan.enterprise.feat3', 'plan.enterprise.feat4', 'plan.enterprise.feat5', 'plan.enterprise.feat6'],
+}
+
 const DEFAULT_PLANS: Plan[] = [
-  { id: 'free', name: 'Free', price: 0, features: ['Unseen-first feed', 'Source health scores', 'Bookmarks & search', '10 AI summaries / month', '5 Q&A questions / month', 'Basic personalization'] },
-  { id: 'pro', name: 'Plus', price: 2.99, features: ['Everything in Free', '100 AI summaries / month', '50 Q&A questions / month', 'Multi-angle summaries', 'Advanced personalization', 'NewsForge access'] },
-  { id: 'enterprise', name: 'Pro', price: 5.99, features: ['Everything in Plus', '500 AI summaries / month', '200 Q&A questions / month', 'Custom source integration', 'API access', 'Priority support'] },
+  { id: 'free', name: 'Free', price: 0, features: [] },
+  { id: 'pro', name: 'Plus', price: 2.99, features: [] },
+  { id: 'enterprise', name: 'Pro', price: 5.99, features: [] },
 ]
 
 const PLAN_DISPLAY: Record<string, string> = { free: 'Free', pro: 'Plus', enterprise: 'Pro' }
@@ -105,7 +111,7 @@ export default function LandingPage() {
               <button
                 onClick={() => i18n.changeLanguage(i18n.language === 'vi' ? 'en' : 'vi')}
                 className="lp-lang-toggle"
-                title={i18n.language === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
+                title={i18n.language === 'vi' ? t('lang.switchToEnglish') : t('lang.switchToVietnamese')}
               >
                 <Globe className="w-4 h-4" />
                 <span>{i18n.language === 'vi' ? 'EN' : 'VI'}</span>

@@ -57,7 +57,7 @@ export default function TopicPulse({ topics, onSelectTopic }: TopicPulseProps) {
                                     fontSize: `${size}rem`,
                                     padding: `${0.25 + intensity * 0.15}rem ${0.5 + intensity * 0.25}rem`,
                                 }}
-                                title={`${topic.name}: ${topic.article_count} articles`}
+                                title={`${t(`topic.${topic.name}`, topic.name)}: ${topic.article_count} ${t('streak.articles')}`}
                             >
                                 {shouldPulse && (
                                     <span className="absolute inset-0 rounded-xl bg-[var(--color-ai-accent)]/10 animate-pulse" />
@@ -66,7 +66,7 @@ export default function TopicPulse({ topics, onSelectTopic }: TopicPulseProps) {
                                     className="relative font-medium text-[var(--color-text-primary)]"
                                     style={{ opacity }}
                                 >
-                                    {topic.name}
+                                    {t(`topic.${topic.name}`, topic.name)}
                                 </span>
                                 <span
                                     className="relative text-[0.7em] font-bold text-[var(--color-ai-accent)]"

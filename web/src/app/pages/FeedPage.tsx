@@ -14,7 +14,7 @@ import {
   Bookmark, BookmarkCheck, Search, SlidersHorizontal,
   ArrowUpDown, Filter, X, CheckSquare, BookOpen, Image,
   ThumbsUp, ThumbsDown, Ban, Heart, ChevronDown, ChevronUp, Zap,
-  TrendingUp, Star, Newspaper
+  TrendingUp, Star, Newspaper, MoreVertical
 } from 'lucide-react'
 
 interface Article {
@@ -812,29 +812,9 @@ export default function FeedPage() {
                               : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
                               }`}
                             title={likedArticleIds.has(article.id) ? t('feed.likedNoted') : t('feed.moreLikeThis')}
-                            aria-label="More like this"
+                            aria-label={t('feed.moreLikeThis')}
                           >
                             <ThumbsUp className={`w-3.5 h-3.5 ${likedArticleIds.has(article.id) ? 'fill-current' : ''}`} />
-                          </button>
-
-                          {/* Dislike */}
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'less_like_this') }}
-                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-mid)] hover:bg-[var(--color-trust-mid)]/8 active:scale-90 transition-all duration-150"
-                            title={t('feed.lessLikeThis')}
-                            aria-label="Less like this"
-                          >
-                            <ThumbsDown className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Hide source */}
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'hide_source') }}
-                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 active:scale-90 transition-all duration-150"
-                            title={t('feed.hideSource')}
-                            aria-label="Hide source"
-                          >
-                            <Ban className="w-3.5 h-3.5" />
                           </button>
 
                           {/* Bookmark */}
@@ -845,20 +825,74 @@ export default function FeedPage() {
                               : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/6'
                               }`}
                             title={article.is_bookmarked ? t('feed.removeBookmark') : t('feed.bookmark')}
-                            aria-label={article.is_bookmarked ? 'Remove bookmark' : 'Bookmark'}
+                            aria-label={t('feed.bookmark')}
                           >
                             {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
                           </button>
 
-                          {/* Dismiss */}
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleMarkSeen(article.id) }}
-                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                            title={t('feed.dismiss')}
-                            aria-label="Dismiss article"
-                          >
-                            <EyeOff className="w-3.5 h-3.5" />
-                          </button>
+                          {/* More actions dropdown (Google News style) */}
+                          <div className="relative">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                const menuId = `action-menu-${article.id}`
+                                const el = document.getElementById(menuId)
+                                if (el) el.classList.toggle('hidden')
+                                // Close other open menus
+                                document.querySelectorAll('[data-action-menu]').forEach(m => {
+                                  if (m.id !== menuId) m.classList.add('hidden')
+                                })
+                              }}
+                              className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
+                              title={t('feed.actionMenu')}
+                              aria-label={t('feed.actionMenu')}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                            <div
+                              id={`action-menu-${article.id}`}
+                              data-action-menu
+                              className="hidden absolute right-0 bottom-full mb-1 z-30 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-xl py-1 overflow-hidden"
+                            >
+                              {/* Dislike */}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleFeedback(article, 'less_like_this')
+                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                              >
+                                <ThumbsDown className="w-3.5 h-3.5" />
+                                {t('feed.lessLikeThis')}
+                              </button>
+                              {/* Hide source */}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleFeedback(article, 'hide_source')
+                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                {t('feed.hideSource')}
+                              </button>
+                              <div className="border-t border-[var(--color-border)] my-1" />
+                              {/* Dismiss */}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleMarkSeen(article.id)
+                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                              >
+                                <EyeOff className="w-3.5 h-3.5" />
+                                {t('feed.dismiss')}
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     )}

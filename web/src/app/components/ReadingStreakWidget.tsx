@@ -37,7 +37,7 @@ export default function ReadingStreakWidget({ data }: ReadingStreakWidgetProps) 
 
     const { level, name: levelName, nextAt } = computeReadingLevel(data.total_articles_read)
     const progress = nextAt > 0 ? Math.min((data.total_articles_read / nextAt) * 100, 100) : 100
-    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+    const dayLabels = t('streak.dayLabels').split(',')
     const maxWeekly = Math.max(...data.weekly_activity, 1)
 
     return (
@@ -100,13 +100,13 @@ export default function ReadingStreakWidget({ data }: ReadingStreakWidgetProps) 
                                     <div key={i} className="flex-1 flex flex-col items-center gap-1">
                                         <div
                                             className={`w-full rounded-t-md transition-all ${isToday
-                                                    ? 'bg-[var(--color-ai-accent)]'
-                                                    : count > 0
-                                                        ? 'bg-[var(--color-ai-accent)]/40'
-                                                        : 'bg-[var(--color-border)]'
+                                                ? 'bg-[var(--color-ai-accent)]'
+                                                : count > 0
+                                                    ? 'bg-[var(--color-ai-accent)]/40'
+                                                    : 'bg-[var(--color-border)]'
                                                 }`}
                                             style={{ height: `${height}px` }}
-                                            title={`${dayLabels[i]}: ${count} articles`}
+                                            title={`${dayLabels[i]}: ${count} ${t('streak.articles')}`}
                                         />
                                         <span className={`text-[9px] ${isToday ? 'font-bold text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'}`}>
                                             {dayLabels[i]}
