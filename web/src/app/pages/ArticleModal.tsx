@@ -55,11 +55,11 @@ function TrustGauge({ score }: { score: number }) {
 
 function FormalizedSummary({ text }: { text: string }) {
     const sentences = text.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 10)
-    if (sentences.length <= 2) return <p className="text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>{text}</p>
+    if (sentences.length <= 2) return <p className="text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-sans)' }}>{text}</p>
     return (
         <ul className="space-y-2">
             {sentences.map((s, i) => (
-                <li key={i} className="flex gap-2 text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-serif)' }}>
+                <li key={i} className="flex gap-2 text-sm text-[var(--color-text-primary)]" style={{ lineHeight: '1.7', fontFamily: 'var(--font-sans)' }}>
                     <span className="text-[var(--color-ai-accent)] font-bold mt-0.5 shrink-0">•</span>
                     <span>{s.trim()}</span>
                 </li>
@@ -490,7 +490,7 @@ export default function ArticleModal() {
                                     </div>
 
                                     {/* Title */}
-                                    <h1 className="text-base font-bold text-[var(--color-text-primary)] leading-snug line-clamp-2" style={{ fontFamily: 'var(--font-serif)' }}>
+                                    <h1 className="text-base font-bold text-[var(--color-text-primary)] leading-snug line-clamp-2" style={{ fontFamily: 'var(--font-sans)' }}>
                                         {article.title || t('common.untitled')}
                                     </h1>
 
@@ -576,7 +576,7 @@ export default function ArticleModal() {
                                     {iframeView === 'reader' && (
                                         <div className="h-full overflow-y-auto">
                                             {article.plaintext ? (
-                                                <div className="px-6 py-5 max-w-none text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                                                <div className="px-6 py-5 max-w-none text-[var(--color-text-primary)]" style={{ fontFamily: 'var(--font-sans)' }}>
                                                     {article.thumbnail_url && (
                                                         <div className="rounded-xl overflow-hidden mb-5">
                                                             <img src={article.thumbnail_url} alt="" className="w-full h-40 object-cover" loading="lazy" />
@@ -670,7 +670,7 @@ export default function ArticleModal() {
                                                 <div className="py-3">
                                                     {streamingText ? (
                                                         <div>
-                                                            <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7]" style={{ fontFamily: 'var(--font-serif)' }}>
+                                                            <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7]" style={{ fontFamily: 'var(--font-sans)' }}>
                                                                 <Markdown>{streamingText}</Markdown>
                                                             </div>
                                                             <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
@@ -686,7 +686,7 @@ export default function ArticleModal() {
                                                 </div>
                                             ) : summaries[activeAngle] ? (
                                                 <div>
-                                                    <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                                                    <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-sans)' }}>
                                                         <Markdown>{summaries[activeAngle].text}</Markdown>
                                                     </div>
                                                     <div className="flex items-center justify-between mt-3 pt-3 border-t border-[var(--color-ai-accent)]/10">

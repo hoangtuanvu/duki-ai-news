@@ -76,7 +76,7 @@ function FormalizedSummary({ text, fontSize = 'medium' }: { text: string; fontSi
   return (
     <div
       className={`prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_ul]:space-y-1 [&_ol]:space-y-1 ${sizeClass} [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-['•'] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0`}
-      style={{ fontFamily: 'var(--font-serif)' }}
+      style={{ fontFamily: 'var(--font-sans)' }}
     >
       <Markdown>{text}</Markdown>
     </div>
@@ -590,7 +590,7 @@ export default function ArticlePage() {
             <div className="py-4">
               {streamingText ? (
                 <div>
-                  <div className={`prose max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-serif)' }}>
+                  <div className={`prose max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-sans)' }}>
                     <Markdown>{streamingText}</Markdown>
                   </div>
                   <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
@@ -607,7 +607,7 @@ export default function ArticlePage() {
             </div>
           ) : currentSummary ? (
             <div>
-              <div className={`prose max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-serif)' }}>
+              <div className={`prose max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-sans)' }}>
                 <Markdown>{currentSummary.text}</Markdown>
               </div>
               <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">

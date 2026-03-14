@@ -368,7 +368,7 @@ export default function NewsForgePage() {
               ) : (
                 <div
                   className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] [&_blockquote]:border-l-[var(--color-ai-accent)] [&_blockquote]:text-[var(--color-text-secondary)]"
-                  style={{ fontFamily: 'var(--font-serif)' }}
+                  style={{ fontFamily: 'var(--font-sans)' }}
                 >
                   <Markdown>{job.draft}</Markdown>
                 </div>
