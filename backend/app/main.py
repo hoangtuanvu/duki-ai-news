@@ -15,6 +15,8 @@ from app.api import (
     public,
     feedback,
     discovery,
+    agent,
+    trends,
 )
 from app.database import init_db, AsyncSessionLocal
 from app.config import settings
@@ -115,6 +117,24 @@ async def _notification_loop():
             logger.error("Notification loop error: %s", e)
 
 
+async def _trend_computation_loop():
+    """Periodic loop to compute trending topics — runs immediately, then every 2 hours."""
+    from app.services.agent_service import compute_trends
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                trends = await compute_trends(db)
+                await db.commit()
+                if trends:
+                    logger.info("Trend computation: %d topics updated", len(trends))
+                else:
+                    logger.info("Trend computation: no trending topics found")
+        except Exception as e:
+            logger.error("Trend computation loop error: %s", e)
+        await asyncio.sleep(7200)  # Every 2 hours
+
+
 async def _seed_discovery_pool():
     """Seed the source discovery pool on startup (idempotent)."""
     from app.services.discovery_service import seed_discovery_pool
@@ -163,15 +183,22 @@ async def lifespan(app: FastAPI):
     fetch_task = asyncio.create_task(_auto_fetch_loop())
     # Start notification scheduler
     notif_task = asyncio.create_task(_notification_loop())
+    # Start trend computation
+    trend_task = asyncio.create_task(_trend_computation_loop())
     yield
     fetch_task.cancel()
     notif_task.cancel()
+    trend_task.cancel()
     try:
         await fetch_task
     except asyncio.CancelledError:
         pass
     try:
         await notif_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await trend_task
     except asyncio.CancelledError:
         pass
 
@@ -208,6 +235,8 @@ app.include_router(
 app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
 app.include_router(feedback.router, prefix="/api/v1/feedback", tags=["Feedback"])
 app.include_router(discovery.router, prefix="/api/v1/discovery", tags=["Discovery"])
+app.include_router(agent.router, prefix="/api/v1/agent", tags=["Agent Chatbot"])
+app.include_router(trends.router, prefix="/api/v1/trends", tags=["Trends"])
 
 
 @app.get("/")

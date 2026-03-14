@@ -1,11 +1,11 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, PenTool, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2 } from 'lucide-react'
-import FeedbackWidget from './components/FeedbackWidget'
+import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot } from 'lucide-react'
+// FeedbackWidget moved to ProfilePage
 
 function notifTimeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime()
@@ -43,6 +43,7 @@ export default function Layout() {
   const { theme, setTheme } = useThemeStore()
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
@@ -177,16 +178,19 @@ export default function Layout() {
                 <NavLink to="/feeds" className={navLink} end>
                   <Newspaper className="w-4 h-4" /> {t('nav.feed')}
                 </NavLink>
+                <NavLink to="/trends" className={navLink}>
+                  <TrendingUp className="w-4 h-4" /> {t('nav.trends')}
+                </NavLink>
                 {user && (
                   <>
+                    <NavLink to="/agent" className={navLink}>
+                      <Bot className="w-4 h-4" /> {t('nav.agent')}
+                    </NavLink>
                     <NavLink to="/sources" className={navLink}>
                       <Rss className="w-4 h-4" /> {t('nav.sources')}
                     </NavLink>
                     <NavLink to="/bookmarks" className={navLink}>
                       <Bookmark className="w-4 h-4" /> {t('nav.saved')}
-                    </NavLink>
-                    <NavLink to="/newsforge" className={navLink}>
-                      <PenTool className="w-4 h-4" /> {t('nav.newsforge')}
                     </NavLink>
                   </>
                 )}
@@ -442,12 +446,13 @@ export default function Layout() {
         <div className="flex justify-around py-1.5">
           {(user ? [
             { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
+            { to: '/agent', icon: Bot, label: t('nav.agent') },
             { to: '/sources', icon: Rss, label: t('nav.sources') },
-            { to: '/bookmarks', icon: Bookmark, label: t('nav.saved') },
-            { to: '/newsforge', icon: PenTool, label: t('layout.forge') },
             { to: '/profile', icon: Settings, label: t('nav.settings') },
           ] : [
             { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
             { to: '/landing', icon: Zap, label: 'About' },
             { to: '/login', icon: LogOut, label: 'Sign in' },
           ]).map(({ to, icon: Icon, label, end }) => (
@@ -473,8 +478,19 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      {/* Feedback widget */}
-      <FeedbackWidget />
+      {/* Floating AI Agent button — auth users, not on /agent page */}
+      {user && !location.pathname.startsWith('/agent') && (
+        <button
+          onClick={() => navigate('/agent')}
+          title={t('layout.openAgent')}
+          className="fixed bottom-20 right-4 sm:bottom-8 sm:right-6 z-50 w-13 h-13 rounded-full bg-[var(--color-ai-accent)] text-white shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-150 flex items-center justify-center"
+          style={{ width: 52, height: 52 }}
+          aria-label={t('layout.openAgent')}
+        >
+          <Bot className="w-5 h-5" />
+        </button>
+      )}
+
     </div>
   )
 }

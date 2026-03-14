@@ -24,9 +24,14 @@ export interface UserInfo {
 interface AuthState {
   user: UserInfo | null
   setUser: (user: UserInfo | null) => void
+  updateCredits: (balance: number) => void
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: getStoredUser(),
   setUser: (user) => set({ user }),
+  updateCredits: (balance: number) =>
+    set((state) => ({
+      user: state.user ? { ...state.user, credits_balance: balance } : null,
+    })),
 }))

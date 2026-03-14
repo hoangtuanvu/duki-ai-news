@@ -69,7 +69,16 @@ export async function api(path: string, options: RequestInit = {}): Promise<any>
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || `API error: ${res.status}`)
+    const detail = body.detail
+    const message = typeof detail === 'string' ? detail : (detail?.message ?? `API error: ${res.status}`)
+    const err: any = new Error(message)
+    err.status = res.status
+    if (res.status === 429 && typeof detail === 'object') {
+      err.code = 'INSUFFICIENT_CREDITS'
+      err.credits_balance = detail?.credits_balance ?? 0
+      err.resets_at = detail?.resets_at ?? null
+    }
+    throw err
   }
   return res.json()
 }
@@ -706,4 +715,93 @@ export async function deleteAccount() {
 // NewsForge - delete generation job
 export async function deleteGenerationJob(jobId: string) {
   return api(`/api/v1/generation_jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' })
+}
+
+// ── Agent Chatbot ─────────────────────────────────────────────────────
+
+export async function sendAgentMessage(message: string, sessionId?: string, language = 'en') {
+  return api('/api/v1/agent/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, session_id: sessionId, language }),
+  })
+}
+
+export async function sendAgentMessageStream(
+  message: string,
+  sessionId: string | undefined,
+  language: string,
+  onChunk: (data: any) => void,
+  signal?: AbortSignal,
+) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = localStorage.getItem('accessToken')
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/v1/agent/chat/stream`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ message, session_id: sessionId, language }),
+    signal,
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const err: any = new Error(
+      (body?.detail as any)?.message || `Agent error: ${res.status}`,
+    )
+    if (res.status === 429) {
+      err.code = 'INSUFFICIENT_CREDITS'
+      err.credits_balance = (body?.detail as any)?.credits_balance ?? 0
+      err.resets_at = (body?.detail as any)?.resets_at ?? null
+    }
+    throw err
+  }
+  const reader = res.body?.getReader()
+  if (!reader) return
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      if (line.startsWith('data: ')) {
+        try {
+          const data = JSON.parse(line.slice(6))
+          onChunk(data)
+        } catch { /* skip invalid JSON */ }
+      }
+    }
+  }
+}
+
+export async function getAgentSessions(limit = 20, offset = 0) {
+  return api(`/api/v1/agent/sessions?limit=${limit}&offset=${offset}`)
+}
+
+export async function getAgentSessionMessages(sessionId: string) {
+  return api(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}/messages`)
+}
+
+export async function deleteAgentSession(sessionId: string) {
+  return api(`/api/v1/agent/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
+}
+
+export async function getAgentSkills() {
+  return api('/api/v1/agent/skills')
+}
+
+// ── Trends ────────────────────────────────────────────────────────────
+
+export async function getTrends(limit = 10) {
+  return api(`/api/v1/trends/?limit=${limit}`)
+}
+
+export async function getTrendsSummary(limit = 10, language = 'en') {
+  return api(`/api/v1/trends/summary?limit=${limit}&language=${language}`)
+}
+
+export async function getTopicSummary(topic: string, language = 'en') {
+  return api(`/api/v1/trends/topic-summary?topic=${encodeURIComponent(topic)}&language=${language}`)
 }

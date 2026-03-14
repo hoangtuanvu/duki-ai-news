@@ -86,6 +86,12 @@ async def init_db():
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS summary_length_pref VARCHAR DEFAULT 'standard'",
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS highlight_keywords VARCHAR[] DEFAULT '{}'",
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS daily_reading_goal INTEGER DEFAULT 0",
+            # Agent Chatbot — chat_sessions & chat_messages tables (created by create_all)
+            # Trends table (created by create_all)
+            # Indexes for chat performance
+            "CREATE INDEX IF NOT EXISTS ix_chat_sessions_user ON chat_sessions (user_id, updated_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_chat_messages_session ON chat_messages (session_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_trends_score ON trends (score DESC)",
         ]
         for stmt in alter_statements:
             try:

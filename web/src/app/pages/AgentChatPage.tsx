@@ -1,0 +1,538 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { useAuthStore } from '../../store/authStore'
+import {
+  sendAgentMessageStream,
+  getAgentSessions,
+  getAgentSessionMessages,
+  deleteAgentSession,
+} from '../../lib/api'
+import {
+  MessageSquare,
+  Send,
+  Plus,
+  Trash2,
+  Loader2,
+  Bot,
+  User as UserIcon,
+  Sparkles,
+  Search,
+  TrendingUp,
+  Compass,
+  BookOpen,
+  ExternalLink,
+  ChevronLeft,
+  Clock,
+  PenTool,
+  Zap,
+  AlertTriangle,
+} from 'lucide-react'
+
+interface ChatMessage {
+  id?: string
+  role: 'user' | 'assistant'
+  content: string
+  skill_used?: string
+  references?: { id: string; title?: string; url?: string }[]
+  created_at?: string
+}
+
+interface ChatSession {
+  id: string
+  title: string
+  message_count: number
+  created_at?: string
+  updated_at?: string
+}
+
+/** Format a relative time string like "2h ago", "3d ago" */
+function timeAgo(dateStr?: string): string {
+  if (!dateStr) return ''
+  const diff = Date.now() - new Date(dateStr).getTime()
+  const mins = Math.floor(diff / 60000)
+  if (mins < 1) return 'now'
+  if (mins < 60) return `${mins}m`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 30) return `${days}d`
+  return `${Math.floor(days / 30)}mo`
+}
+
+const SKILL_ICONS: Record<string, React.ReactNode> = {
+  summarize: <BookOpen className="w-3.5 h-3.5" />,
+  research: <Search className="w-3.5 h-3.5" />,
+  trends: <TrendingUp className="w-3.5 h-3.5" />,
+  discover: <Compass className="w-3.5 h-3.5" />,
+  newsforge: <PenTool className="w-3.5 h-3.5" />,
+  general: <Sparkles className="w-3.5 h-3.5" />,
+}
+
+const SKILL_COLORS: Record<string, string> = {
+  summarize: 'bg-blue-500/10 text-blue-500',
+  research: 'bg-purple-500/10 text-purple-500',
+  trends: 'bg-orange-500/10 text-orange-500',
+  discover: 'bg-green-500/10 text-green-500',
+  newsforge: 'bg-pink-500/10 text-pink-500',
+  general: 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]',
+}
+
+const MARKDOWN_CLASSES = 'prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_a]:hover:underline [&_ul:not(.contains-task-list)]:list-none [&_ul:not(.contains-task-list)]:pl-0 [&_ul:not(.contains-task-list)>li]:flex [&_ul:not(.contains-task-list)>li]:gap-2 [&_ul:not(.contains-task-list)>li]:before:content-["•"] [&_ul:not(.contains-task-list)>li]:before:text-[var(--color-ai-accent)] [&_ul:not(.contains-task-list)>li]:before:font-bold [&_ul:not(.contains-task-list)>li]:before:shrink-0 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol>li]:leading-relaxed [&_ul]:space-y-1 [&_ol]:space-y-1 [&_h1]:text-base [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1 [&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-0.5 [&_code]:bg-[var(--color-surface)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)] [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)] [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--color-border)] [&_th]:bg-[var(--color-surface)] [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-[var(--color-border)] [&_td]:px-3 [&_td]:py-1.5 [&_td]:align-top [&_hr]:border-[var(--color-border)] [&_hr]:my-3'
+
+export default function AgentChatPage() {
+  const { t, i18n } = useTranslation()
+  const user = useAuthStore((s) => s.user)
+  const updateCredits = useAuthStore((s) => s.updateCredits)
+
+  // Chat state
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [input, setInput] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
+  const [currentSessionId, setCurrentSessionId] = useState<string | undefined>()
+  const [currentSkill, setCurrentSkill] = useState<string>('')
+  const [currentRefs, setCurrentRefs] = useState<any[]>([])
+
+  // Credits
+  const [creditsRemaining, setCreditsRemaining] = useState<number>(user?.credits_balance ?? 100)
+  const [insufficientCredits, setInsufficientCredits] = useState(false)
+
+  // Sessions sidebar
+  const [sessions, setSessions] = useState<ChatSession[]>([])
+  const [sessionsLoading, setSessionsLoading] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+
+  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  const language = i18n.language?.startsWith('vi') ? 'vi' : 'en'
+
+  // Load sessions on mount
+  useEffect(() => {
+    if (user) loadSessions()
+  }, [user])
+
+  // Auto-scroll to bottom
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  const loadSessions = async () => {
+    setSessionsLoading(true)
+    try {
+      const data = await getAgentSessions()
+      setSessions(Array.isArray(data) ? data : [])
+    } catch { /* ignore */ }
+    setSessionsLoading(false)
+  }
+
+  const loadSession = async (sessionId: string) => {
+    setCurrentSessionId(sessionId)
+    setCurrentSkill('')
+    setCurrentRefs([])
+    try {
+      const msgs = await getAgentSessionMessages(sessionId)
+      setMessages(Array.isArray(msgs) ? msgs : [])
+    } catch {
+      // Session exists but may have no messages yet — show empty chat
+      setMessages([])
+    }
+  }
+
+  const startNewChat = () => {
+    setMessages([])
+    setCurrentSessionId(undefined)
+    setCurrentSkill('')
+    setCurrentRefs([])
+    inputRef.current?.focus()
+  }
+
+  const handleDeleteSession = async (sid: string, e: React.MouseEvent) => {
+    e.stopPropagation()
+    try {
+      await deleteAgentSession(sid)
+      setSessions((prev) => prev.filter((s) => s.id !== sid))
+      if (currentSessionId === sid) startNewChat()
+    } catch { /* ignore */ }
+  }
+
+  const handleSend = useCallback(async () => {
+    const msg = input.trim()
+    if (!msg || isLoading) return
+
+    setInput('')
+    setIsLoading(true)
+    setCurrentSkill('')
+    setCurrentRefs([])
+    setInsufficientCredits(false)
+
+    // Add user message
+    const userMsg: ChatMessage = { role: 'user', content: msg }
+    setMessages((prev) => [...prev, userMsg])
+
+    // Add empty assistant message for streaming
+    const assistantMsg: ChatMessage = { role: 'assistant', content: '', skill_used: '' }
+    setMessages((prev) => [...prev, assistantMsg])
+
+    abortRef.current = new AbortController()
+
+    try {
+      await sendAgentMessageStream(
+        msg,
+        currentSessionId,
+        language,
+        (data) => {
+          if (data.type === 'skill') {
+            setCurrentSkill(data.skill)
+            if (data.session_id) {
+              setCurrentSessionId(data.session_id)
+              // Add new session to sidebar immediately
+              setSessions((prev) => {
+                if (prev.some((s) => s.id === data.session_id)) return prev
+                return [
+                  { id: data.session_id, title: msg, message_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+                  ...prev,
+                ]
+              })
+            }
+            setMessages((prev) => {
+              const updated = [...prev]
+              const last = updated[updated.length - 1]
+              if (last.role === 'assistant') {
+                last.skill_used = data.skill
+              }
+              return updated
+            })
+          } else if (data.type === 'references') {
+            setCurrentRefs(data.references || [])
+            setMessages((prev) => {
+              const updated = [...prev]
+              const last = updated[updated.length - 1]
+              if (last.role === 'assistant') {
+                last.references = data.references
+              }
+              return updated
+            })
+          } else if (data.type === 'content') {
+            setMessages((prev) => {
+              const updated = [...prev]
+              const last = updated[updated.length - 1]
+              if (last.role === 'assistant') {
+                last.content += data.content
+              }
+              return updated
+            })
+          } else if (data.type === 'credits') {
+            const remaining = data.credits_remaining ?? 0
+            setCreditsRemaining(remaining)
+            updateCredits(remaining)
+          } else if (data.type === 'done') {
+            if (data.session_id) setCurrentSessionId(data.session_id)
+            // Update session title and count in sidebar
+            if (data.session_id) {
+              setSessions((prev) =>
+                prev.map((s) =>
+                  s.id === data.session_id
+                    ? { ...s, title: data.session_title || s.title, message_count: (s.message_count || 0) + (s.message_count === 1 ? 1 : 2), updated_at: new Date().toISOString() }
+                    : s
+                )
+              )
+            }
+          }
+        },
+        abortRef.current.signal,
+      )
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        if (err.code === 'INSUFFICIENT_CREDITS') {
+          setInsufficientCredits(true)
+          setCreditsRemaining(err.credits_balance ?? 0)
+          // Remove the empty assistant placeholder
+          setMessages((prev) => {
+            const updated = [...prev]
+            const last = updated[updated.length - 1]
+            if (last.role === 'assistant' && !last.content) {
+              updated.pop()
+            }
+            return updated
+          })
+        } else {
+          setMessages((prev) => {
+            const updated = [...prev]
+            const last = updated[updated.length - 1]
+            if (last.role === 'assistant' && !last.content) {
+              last.content = t('agent.errorMessage')
+            }
+            return updated
+          })
+        }
+      }
+    }
+
+    setIsLoading(false)
+  }, [input, isLoading, currentSessionId, language, t])
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSend()
+    }
+  }
+
+  const quickPrompts = [
+    { label: t('agent.quickSummarize'), icon: <BookOpen className="w-4 h-4" />, prompt: t('agent.promptSummarize') },
+    { label: t('agent.quickTrends'), icon: <TrendingUp className="w-4 h-4" />, prompt: t('agent.promptTrends') },
+    { label: t('agent.quickDiscover'), icon: <Compass className="w-4 h-4" />, prompt: t('agent.promptDiscover') },
+    { label: t('agent.quickResearch'), icon: <Search className="w-4 h-4" />, prompt: t('agent.promptResearch') },
+    { label: t('agent.quickCompose'), icon: <PenTool className="w-4 h-4" />, prompt: t('agent.promptCompose') },
+  ]
+
+  return (
+    <div className="flex -mx-4 sm:-mx-6 -mt-6 -mb-24 sm:-mb-8 h-[calc(100vh-3.5rem)] overflow-hidden">
+      {/* Sessions sidebar */}
+      {sidebarOpen && (
+        <aside className="w-64 border-r border-[var(--color-border)] bg-[var(--color-surface)] flex flex-col shrink-0">
+          <div className="p-3 border-b border-[var(--color-border)]">
+            <button
+              onClick={startNewChat}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-ai-accent)] text-white text-sm font-medium hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              {t('agent.newChat')}
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+            {sessionsLoading ? (
+              <div className="flex items-center justify-center py-8 text-[var(--color-text-tertiary)]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+              </div>
+            ) : sessions.length === 0 ? (
+              <p className="text-xs text-[var(--color-text-tertiary)] text-center py-8">
+                {t('agent.noSessions')}
+              </p>
+            ) : (
+              sessions.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => loadSession(s.id)}
+                  className={`w-full flex items-start gap-2 px-3 py-2.5 rounded-lg text-left text-sm transition-colors group ${currentSessionId === s.id
+                    ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                    : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
+                    }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0">
+                    <span className="block truncate">{s.title}</span>
+                    <span className="flex items-center gap-1.5 text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
+                      <Clock className="w-2.5 h-2.5" />
+                      {timeAgo(s.updated_at || s.created_at)}
+                      <span className="mx-0.5">·</span>
+                      {s.message_count} {s.message_count === 1 ? 'msg' : 'msgs'}
+                    </span>
+                  </div>
+                  <button
+                    onClick={(e) => handleDeleteSession(s.id, e)}
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-[var(--color-trust-low)]/10 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-all shrink-0"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Main chat area */}
+      <main className="flex-1 flex flex-col min-w-0">
+        {/* Header */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-card)]/50">
+          <button
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors"
+          >
+            {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
+          </button>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+              <Bot className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" />
+            </div>
+            <div>
+              <h1 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('agent.title')}</h1>
+              <p className="text-xs text-[var(--color-text-tertiary)]">{t('agent.subtitle')}</p>
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {currentSkill && (
+              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${SKILL_COLORS[currentSkill] || SKILL_COLORS.general}`}>
+                {SKILL_ICONS[currentSkill] || SKILL_ICONS.general}
+                {t(`agent.skill.${currentSkill}`)}
+              </div>
+            )}
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-xs text-[var(--color-text-tertiary)]">
+              <Zap className="w-3 h-3" />
+              <span>{creditsRemaining}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+          {messages.length === 0 ? (
+            /* Empty state — quick prompts */
+            <div className="flex flex-col items-center justify-center h-full gap-8">
+              <div className="text-center space-y-3">
+                <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto">
+                  <Bot className="w-8 h-8 text-[var(--color-ai-accent)]" />
+                </div>
+                <h2 className="text-xl font-bold text-[var(--color-text-primary)]">{t('agent.welcomeTitle')}</h2>
+                <p className="text-sm text-[var(--color-text-secondary)] max-w-md">{t('agent.welcomeDescription')}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg w-full">
+                {quickPrompts.map((qp, i) => (
+                  <button
+                    key={i}
+                    onClick={() => { setInput(qp.prompt); inputRef.current?.focus() }}
+                    className="flex items-center gap-3 p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all text-left group"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center text-[var(--color-ai-accent)] group-hover:bg-[var(--color-ai-accent)]/20 transition-colors shrink-0">
+                      {qp.icon}
+                    </div>
+                    <span className="text-sm text-[var(--color-text-secondary)] group-hover:text-[var(--color-text-primary)] transition-colors">{qp.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            /* Chat messages */
+            messages.map((msg, idx) => (
+              <div key={idx} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : ''}`}>
+                {msg.role === 'assistant' && (
+                  <div className="w-7 h-7 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0 mt-0.5">
+                    <Bot className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                  </div>
+                )}
+                <div className={`max-w-[75%] ${msg.role === 'user' ? 'order-first' : ''}`}>
+                  {/* Skill badge */}
+                  {msg.role === 'assistant' && msg.skill_used && (
+                    <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium mb-1.5 ${SKILL_COLORS[msg.skill_used] || SKILL_COLORS.general}`}>
+                      {SKILL_ICONS[msg.skill_used] || SKILL_ICONS.general}
+                      {t(`agent.skill.${msg.skill_used}`)}
+                    </div>
+                  )}
+                  {/* Message bubble */}
+                  <div className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${msg.role === 'user'
+                    ? 'bg-[var(--color-ai-accent)] text-white rounded-br-md'
+                    : 'bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-bl-md'
+                    }`}>
+                    {msg.role === 'assistant' ? (
+                      msg.content ? (
+                        <div className={MARKDOWN_CLASSES}>
+                          <Markdown remarkPlugins={[remarkGfm]}>{msg.content}</Markdown>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 text-[var(--color-text-tertiary)]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span className="text-xs">{t('agent.thinking')}</span>
+                        </div>
+                      )
+                    ) : (
+                      <span>{msg.content}</span>
+                    )}
+                  </div>
+                  {/* Open in NewsForge button for newsforge drafts */}
+                  {msg.role === 'assistant' && msg.skill_used === 'newsforge' && msg.content && (
+                    <a
+                      href="/newsforge"
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-500/10 text-pink-500 border border-pink-500/20 text-xs font-medium hover:bg-pink-500/20 transition-colors"
+                    >
+                      <PenTool className="w-3.5 h-3.5" />
+                      {t('agent.openInNewsForge')}
+                    </a>
+                  )}
+                  {/* References */}
+                  {msg.role === 'assistant' && msg.references && msg.references.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      <p className="text-[10px] font-medium text-[var(--color-text-tertiary)] uppercase tracking-wider">
+                        {t('agent.sources')}
+                      </p>
+                      {msg.references.slice(0, 5).map((ref, ri) => (
+                        <a
+                          key={ri}
+                          href={ref.url || `/article/${ref.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)] hover:underline truncate"
+                        >
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{ref.title || 'Source'}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {msg.role === 'user' && (
+                  <div className="w-7 h-7 rounded-lg bg-[var(--color-text-primary)]/10 flex items-center justify-center shrink-0 mt-0.5">
+                    <UserIcon className="w-4 h-4 text-[var(--color-text-primary)]" />
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+          {/* Insufficient credits banner */}
+          {insufficientCredits && (
+            <div className="flex items-start gap-3 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10">
+              <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('agent.insufficientCredits')}</p>
+                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">{t('agent.insufficientCreditsDesc')}</p>
+              </div>
+              <a
+                href="/settings/billing"
+                className="text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-500 text-white hover:bg-amber-600 transition-colors shrink-0"
+              >
+                {t('agent.upgradeForCredits')}
+              </a>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Input */}
+        <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-card)]/50 p-4">
+          <div className="max-w-3xl mx-auto flex gap-2">
+            <div className="flex-1 relative">
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder={t('agent.inputPlaceholder')}
+                rows={1}
+                className="w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 pr-12 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:border-[var(--color-ai-accent)] focus:ring-1 focus:ring-[var(--color-ai-accent)]/30 transition-colors"
+                style={{ maxHeight: '120px' }}
+                onInput={(e) => {
+                  const target = e.target as HTMLTextAreaElement
+                  target.style.height = 'auto'
+                  target.style.height = Math.min(target.scrollHeight, 120) + 'px'
+                }}
+              />
+            </div>
+            <button
+              onClick={handleSend}
+              disabled={!input.trim() || isLoading}
+              className="w-11 h-11 rounded-xl bg-[var(--color-ai-accent)] text-white flex items-center justify-center hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors self-end shrink-0"
+            >
+              {isLoading ? <Loader2 className="w-4.5 h-4.5 animate-spin" /> : <Send className="w-4.5 h-4.5" />}
+            </button>
+          </div>
+          <p className="text-[10px] text-[var(--color-text-tertiary)] text-center mt-2">
+            {t('agent.disclaimer')}
+          </p>
+        </div>
+      </main>
+    </div>
+  )
+}

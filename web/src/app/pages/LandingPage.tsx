@@ -4,14 +4,14 @@ import { useAuthStore } from '../../store/authStore'
 import { useTranslation } from 'react-i18next'
 import {
   Eye, Sparkles, Shield, PenTool, Globe,
-  MessageCircle, Newspaper, ArrowRight,
+  MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot,
 } from 'lucide-react'
 
 // ─── Static data ──────────────────────────────────────────────
 
-const FEATURE_ICONS = [Eye, Sparkles, Shield, PenTool, Globe, MessageCircle]
+const FEATURE_ICONS = [Eye, Sparkles, Shield, TrendingUp, Bot, PenTool, Globe, MessageCircle]
 const FEATURE_KEYS = [
-  'unseenFeed', 'multiAngle', 'trustScoring', 'newsforge', 'sourceDiscovery', 'articleQA',
+  'unseenFeed', 'multiAngle', 'trustScoring', 'trends', 'aiAgent', 'newsforge', 'sourceDiscovery', 'articleQA',
 ]
 
 // ─── Component ────────────────────────────────────────────────

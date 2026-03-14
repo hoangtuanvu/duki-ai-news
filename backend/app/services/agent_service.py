@@ -1,0 +1,1034 @@
+"""Agent service — multi-turn chatbot with pluggable skills.
+
+Skills:
+  - summarize: Summarise recent news on a topic
+  - research: Answer questions using article knowledge base
+  - discover: Suggest new topics based on reading history
+  - trends: Detect and explain trending topics
+  - general: Free-form conversation about news
+"""
+
+import json
+import logging
+from datetime import datetime, timezone, timedelta
+from typing import Optional, AsyncIterator
+from collections import Counter
+
+from openai import AsyncOpenAI
+from sqlalchemy import select, func, desc
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models.article import Article, ArticleStatus
+from app.models.chat import ChatSession, ChatMessage, ChatRole
+from app.models.trend import Trend
+
+logger = logging.getLogger(__name__)
+
+client = (
+    AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+)
+
+LANGUAGE_NAMES: dict[str, str] = {
+    "en": "English",
+    "vi": "Vietnamese",
+    "zh": "Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+}
+
+SKILL_DESCRIPTIONS = {
+    "summarize": "Summarise recent news on a topic",
+    "research": "Answer questions using the article knowledge base",
+    "discover": "Suggest new topics & sources based on reading patterns",
+    "trends": "Detect and explain trending topics",
+    "newsforge": "Write or compose a news article / editorial draft",
+    "general": "General news assistant conversation",
+}
+
+# ── Router: classify user intent into a skill ────────────────────────
+
+ROUTER_SYSTEM = """You are a skill router for a news AI assistant. Given the user message, classify the intent into exactly one skill.
+Available skills:
+- summarize: User wants a summary or overview of news on a SPECIFIC topic and/or timeframe (e.g. "What happened with AI this week?", "Summarise tech news", "Điều gì đã xảy ra với X tuần này?")
+- research: User asks a specific factual question about news events, wanting detailed analysis with sources (e.g. "Why is Nvidia stock rising?", "How does the new EU AI Act affect startups?")
+- discover: User wants topic/source recommendations based on their interests
+- trends: User asks ONLY about what topics are currently trending or popular in GENERAL, without specifying a particular topic (e.g. "What's trending?", "What are the hot topics?", "Xu hướng nào đang nổi bật?")
+- newsforge: User wants to WRITE, COMPOSE, or DRAFT a news article or editorial piece (e.g. "Write an article about...", "Draft a news story on...", "Compose an editorial about...", "Viết bài về...")
+- general: Anything else (greetings, meta-questions, preferences)
+
+IMPORTANT: If the user asks "what happened with <topic>?" or "tell me about <topic> this week", that is "summarize" NOT "trends".
+"trends" is ONLY for questions about overall popularity rankings without a specific topic focus.
+"newsforge" is ONLY when the user explicitly wants to create/write/compose an article or editorial draft.
+
+Return JSON: {"skill": "<skill_name>", "topic": "<extracted topic or null>"}"""
+
+
+async def _route_skill(message: str) -> tuple[str, Optional[str]]:
+    """Classify user message into a skill + optional topic."""
+    if not client:
+        return "general", None
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": ROUTER_SYSTEM},
+                {"role": "user", "content": message},
+            ],
+            temperature=0.0,
+            max_tokens=100,
+            response_format={"type": "json_object"},
+        )
+        data = json.loads(resp.choices[0].message.content or "{}")
+        skill = data.get("skill", "general")
+        if skill not in SKILL_DESCRIPTIONS:
+            skill = "general"
+        return skill, data.get("topic")
+    except Exception as e:
+        logger.warning("Skill router error: %s", e)
+        return "general", None
+
+
+# ── Skill implementations ────────────────────────────────────────────
+
+
+async def _skill_summarize(
+    topic: Optional[str], db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Summarise recent articles matching a topic."""
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    q = (
+        select(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(50)
+    )
+    result = await db.execute(q)
+    articles = result.scalars().all()
+
+    if topic:
+        topic_lower = topic.lower()
+        filtered = [
+            a
+            for a in articles
+            if (a.title and topic_lower in a.title.lower())
+            or (a.topics and any(topic_lower in t.lower() for t in a.topics))
+        ]
+        articles = filtered or articles[:10]
+    articles = articles[:15]
+
+    if not articles:
+        return (
+            f"No recent articles found on '{topic or 'any topic'}' in the last 7 days.",
+            [],
+        )
+
+    # Build context for LLM
+    refs = []
+    context_parts = []
+    for a in articles:
+        snippet = (a.plaintext or "")[:300]
+        context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
+        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+    context = "\n---\n".join(context_parts)
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "AI service unavailable.", refs
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        f"You are a news summarisation assistant. Summarise the key developments from the articles below. "
+                        f"Group related stories. Use **bold** for key facts. Use bullet points for clarity. Avoid Markdown tables — use bullet lists instead. "
+                        f"You MUST respond entirely in {lang_name}."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Topic: {topic or 'Latest news'}\n\nARTICLES:\n{context}",
+                },
+            ],
+            temperature=0.3,
+            max_tokens=800,
+        )
+        return resp.choices[0].message.content or "Could not generate summary.", refs
+    except Exception as e:
+        logger.warning("Summarize skill error: %s", e)
+        return "Error generating summary.", refs
+
+
+async def _skill_research(
+    question: str, topic: Optional[str], db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Answer a factual question using the article knowledge base."""
+    # Search articles by keyword match (title or plaintext)
+    search_term = topic or question
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    q = (
+        select(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(100)
+    )
+    result = await db.execute(q)
+    articles = result.scalars().all()
+
+    # Filter by relevance
+    search_lower = search_term.lower()
+    scored = []
+    for a in articles:
+        score = 0
+        if a.title and search_lower in a.title.lower():
+            score += 3
+        if a.topics and any(search_lower in t.lower() for t in a.topics):
+            score += 2
+        if a.plaintext and search_lower in a.plaintext[:2000].lower():
+            score += 1
+        if score > 0:
+            scored.append((score, a))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    relevant = [a for _, a in scored[:10]]
+
+    if not relevant:
+        relevant = articles[:5]
+
+    refs = []
+    context_parts = []
+    for a in relevant:
+        snippet = (a.plaintext or "")[:500]
+        context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
+        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+    context = "\n---\n".join(context_parts)
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "AI service unavailable.", refs
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a research assistant for a news platform. Answer the user's question based ONLY on the article context provided. "
+                        "Cite sources inline using [Article Title](url). If the information is insufficient, say so clearly. "
+                        f"Use **bold** for key facts. Use bullet lists and bold headings for structure. Avoid Markdown tables. Respond entirely in {lang_name}."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"QUESTION: {question}\n\nARTICLES:\n{context}",
+                },
+            ],
+            temperature=0.2,
+            max_tokens=800,
+        )
+        return resp.choices[0].message.content or "Could not find an answer.", refs
+    except Exception as e:
+        logger.warning("Research skill error: %s", e)
+        return "Error researching your question.", refs
+
+
+async def _skill_discover(
+    user_id, db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Suggest new topics based on the user's recent reading patterns."""
+    from app.models.seen import UserArticleSeen
+
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    q = (
+        select(Article.topics)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == user_id,
+            UserArticleSeen.seen_at >= since,
+        )
+    )
+    result = await db.execute(q)
+    rows = result.scalars().all()
+
+    topic_counts: Counter = Counter()
+    for topics in rows:
+        if topics:
+            for t in topics:
+                topic_counts[t] += 1
+
+    top_topics = [t for t, _ in topic_counts.most_common(10)]
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not top_topics:
+        return (
+            "I don't have enough reading history to make recommendations yet. Try reading a few articles first!",
+            [],
+        )
+
+    if not client:
+        return f"Based on your reading: {', '.join(top_topics)}", []
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a topic discovery assistant. Based on the user's reading interests, suggest 5-8 NEW related topics "
+                        "they might enjoy. For each suggestion, explain briefly why it connects to their interests. "
+                        f"Use bullet lists and bold headings for structure. Avoid Markdown tables. Respond entirely in {lang_name}."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"My top reading topics: {', '.join(top_topics)}",
+                },
+            ],
+            temperature=0.7,
+            max_tokens=600,
+        )
+        return resp.choices[0].message.content or "No suggestions available.", []
+    except Exception as e:
+        logger.warning("Discover skill error: %s", e)
+        return "Error generating topic suggestions.", []
+
+
+async def _skill_trends(
+    db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Detect and present current trending topics."""
+    # Compute trends from recent articles
+    since = datetime.now(timezone.utc) - timedelta(days=3)
+    q = (
+        select(Article.topics, Article.title, Article.id, Article.url)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(200)
+    )
+    result = await db.execute(q)
+    rows = result.all()
+
+    topic_counts: Counter = Counter()
+    topic_articles: dict[str, list[dict]] = {}
+    for topics, title, aid, url in rows:
+        if topics:
+            for t in topics:
+                topic_counts[t] += 1
+                if t not in topic_articles:
+                    topic_articles[t] = []
+                if len(topic_articles[t]) < 3:
+                    topic_articles[t].append(
+                        {"id": str(aid), "title": title, "url": url}
+                    )
+
+    trending = topic_counts.most_common(10)
+    if not trending:
+        return "No trending topics detected in the last 3 days.", []
+
+    refs = []
+    trend_text_parts = []
+    for topic, count in trending:
+        examples = topic_articles.get(topic, [])
+        refs.extend(examples)
+        titles = ", ".join(e["title"] or "Untitled" for e in examples[:2])
+        trend_text_parts.append(f"- **{topic}** ({count} articles) — e.g. {titles}")
+
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "**Trending Topics (last 3 days):**\n\n" + "\n".join(
+            trend_text_parts
+        ), refs
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a trend analyst. Present the trending news topics in an engaging, informative way. "
+                        "For each trend, explain why it's significant and what's driving the interest. "
+                        f"Use **bold** headings and bullet points for structure. Avoid Markdown tables. Respond entirely in {lang_name}."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"Trending topics:\n" + "\n".join(trend_text_parts),
+                },
+            ],
+            temperature=0.4,
+            max_tokens=800,
+        )
+        return resp.choices[0].message.content or "\n".join(trend_text_parts), refs
+    except Exception as e:
+        logger.warning("Trends skill error: %s", e)
+        return "**Trending Topics:**\n\n" + "\n".join(trend_text_parts), refs
+
+
+async def _skill_newsforge(
+    message: str, topic: Optional[str], db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Generate a news article draft based on the user's request."""
+    since = datetime.now(timezone.utc) - timedelta(days=14)
+    search_term = topic or message
+    q = (
+        select(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(80)
+    )
+    result = await db.execute(q)
+    articles = result.scalars().all()
+
+    # Score by relevance to the requested topic
+    if search_term:
+        search_lower = search_term.lower()
+        scored = []
+        for a in articles:
+            score = 0
+            if a.title and search_lower in a.title.lower():
+                score += 3
+            if a.topics and any(search_lower in t.lower() for t in a.topics):
+                score += 2
+            if a.plaintext and search_lower in a.plaintext[:2000].lower():
+                score += 1
+            if score > 0:
+                scored.append((score, a))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        articles = [a for _, a in scored[:8]] or articles[:5]
+    else:
+        articles = articles[:5]
+
+    refs = []
+    context_parts = []
+    for a in articles:
+        snippet = (a.plaintext or "")[:400]
+        context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
+        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+    context = "\n---\n".join(context_parts)
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "AI service unavailable.", refs
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a professional news writer. Write a well-structured news article or editorial draft "
+                        "based on the user's request and the source articles provided. "
+                        "Structure: 1) Compelling headline prefixed with '# ', 2) Lead paragraph, "
+                        "3) Well-organized body with subheadings, 4) Brief conclusion. "
+                        "Use **bold** for key facts. Cite sources inline where relevant. "
+                        f"Write entirely in {lang_name}. "
+                        "End with a separator line '---' and a note: '*Draft generated by NewsForge AI — open in NewsForge editor to refine.*'"
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"ARTICLE REQUEST: {message}\n\nSOURCE ARTICLES:\n{context}",
+                },
+            ],
+            temperature=0.5,
+            max_tokens=1200,
+        )
+        draft = resp.choices[0].message.content or "Could not generate article draft."
+        return draft, refs
+    except Exception as e:
+        logger.warning("NewsForge skill error: %s", e)
+        return "Error generating article draft.", refs
+
+
+async def _skill_general(
+    message: str, history: list[dict], language: str = "en"
+) -> tuple[str, list[dict]]:
+    """General conversational response."""
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "AI service is unavailable. Please configure your OpenAI API key.", []
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are DukiNews AI Assistant — a helpful, concise news companion. "
+                "You help users discover, understand, and explore news. "
+                "You can summarise news, answer research questions, suggest topics, and identify trends. "
+                "If the user asks to do something specific, suggest which skill they could use. "
+                f"Keep responses concise and informative. Respond in {lang_name}."
+            ),
+        },
+    ]
+    # Add recent history for context (last 10 messages)
+    for h in history[-10:]:
+        messages.append({"role": h["role"], "content": h["content"]})
+    messages.append({"role": "user", "content": message})
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=messages,
+            temperature=0.5,
+            max_tokens=500,
+        )
+        return resp.choices[
+            0
+        ].message.content or "I'm not sure how to help with that.", []
+    except Exception as e:
+        logger.warning("General skill error: %s", e)
+        return "Sorry, I encountered an error. Please try again.", []
+
+
+# ── Main chat handler ────────────────────────────────────────────────
+
+
+async def chat(
+    session_id,
+    user_id,
+    message: str,
+    db: AsyncSession,
+    language: str = "en",
+) -> dict:
+    """Process a user message: route to skill, execute, persist, return response."""
+    import uuid as _uuid
+
+    # Get or create session
+    if session_id:
+        result = await db.execute(
+            select(ChatSession).where(
+                ChatSession.id == session_id,
+                ChatSession.user_id == user_id,
+            )
+        )
+        session = result.scalar_one_or_none()
+        if not session:
+            raise ValueError("Chat session not found")
+    else:
+        session = ChatSession(user_id=user_id)
+        db.add(session)
+        await db.flush()
+
+    # Save user message
+    user_msg = ChatMessage(
+        session_id=session.id,
+        role=ChatRole.USER,
+        content=message,
+    )
+    db.add(user_msg)
+
+    # Route to skill
+    skill, topic = await _route_skill(message)
+
+    # Fetch conversation history for context
+    history_q = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session.id)
+        .order_by(ChatMessage.created_at)
+        .limit(20)
+    )
+    history_result = await db.execute(history_q)
+    history = [
+        {
+            "role": m.role.value if hasattr(m.role, "value") else m.role,
+            "content": m.content,
+        }
+        for m in history_result.scalars().all()
+    ]
+
+    # Execute skill
+    refs: list[dict] = []
+    if skill == "summarize":
+        response_text, refs = await _skill_summarize(topic, db, language)
+    elif skill == "research":
+        response_text, refs = await _skill_research(message, topic, db, language)
+    elif skill == "discover":
+        response_text, refs = await _skill_discover(user_id, db, language)
+    elif skill == "trends":
+        response_text, refs = await _skill_trends(db, language)
+    elif skill == "newsforge":
+        response_text, refs = await _skill_newsforge(message, topic, db, language)
+    else:
+        response_text, refs = await _skill_general(message, history, language)
+
+    # Save assistant response
+    assistant_msg = ChatMessage(
+        session_id=session.id,
+        role=ChatRole.ASSISTANT,
+        content=response_text,
+        skill_used=skill,
+        references=refs,
+    )
+    db.add(assistant_msg)
+
+    # Update session metadata
+    session.message_count = (session.message_count or 0) + 2
+    session.updated_at = datetime.now(timezone.utc)
+    # Auto-title from first user message
+    if session.title == "New conversation" and message:
+        session.title = message[:100]
+    if session.metadata_ is None:
+        session.metadata_ = {}
+
+    await db.flush()
+
+    return {
+        "session_id": str(session.id),
+        "message_id": str(assistant_msg.id),
+        "content": response_text,
+        "skill_used": skill,
+        "references": refs,
+        "session_title": session.title,
+    }
+
+
+async def chat_stream(
+    session_id,
+    user_id,
+    message: str,
+    db: AsyncSession,
+    language: str = "en",
+) -> AsyncIterator[str]:
+    """Stream a chat response. Yields SSE-formatted chunks."""
+    import uuid as _uuid
+
+    # Get or create session
+    if session_id:
+        result = await db.execute(
+            select(ChatSession).where(
+                ChatSession.id == session_id,
+                ChatSession.user_id == user_id,
+            )
+        )
+        session = result.scalar_one_or_none()
+        if not session:
+            yield f"data: {json.dumps({'error': 'Session not found'})}\n\n"
+            return
+    else:
+        session = ChatSession(user_id=user_id)
+        db.add(session)
+        await db.flush()
+
+    # Save user message
+    user_msg = ChatMessage(
+        session_id=session.id,
+        role=ChatRole.USER,
+        content=message,
+    )
+    db.add(user_msg)
+    await db.flush()
+
+    # Route to skill
+    skill, topic = await _route_skill(message)
+
+    # Send skill info
+    yield f"data: {json.dumps({'type': 'skill', 'skill': skill, 'session_id': str(session.id)})}\n\n"
+
+    # Build context based on skill
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    # For streaming, we use the general approach — collect context, then stream LLM
+    system_prompt = ""
+    user_prompt = message
+    refs: list[dict] = []
+
+    if skill == "summarize":
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+        q = (
+            select(Article)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= since,
+            )
+            .order_by(desc(Article.ingested_at))
+            .limit(50)
+        )
+        result = await db.execute(q)
+        articles = result.scalars().all()
+
+        if topic:
+            topic_lower = topic.lower()
+            filtered = [
+                a
+                for a in articles
+                if (a.title and topic_lower in a.title.lower())
+                or (a.topics and any(topic_lower in t.lower() for t in a.topics))
+            ]
+            articles = filtered or articles[:10]
+        articles = articles[:15]
+
+        context_parts = []
+        for a in articles:
+            context_parts.append(f"[{a.title}] ({a.url})\n{(a.plaintext or '')[:300]}")
+            refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+        system_prompt = f"You are a news summarisation assistant. Summarise the key developments. Group related stories. Use **bold** for key facts. Use bullet points. Avoid Markdown tables. Respond in {lang_name}."
+        user_prompt = (
+            f"Topic: {topic or 'Latest news'}\n\nARTICLES:\n"
+            + "\n---\n".join(context_parts)
+        )
+
+    elif skill == "research":
+        since = datetime.now(timezone.utc) - timedelta(days=30)
+        q = (
+            select(Article)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= since,
+            )
+            .order_by(desc(Article.ingested_at))
+            .limit(100)
+        )
+        result = await db.execute(q)
+        articles = result.scalars().all()
+        search_lower = (topic or message).lower()
+        scored = []
+        for a in articles:
+            score = 0
+            if a.title and search_lower in a.title.lower():
+                score += 3
+            if a.topics and any(search_lower in t.lower() for t in a.topics):
+                score += 2
+            if a.plaintext and search_lower in a.plaintext[:2000].lower():
+                score += 1
+            if score > 0:
+                scored.append((score, a))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        relevant = [a for _, a in scored[:10]] or articles[:5]
+
+        context_parts = []
+        for a in relevant:
+            context_parts.append(f"[{a.title}] ({a.url})\n{(a.plaintext or '')[:500]}")
+            refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+        system_prompt = f"You are a research assistant. Answer based ONLY on the articles provided. Cite sources. Use **bold** for key facts. Use bullet lists for structure. Avoid Markdown tables. Respond in {lang_name}."
+        user_prompt = f"QUESTION: {message}\n\nARTICLES:\n" + "\n---\n".join(
+            context_parts
+        )
+
+    elif skill == "trends":
+        since = datetime.now(timezone.utc) - timedelta(days=3)
+        q = (
+            select(Article.topics, Article.title, Article.id, Article.url)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= since,
+            )
+            .order_by(desc(Article.ingested_at))
+            .limit(200)
+        )
+        result = await db.execute(q)
+        rows = result.all()
+
+        topic_counts: Counter = Counter()
+        topic_articles: dict[str, list] = {}
+        for topics_, title, aid, url in rows:
+            if topics_:
+                for t in topics_:
+                    topic_counts[t] += 1
+                    if t not in topic_articles:
+                        topic_articles[t] = []
+                    if len(topic_articles[t]) < 3:
+                        topic_articles[t].append(
+                            {"id": str(aid), "title": title, "url": url}
+                        )
+
+        trending = topic_counts.most_common(10)
+        trend_parts = []
+        for t, c in trending:
+            exs = topic_articles.get(t, [])
+            refs.extend(exs)
+            titles = ", ".join(e["title"] or "Untitled" for e in exs[:2])
+            trend_parts.append(f"- **{t}** ({c} articles) — e.g. {titles}")
+
+        system_prompt = f"You are a trend analyst. Present the trending topics engagingly. Explain significance. Use **bold** headings and bullet points. Avoid Markdown tables. Respond in {lang_name}."
+        user_prompt = "Trending topics:\n" + "\n".join(trend_parts)
+
+    elif skill == "discover":
+        from app.models.seen import UserArticleSeen
+
+        since = datetime.now(timezone.utc) - timedelta(days=30)
+        q = (
+            select(Article.topics)
+            .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+            .where(
+                UserArticleSeen.user_id == user_id,
+                UserArticleSeen.seen_at >= since,
+            )
+        )
+        result = await db.execute(q)
+        rows = result.scalars().all()
+        tc: Counter = Counter()
+        for topics_ in rows:
+            if topics_:
+                for t in topics_:
+                    tc[t] += 1
+        top = [t for t, _ in tc.most_common(10)]
+        system_prompt = f"You are a topic discovery assistant. Suggest 5-8 NEW related topics. Explain connections. Use bullet lists and bold headings. Avoid Markdown tables. Respond in {lang_name}."
+        user_prompt = f"My top reading topics: {', '.join(top) if top else 'Not enough history yet'}"
+
+    elif skill == "newsforge":
+        # NewsForge generates long drafts — call skill directly and yield full content
+        draft_text, draft_refs = await _skill_newsforge(message, topic, db, language)
+        if draft_refs:
+            yield f"data: {json.dumps({'type': 'references', 'references': draft_refs[:10]})}\n\n"
+        yield f"data: {json.dumps({'type': 'content', 'content': draft_text})}\n\n"
+        # Save message
+        assistant_msg = ChatMessage(
+            session_id=session.id,
+            role=ChatRole.ASSISTANT,
+            content=draft_text,
+            skill_used=skill,
+            references=draft_refs[:10],
+        )
+        db.add(assistant_msg)
+        session.message_count = (session.message_count or 0) + 2
+        session.updated_at = datetime.now(timezone.utc)
+        if session.title == "New conversation" and message:
+            session.title = message[:100]
+        yield f"data: {json.dumps({'type': 'done', 'skill': skill, 'session_id': str(session.id), 'session_title': session.title})}\n\n"
+        return
+
+    else:
+        # General — include conversation history
+        history_q = (
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session.id)
+            .order_by(ChatMessage.created_at)
+            .limit(20)
+        )
+        history_result = await db.execute(history_q)
+        msgs = history_result.scalars().all()
+        system_prompt = f"You are DukiNews AI Assistant — a helpful, concise news companion. Respond in {lang_name}."
+        # We'll handle history differently for streaming
+        user_prompt = message
+
+    # Send refs before streaming content
+    if refs:
+        yield f"data: {json.dumps({'type': 'references', 'references': refs[:10]})}\n\n"
+
+    if not client:
+        yield f"data: {json.dumps({'type': 'content', 'content': 'AI service unavailable.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        return
+
+    # Stream the LLM response
+    full_response = []
+    try:
+        stream = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=0.3,
+            max_tokens=800,
+            stream=True,
+        )
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                text = chunk.choices[0].delta.content
+                full_response.append(text)
+                yield f"data: {json.dumps({'type': 'content', 'content': text})}\n\n"
+    except Exception as e:
+        logger.warning("Agent stream error: %s", e)
+        error_msg = "Error generating response."
+        full_response.append(error_msg)
+        yield f"data: {json.dumps({'type': 'content', 'content': error_msg})}\n\n"
+
+    # Save the complete response
+    response_text = "".join(full_response)
+    assistant_msg = ChatMessage(
+        session_id=session.id,
+        role=ChatRole.ASSISTANT,
+        content=response_text,
+        skill_used=skill,
+        references=refs[:10],
+    )
+    db.add(assistant_msg)
+    session.message_count = (session.message_count or 0) + 2
+    session.updated_at = datetime.now(timezone.utc)
+    if session.title == "New conversation" and message:
+        session.title = message[:100]
+
+    yield f"data: {json.dumps({'type': 'done', 'skill': skill, 'session_id': str(session.id), 'session_title': session.title})}\n\n"
+
+
+# ── Session management ───────────────────────────────────────────────
+
+
+async def get_sessions(
+    user_id, db: AsyncSession, limit: int = 20, offset: int = 0
+) -> list[dict]:
+    """List user's chat sessions, most recent first."""
+    q = (
+        select(ChatSession)
+        .where(ChatSession.user_id == user_id, ChatSession.is_archived == "false")
+        .order_by(desc(ChatSession.updated_at))
+        .offset(offset)
+        .limit(limit)
+    )
+    result = await db.execute(q)
+    sessions = result.scalars().all()
+    return [
+        {
+            "id": str(s.id),
+            "title": s.title,
+            "message_count": s.message_count,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+        }
+        for s in sessions
+    ]
+
+
+async def get_session_messages(
+    session_id, user_id, db: AsyncSession
+) -> list[dict] | None:
+    """Get all messages in a chat session. Returns None if session not found."""
+    # Verify ownership
+    result = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == user_id,
+        )
+    )
+    session = result.scalar_one_or_none()
+    if not session:
+        return None
+
+    q = (
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at)
+    )
+    result = await db.execute(q)
+    messages = result.scalars().all()
+    return [
+        {
+            "id": str(m.id),
+            "role": m.role.value if hasattr(m.role, "value") else m.role,
+            "content": m.content,
+            "skill_used": m.skill_used,
+            "references": m.references or [],
+            "created_at": m.created_at.isoformat() if m.created_at else None,
+        }
+        for m in messages
+    ]
+
+
+async def delete_session(session_id, user_id, db: AsyncSession) -> bool:
+    """Delete a chat session and its messages."""
+    result = await db.execute(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == user_id,
+        )
+    )
+    session = result.scalar_one_or_none()
+    if not session:
+        return False
+    await db.delete(session)
+    return True
+
+
+# ── Trend computation (for background task) ──────────────────────────
+
+
+async def compute_trends(db: AsyncSession) -> list[dict]:
+    """Compute trending topics from recent articles. Called periodically."""
+    since = datetime.now(timezone.utc) - timedelta(days=3)
+    q = (
+        select(
+            Article.topics, Article.title, Article.id, Article.url, Article.ingested_at
+        )
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(500)
+    )
+    result = await db.execute(q)
+    rows = result.all()
+
+    topic_counts: Counter = Counter()
+    topic_articles: dict[str, list] = {}
+    for topics, title, aid, url, ingested_at in rows:
+        if topics:
+            for t in topics:
+                topic_counts[t] += 1
+                if t not in topic_articles:
+                    topic_articles[t] = []
+                if len(topic_articles[t]) < 5:
+                    topic_articles[t].append(str(aid))
+
+    now = datetime.now(timezone.utc)
+    trends = []
+    for topic, count in topic_counts.most_common(20):
+        if count < 2:
+            continue
+        slug = topic.lower().strip().replace(" ", "-")
+        # Upsert trend
+        existing = await db.execute(select(Trend).where(Trend.topic_slug == slug))
+        trend = existing.scalar_one_or_none()
+        if trend:
+            trend.score = float(count)
+            trend.article_count = count
+            trend.article_ids = topic_articles.get(topic, [])
+            trend.window_start = since
+            trend.window_end = now
+        else:
+            trend = Trend(
+                topic=topic,
+                topic_slug=slug,
+                score=float(count),
+                article_count=count,
+                article_ids=topic_articles.get(topic, []),
+                window_start=since,
+                window_end=now,
+            )
+            db.add(trend)
+        trends.append(
+            {
+                "topic": topic,
+                "score": float(count),
+                "article_count": count,
+            }
+        )
+
+    return trends

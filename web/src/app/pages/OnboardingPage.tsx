@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import {
   Newspaper, ArrowRight, Sparkles, Check, X,
   Eye, Shield, BookMarked, Zap, MessageSquare, Plus, Globe,
+  TrendingUp, Bot,
 } from 'lucide-react'
 
 const STEP_COUNT = 5
@@ -40,6 +41,8 @@ const FEATURE_LIST = [
   { key: 'unseenFeed', Icon: Eye, color: 'text-blue-400', bg: 'bg-blue-400/10' },
   { key: 'multiAngle', Icon: Sparkles, color: 'text-purple-400', bg: 'bg-purple-400/10' },
   { key: 'trustScore', Icon: Shield, color: 'text-green-400', bg: 'bg-green-400/10' },
+  { key: 'trends', Icon: TrendingUp, color: 'text-orange-400', bg: 'bg-orange-400/10' },
+  { key: 'aiAgent', Icon: Bot, color: 'text-[var(--color-ai-accent)]', bg: 'bg-[var(--color-ai-accent)]/10' },
   { key: 'bookmarks', Icon: BookMarked, color: 'text-yellow-400', bg: 'bg-yellow-400/10' },
   { key: 'qa', Icon: MessageSquare, color: 'text-orange-400', bg: 'bg-orange-400/10' },
   { key: 'newsforge', Icon: Zap, color: 'text-red-400', bg: 'bg-red-400/10' },

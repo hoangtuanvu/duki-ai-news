@@ -10,6 +10,7 @@ import {
   Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle
 } from 'lucide-react'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
+import FeedbackWidget from '../components/FeedbackWidget'
 
 interface Preferences {
   preferred_topics: string[]
@@ -752,6 +753,9 @@ export default function ProfilePage() {
           </div>
         </div>
       )}
+
+      {/* Send Feedback */}
+      <FeedbackWidget />
     </div>
   )
 }

@@ -12,6 +12,8 @@ from app.models.subscription import UserSourceSubscription
 from app.models.reading_streak import ReadingStreak
 from app.models.feedback import Feedback
 from app.models.source_pool import SourcePool
+from app.models.chat import ChatSession, ChatMessage
+from app.models.trend import Trend
 
 __all__ = [
     "User",
@@ -28,4 +30,7 @@ __all__ = [
     "ReadingStreak",
     "Feedback",
     "SourcePool",
+    "ChatSession",
+    "ChatMessage",
+    "Trend",
 ]

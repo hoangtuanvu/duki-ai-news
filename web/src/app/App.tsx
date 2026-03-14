@@ -9,22 +9,23 @@ import FeedPage from './pages/FeedPage'
 import ArticlePage from './pages/ArticlePage'
 import ArticleModal from './pages/ArticleModal'
 import SourcesPage from './pages/SourcesPage'
-import NewsForgePage from './pages/NewsForgePage'
 import BookmarksPage from './pages/BookmarksPage'
 import ProfilePage from './pages/ProfilePage'
 import OnboardingPage from './pages/OnboardingPage'
 import AdminPage from './pages/AdminPage'
 import ContactPage from './pages/ContactPage'
+import AgentChatPage from './pages/AgentChatPage'
+import TrendsPage from './pages/TrendsPage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import PrivacyPage from './pages/PrivacyPage'
 import TermsPage from './pages/TermsPage'
 import Layout from './Layout'
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+/** Auth-only route — requires login but NOT onboarding. */
+function AuthOnlyRoute({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user)
   if (!user) return <Navigate to="/login" replace />
-  if (!user.onboarding_completed) return <Navigate to="/onboarding" replace />
   return <>{children}</>
 }
 
@@ -71,21 +72,23 @@ function AppRoutes() {
           {/* Feed + article are open to all */}
           <Route path="/feeds" element={<FeedPage />} />
           <Route path="/article/:id" element={<ArticlePage />} />
+          <Route path="/trends" element={<TrendsPage />} />
           {/* Pricing hidden — contact us page for business inquiries */}
           <Route path="/pricing" element={<ContactPage />} />
           <Route path="/contact" element={<ContactPage />} />
         </Route>
 
-        {/* Protected routes (require login) */}
+        {/* Protected routes (require login, skip onboarding check) */}
         <Route
           element={
-            <ProtectedRoute>
+            <AuthOnlyRoute>
               <Layout />
-            </ProtectedRoute>
+            </AuthOnlyRoute>
           }
         >
+          <Route path="/agent" element={<AgentChatPage />} />
           <Route path="/sources" element={<SourcesPage />} />
-          <Route path="/newsforge" element={<NewsForgePage />} />
+          <Route path="/newsforge" element={<Navigate to="/agent" replace />} />
           <Route path="/bookmarks" element={<BookmarksPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/admin" element={<AdminPage />} />
