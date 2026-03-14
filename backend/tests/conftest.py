@@ -38,6 +38,13 @@ def _make_user_pref(user_id=None, **kwargs):
     pref.embedding_sample_count = kwargs.get("embedding_sample_count", 0)
     pref.prefer_streaming = False
     pref.preferred_summary_language = kwargs.get("preferred_summary_language", "en")
+    pref.font_size = kwargs.get("font_size", "medium")
+    pref.content_density = kwargs.get("content_density", "comfortable")
+    pref.feed_layout = kwargs.get("feed_layout", "card")
+    pref.auto_mark_read_seconds = kwargs.get("auto_mark_read_seconds", 0)
+    pref.summary_length_pref = kwargs.get("summary_length_pref", "standard")
+    pref.highlight_keywords = kwargs.get("highlight_keywords", [])
+    pref.daily_reading_goal = kwargs.get("daily_reading_goal", 0)
     return pref
 
 

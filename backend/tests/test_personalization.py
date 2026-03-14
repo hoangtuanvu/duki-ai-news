@@ -468,3 +468,273 @@ async def test_dwell_time_long_updates_embedding():
 
     assert resp.status_code == 200
     assert update_called == [True]
+
+
+# ===========================================================================
+# Reading Preferences — GET & PUT round-trip tests
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_get_preferences_returns_reading_prefs():
+    """GET /preferences includes all reading preference fields with defaults."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/preferences")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["font_size"] == "medium"
+    assert data["content_density"] == "comfortable"
+    assert data["feed_layout"] == "card"
+    assert data["auto_mark_read_seconds"] == 0
+    assert data["summary_length_pref"] == "standard"
+    assert data["highlight_keywords"] == []
+    assert data["daily_reading_goal"] == 0
+
+
+@pytest.mark.asyncio
+async def test_update_font_size():
+    """PUT /preferences updates font_size correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"font_size": "large"},
+            )
+
+    assert resp.status_code == 200
+    assert pref.font_size == "large"
+    assert resp.json()["font_size"] == "large"
+
+
+@pytest.mark.asyncio
+async def test_update_content_density():
+    """PUT /preferences updates content_density correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"content_density": "compact"},
+            )
+
+    assert resp.status_code == 200
+    assert pref.content_density == "compact"
+
+
+@pytest.mark.asyncio
+async def test_update_feed_layout():
+    """PUT /preferences updates feed_layout correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"feed_layout": "magazine"},
+            )
+
+    assert resp.status_code == 200
+    assert pref.feed_layout == "magazine"
+
+
+@pytest.mark.asyncio
+async def test_update_auto_mark_read_seconds():
+    """PUT /preferences updates auto_mark_read_seconds correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"auto_mark_read_seconds": 5},
+            )
+
+    assert resp.status_code == 200
+    assert pref.auto_mark_read_seconds == 5
+
+
+@pytest.mark.asyncio
+async def test_update_summary_length_pref():
+    """PUT /preferences updates summary_length_pref correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"summary_length_pref": "detailed"},
+            )
+
+    assert resp.status_code == 200
+    assert pref.summary_length_pref == "detailed"
+
+
+@pytest.mark.asyncio
+async def test_update_highlight_keywords():
+    """PUT /preferences updates highlight_keywords and caps at 20."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    keywords = [f"kw{i}" for i in range(25)]  # 25 keywords, should be capped at 20
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"highlight_keywords": keywords},
+            )
+
+    assert resp.status_code == 200
+    assert len(pref.highlight_keywords) == 20  # capped
+
+
+@pytest.mark.asyncio
+async def test_update_daily_reading_goal():
+    """PUT /preferences updates daily_reading_goal correctly."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"daily_reading_goal": 10},
+            )
+
+    assert resp.status_code == 200
+    assert pref.daily_reading_goal == 10
+
+
+@pytest.mark.asyncio
+async def test_update_multiple_reading_prefs_at_once():
+    """PUT /preferences can update multiple reading prefs in one call."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={
+                    "font_size": "small",
+                    "content_density": "spacious",
+                    "feed_layout": "list",
+                    "auto_mark_read_seconds": 10,
+                    "summary_length_pref": "brief",
+                    "highlight_keywords": ["ai", "climate"],
+                    "daily_reading_goal": 5,
+                },
+            )
+
+    assert resp.status_code == 200
+    assert pref.font_size == "small"
+    assert pref.content_density == "spacious"
+    assert pref.feed_layout == "list"
+    assert pref.auto_mark_read_seconds == 10
+    assert pref.summary_length_pref == "brief"
+    assert pref.highlight_keywords == ["ai", "climate"]
+    assert pref.daily_reading_goal == 5
+    data = resp.json()
+    assert data["font_size"] == "small"
+    assert data["content_density"] == "spacious"
+    assert data["feed_layout"] == "list"
+
+
+@pytest.mark.asyncio
+async def test_update_auto_mark_read_rejects_negative():
+    """auto_mark_read_seconds < 0 should be rejected by validation."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"auto_mark_read_seconds": -1},
+            )
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_daily_goal_rejects_negative():
+    """daily_reading_goal < 0 should be rejected by validation."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"daily_reading_goal": -5},
+            )
+
+    assert resp.status_code == 422

@@ -38,6 +38,13 @@ async def get_preferences(
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
         preferred_summary_language=pref.preferred_summary_language or "en",
+        font_size=pref.font_size or "medium",
+        content_density=pref.content_density or "comfortable",
+        feed_layout=pref.feed_layout or "card",
+        auto_mark_read_seconds=pref.auto_mark_read_seconds or 0,
+        summary_length_pref=pref.summary_length_pref or "standard",
+        highlight_keywords=pref.highlight_keywords or [],
+        daily_reading_goal=pref.daily_reading_goal or 0,
     )
 
 
@@ -66,6 +73,20 @@ async def update_preferences(
         pref.prefer_streaming = body.prefer_streaming
     if body.preferred_summary_language is not None:
         pref.preferred_summary_language = body.preferred_summary_language
+    if body.font_size is not None:
+        pref.font_size = body.font_size
+    if body.content_density is not None:
+        pref.content_density = body.content_density
+    if body.feed_layout is not None:
+        pref.feed_layout = body.feed_layout
+    if body.auto_mark_read_seconds is not None:
+        pref.auto_mark_read_seconds = body.auto_mark_read_seconds
+    if body.summary_length_pref is not None:
+        pref.summary_length_pref = body.summary_length_pref
+    if body.highlight_keywords is not None:
+        pref.highlight_keywords = body.highlight_keywords[:20]
+    if body.daily_reading_goal is not None:
+        pref.daily_reading_goal = body.daily_reading_goal
 
     await db.flush()
 
@@ -78,6 +99,13 @@ async def update_preferences(
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
         preferred_summary_language=pref.preferred_summary_language or "en",
+        font_size=pref.font_size or "medium",
+        content_density=pref.content_density or "comfortable",
+        feed_layout=pref.feed_layout or "card",
+        auto_mark_read_seconds=pref.auto_mark_read_seconds or 0,
+        summary_length_pref=pref.summary_length_pref or "standard",
+        highlight_keywords=pref.highlight_keywords or [],
+        daily_reading_goal=pref.daily_reading_goal or 0,
     )
 
 
@@ -435,7 +463,9 @@ async def get_reading_streak(
     weekly = []
     for i in range(7):
         day = monday + timedelta(days=i)
-        day_start = datetime.combine(day, datetime.min.time()).replace(tzinfo=timezone.utc)
+        day_start = datetime.combine(day, datetime.min.time()).replace(
+            tzinfo=timezone.utc
+        )
         day_end = day_start + timedelta(days=1)
         count_result = await db.execute(
             select(func.count(UserArticleSeen.id)).where(
@@ -447,7 +477,9 @@ async def get_reading_streak(
         weekly.append(count_result.scalar() or 0)
 
     # Articles today
-    today_start = datetime.combine(today, datetime.min.time()).replace(tzinfo=timezone.utc)
+    today_start = datetime.combine(today, datetime.min.time()).replace(
+        tzinfo=timezone.utc
+    )
     today_result = await db.execute(
         select(func.count(UserArticleSeen.id)).where(
             UserArticleSeen.user_id == current_user.id,

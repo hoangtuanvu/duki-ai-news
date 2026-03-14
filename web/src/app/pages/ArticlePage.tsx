@@ -67,10 +67,15 @@ function TrustGauge({ score }: { score: number }) {
 }
 
 /** Render extractive summary with full markdown support (handles **bold**, lists, etc.) */
-function FormalizedSummary({ text }: { text: string }) {
+function FormalizedSummary({ text, fontSize = 'medium' }: { text: string; fontSize?: 'small' | 'medium' | 'large' }) {
+  const sizeClass = fontSize === 'small'
+    ? '[&_p]:text-xs [&_li]:text-xs'
+    : fontSize === 'large'
+      ? '[&_p]:text-base [&_li]:text-base'
+      : '[&_p]:text-sm [&_li]:text-sm'
   return (
     <div
-      className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_ul]:space-y-1 [&_ol]:space-y-1 [&_p]:text-sm [&_li]:text-sm [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-['•'] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0"
+      className={`prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_ul]:space-y-1 [&_ol]:space-y-1 ${sizeClass} [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-['•'] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0`}
       style={{ fontFamily: 'var(--font-serif)' }}
     >
       <Markdown>{text}</Markdown>
@@ -172,6 +177,12 @@ function SummaryActions({ text, title, articleId }: { text: string; title: strin
   )
 }
 
+const FONT_SIZE_CLASS = {
+  small: '[&_p]:text-xs [&_li]:text-xs [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs',
+  medium: '[&_p]:text-sm [&_li]:text-sm',
+  large: '[&_p]:text-base [&_li]:text-base [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base',
+} as const
+
 export default function ArticlePage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
@@ -179,6 +190,7 @@ export default function ArticlePage() {
   const user = useAuthStore((s) => s.user)
   const isAnon = !user
   const recordRead = useLocalPrefsStore((s) => s.recordRead)
+  const fontSize = useLocalPrefsStore((s) => s.fontSize)
   const [article, setArticle] = useState<ArticleData | null>(null)
   const [activeAngle, setActiveAngle] = useState<string>('summary')
   const [summaries, setSummaries] = useState<Record<string, SummaryData>>({})
@@ -224,7 +236,16 @@ export default function ArticlePage() {
 
   useEffect(() => {
     if (!id) return
+    // Reset all per-article state so navigating Read Next never shows stale data
     setLoading(true)
+    setSummaries({})
+    setRelatedArticles([])
+    setSuggestedQuestions([])
+    setQaMessages([])
+    setStreamingText('')
+    setSummaryError(false)
+    setActiveAngle('summary')
+    autoLoadedRef.current = false
     const articlePromise = isAnon ? getPublicArticle(id) : getArticle(id)
     const anchorPromise = isAnon ? Promise.resolve([]) : getArticleAnchors(id).catch(() => [])
     Promise.all([articlePromise, anchorPromise])
@@ -237,12 +258,18 @@ export default function ArticlePage() {
         if (!isAnon) {
           markSeen(id, 'web').catch(() => { })
           getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
-          getSuggestedQuestions(id, i18n.language?.startsWith('vi') ? 'vi' : 'en').then(setSuggestedQuestions).catch(() => { })
         }
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false))
   }, [id, isAnon])
+
+  // Reload suggested questions whenever article ID or summary language changes
+  // so the question prompts always match the selected AI summary language
+  useEffect(() => {
+    if (!id || isAnon) return
+    getSuggestedQuestions(id, summaryLang).then(setSuggestedQuestions).catch(() => { })
+  }, [id, summaryLang, isAnon])
 
   // Track dwell time for personalization
   const dwellStartRef = useRef<number>(Date.now())
@@ -563,7 +590,7 @@ export default function ArticlePage() {
             <div className="py-4">
               {streamingText ? (
                 <div>
-                  <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+                  <div className={`prose max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-serif)' }}>
                     <Markdown>{streamingText}</Markdown>
                   </div>
                   <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
@@ -580,7 +607,7 @@ export default function ArticlePage() {
             </div>
           ) : currentSummary ? (
             <div>
-              <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)]" style={{ fontFamily: 'var(--font-serif)' }}>
+              <div className={`prose max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-serif)' }}>
                 <Markdown>{currentSummary.text}</Markdown>
               </div>
               <div className="flex items-center justify-between mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
@@ -618,7 +645,7 @@ export default function ArticlePage() {
                     <FileText className="w-3.5 h-3.5" />
                     <span className="font-medium">{t('article.keyFacts')}</span>
                   </div>
-                  <FormalizedSummary text={article.extractive_summary} />
+                  <FormalizedSummary text={article.extractive_summary} fontSize={fontSize} />
                 </div>
               )}
             </div>
@@ -629,7 +656,7 @@ export default function ArticlePage() {
               <button onClick={() => loadSummary(activeAngle)} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.tryAgain')}</button>
               {article.extractive_summary && (
                 <div className="mt-4 pt-4 border-t border-[var(--color-ai-accent)]/10 text-left">
-                  <FormalizedSummary text={article.extractive_summary} />
+                  <FormalizedSummary text={article.extractive_summary} fontSize={fontSize} />
                 </div>
               )}
             </div>
@@ -639,7 +666,7 @@ export default function ArticlePage() {
                 <FileText className="w-3.5 h-3.5" />
                 <span className="font-medium">{t('article.keyFacts')}</span>
               </div>
-              <FormalizedSummary text={article.extractive_summary} />
+              <FormalizedSummary text={article.extractive_summary} fontSize={fontSize} />
               <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
                 <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>

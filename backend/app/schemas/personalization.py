@@ -12,6 +12,13 @@ class UserPreferenceResponse(BaseModel):
     min_trust_score: float = 0.0
     prefer_streaming: bool = False
     preferred_summary_language: str = "en"
+    font_size: str = "medium"
+    content_density: str = "comfortable"
+    feed_layout: str = "card"
+    auto_mark_read_seconds: int = 0
+    summary_length_pref: str = "standard"
+    highlight_keywords: list[str] = []
+    daily_reading_goal: int = 0
 
     class Config:
         from_attributes = True
@@ -26,6 +33,13 @@ class UserPreferenceUpdate(BaseModel):
     min_trust_score: Optional[float] = Field(None, ge=0.0, le=1.0)
     prefer_streaming: Optional[bool] = None
     preferred_summary_language: Optional[str] = None
+    font_size: Optional[str] = None
+    content_density: Optional[str] = None
+    feed_layout: Optional[str] = None
+    auto_mark_read_seconds: Optional[int] = Field(None, ge=0, le=300)
+    summary_length_pref: Optional[str] = None
+    highlight_keywords: Optional[list[str]] = None
+    daily_reading_goal: Optional[int] = Field(None, ge=0, le=100)
 
 
 class DwellTimeReport(BaseModel):

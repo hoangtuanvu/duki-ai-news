@@ -74,6 +74,14 @@ async def init_db():
             "ALTER TABLE feedback ALTER COLUMN user_id DROP NOT NULL",
             # Credits-based pricing columns
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS credits_balance INTEGER DEFAULT 0",
+            # Reading preference columns (2026-03-14)
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS font_size VARCHAR DEFAULT 'medium'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS content_density VARCHAR DEFAULT 'comfortable'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS feed_layout VARCHAR DEFAULT 'card'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS auto_mark_read_seconds INTEGER DEFAULT 0",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS summary_length_pref VARCHAR DEFAULT 'standard'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS highlight_keywords VARCHAR[] DEFAULT '{}'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS daily_reading_goal INTEGER DEFAULT 0",
         ]
         for stmt in alter_statements:
             try:

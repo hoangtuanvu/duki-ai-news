@@ -321,6 +321,13 @@ export async function updatePreferences(prefs: {
   min_trust_score?: number
   prefer_streaming?: boolean
   preferred_summary_language?: string
+  font_size?: string
+  content_density?: string
+  feed_layout?: string
+  auto_mark_read_seconds?: number
+  summary_length_pref?: string
+  highlight_keywords?: string[]
+  daily_reading_goal?: number
 }) {
   return api('/api/v1/personalization/preferences', {
     method: 'PUT',

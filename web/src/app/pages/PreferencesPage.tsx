@@ -3,6 +3,7 @@ import { getPreferences, updatePreferences, getSources, getActivitySummary, getS
 import { useTranslation } from 'react-i18next'
 import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp } from 'lucide-react'
 import ReadingStreakWidget from '../components/ReadingStreakWidget'
+import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 
 interface Preferences {
   preferred_topics: string[]
@@ -64,6 +65,15 @@ export default function PreferencesPage() {
       if (streak) setStreakData(streak)
     }).finally(() => setLoading(false))
   }, [])
+
+  // Scroll to reading preferences section if navigated via anchor link
+  useEffect(() => {
+    if (!loading && window.location.hash === '#reading-preferences') {
+      setTimeout(() => {
+        document.getElementById('reading-preferences')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 100)
+    }
+  }, [loading])
 
   const save = async (updates: Partial<Preferences>) => {
     setSaving(true)
@@ -150,6 +160,14 @@ export default function PreferencesPage() {
       </div>
 
       <div className="space-y-6">
+
+        {/* Reading Preferences — shown first so it's immediately visible */}
+        <div id="reading-preferences">
+          <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
+            <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('readingPrefs.sectionTitle')}
+          </h2>
+          <ReadingPreferencesPanel />
+        </div>
 
         {/* Reading Activity Summary */}
         {activity && activity.total_articles_read > 0 && (

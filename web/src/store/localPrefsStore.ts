@@ -23,6 +23,15 @@ interface LocalPrefs {
     sortPreference: { sortBy: string; sortOrder: string }
     summaryLanguage: string | null
     visitCount: number
+    // Reading preferences
+    fontSize: 'small' | 'medium' | 'large'
+    contentDensity: 'compact' | 'comfortable' | 'spacious'
+    feedLayout: 'card' | 'list' | 'magazine'
+    autoMarkReadSeconds: number // 0 = disabled
+    summaryLengthPref: 'brief' | 'standard' | 'detailed'
+    highlightKeywords: string[]
+    dailyReadingGoal: number // 0 = disabled
+    dailyReadingProgress: { date: string; count: number }
 }
 
 interface LocalPrefsState extends LocalPrefs {
@@ -47,6 +56,18 @@ interface LocalPrefsState extends LocalPrefs {
     setSummaryLanguage: (lang: string) => void
     /** Compute a relevance boost score for an article based on topic affinity */
     articleRelevanceScore: (articleTopics: string[]) => number
+    // Reading preferences
+    setFontSize: (size: 'small' | 'medium' | 'large') => void
+    setContentDensity: (density: 'compact' | 'comfortable' | 'spacious') => void
+    setFeedLayout: (layout: 'card' | 'list' | 'magazine') => void
+    setAutoMarkReadSeconds: (seconds: number) => void
+    setSummaryLengthPref: (pref: 'brief' | 'standard' | 'detailed') => void
+    setHighlightKeywords: (keywords: string[]) => void
+    addHighlightKeyword: (keyword: string) => void
+    removeHighlightKeyword: (keyword: string) => void
+    setDailyReadingGoal: (goal: number) => void
+    incrementDailyProgress: () => void
+    getDailyProgress: () => { goal: number; count: number; percentage: number }
 }
 
 const DEFAULTS: LocalPrefs = {
@@ -61,6 +82,14 @@ const DEFAULTS: LocalPrefs = {
     sortPreference: { sortBy: 'date', sortOrder: 'desc' },
     summaryLanguage: null,
     visitCount: 0,
+    fontSize: 'medium',
+    contentDensity: 'comfortable',
+    feedLayout: 'card',
+    autoMarkReadSeconds: 0,
+    summaryLengthPref: 'standard',
+    highlightKeywords: [],
+    dailyReadingGoal: 0,
+    dailyReadingProgress: { date: '', count: 0 },
 }
 
 function loadFromStorage(): LocalPrefs {
@@ -223,6 +252,76 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
                 score += (affinity[t] || 0)
             }
             return score
+        },
+
+        // ── Reading preferences ──
+        setFontSize: (size) => {
+            set({ fontSize: size })
+            saveToStorage({ ...get(), fontSize: size })
+        },
+
+        setContentDensity: (density) => {
+            set({ contentDensity: density })
+            saveToStorage({ ...get(), contentDensity: density })
+        },
+
+        setFeedLayout: (layout) => {
+            set({ feedLayout: layout })
+            saveToStorage({ ...get(), feedLayout: layout })
+        },
+
+        setAutoMarkReadSeconds: (seconds) => {
+            set({ autoMarkReadSeconds: seconds })
+            saveToStorage({ ...get(), autoMarkReadSeconds: seconds })
+        },
+
+        setSummaryLengthPref: (pref) => {
+            set({ summaryLengthPref: pref })
+            saveToStorage({ ...get(), summaryLengthPref: pref })
+        },
+
+        setHighlightKeywords: (keywords) => {
+            set({ highlightKeywords: keywords })
+            saveToStorage({ ...get(), highlightKeywords: keywords })
+        },
+
+        addHighlightKeyword: (keyword) => {
+            const trimmed = keyword.trim().toLowerCase()
+            if (!trimmed) return
+            const current = get().highlightKeywords
+            if (current.includes(trimmed)) return
+            const next = [...current, trimmed].slice(0, 20) // max 20 keywords
+            set({ highlightKeywords: next })
+            saveToStorage({ ...get(), highlightKeywords: next })
+        },
+
+        removeHighlightKeyword: (keyword) => {
+            const next = get().highlightKeywords.filter((k) => k !== keyword)
+            set({ highlightKeywords: next })
+            saveToStorage({ ...get(), highlightKeywords: next })
+        },
+
+        setDailyReadingGoal: (goal) => {
+            set({ dailyReadingGoal: goal })
+            saveToStorage({ ...get(), dailyReadingGoal: goal })
+        },
+
+        incrementDailyProgress: () => {
+            const today = new Date().toISOString().slice(0, 10)
+            const progress = get().dailyReadingProgress
+            const updated = progress.date === today
+                ? { date: today, count: progress.count + 1 }
+                : { date: today, count: 1 }
+            set({ dailyReadingProgress: updated })
+            saveToStorage({ ...get(), dailyReadingProgress: updated })
+        },
+
+        getDailyProgress: () => {
+            const today = new Date().toISOString().slice(0, 10)
+            const goal = get().dailyReadingGoal
+            const progress = get().dailyReadingProgress
+            const count = progress.date === today ? progress.count : 0
+            return { goal, count, percentage: goal > 0 ? Math.min(100, Math.round((count / goal) * 100)) : 0 }
         },
     }
 })

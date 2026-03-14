@@ -266,7 +266,7 @@ export default {
   'article.openNewTab': 'Open in new tab',
   'article.qaLimitReached': 'Q&A usage limit reached',
   'article.qaUpgrade': 'Upgrade your plan for more Q&A questions this month.',
-  'article.readNext': 'Read Next',
+  'article.readNext': 'Related articles',
   'article.related': '{{count}} related',
   'article.similarity': '{{pct}}% similar',
   'article.openSource': 'Open source',
@@ -831,4 +831,53 @@ export default {
 
   // Pricing page error
   'pricing.checkoutFailed': 'Failed to create checkout',
+
+  // Reading Preferences
+  'readingPrefs.sectionTitle': 'Reading Preferences',
+  'readingPrefs.fontSize': 'Font Size',
+  'readingPrefs.fontSize_small': 'Small',
+  'readingPrefs.fontSize_medium': 'Medium',
+  'readingPrefs.fontSize_large': 'Large',
+  'readingPrefs.contentDensity': 'Content Density',
+  'readingPrefs.density_compact': 'Compact',
+  'readingPrefs.density_comfortable': 'Comfortable',
+  'readingPrefs.density_spacious': 'Spacious',
+  'readingPrefs.feedLayout': 'Feed Layout',
+  'readingPrefs.layout_card': 'Card',
+  'readingPrefs.layout_list': 'List',
+  'readingPrefs.layout_magazine': 'Magazine',
+  'readingPrefs.summaryLength': 'Summary Length',
+  'readingPrefs.summaryLengthDesc': 'Choose how detailed AI summaries should be',
+  'readingPrefs.summary_brief': 'Brief',
+  'readingPrefs.summary_standard': 'Standard',
+  'readingPrefs.summary_detailed': 'Detailed',
+  'readingPrefs.autoMarkRead': 'Auto Mark as Read',
+  'readingPrefs.autoMarkReadDesc': 'Automatically mark articles as read after viewing for a set time',
+  'readingPrefs.autoMarkOff': 'Off',
+  'readingPrefs.highlightKeywords': 'Highlight Keywords',
+  'readingPrefs.highlightKeywordsDesc': 'Add keywords to highlight in article summaries',
+  'readingPrefs.addKeywordPlaceholder': 'Add keyword...',
+  'readingPrefs.maxKeywords': 'Maximum 20 keywords reached',
+  'readingPrefs.dailyGoal': 'Daily Reading Goal',
+  'readingPrefs.dailyGoalDesc': 'Set a daily target for articles to read',
+  'readingPrefs.goalOff': 'Off',
+  'readingPrefs.goalUnit': '{{count}} articles per day',
+  'readingPrefs.fontPreview': 'The quick brown fox jumps over the lazy dog — preview your reading size here.',
+
+  // Daily Goal Widget
+  'dailyGoal.title': 'Daily Goal',
+  'dailyGoal.completed': 'Goal reached!',
+  'dailyGoal.remaining': '{{count}} more to go',
+  'dailyGoal.setCta': 'Set a daily reading goal',
+  'dailyGoal.setCtaDesc': 'Track your reading habit',
+
+  // Quick Reactions
+  'quickReaction.like': 'More like this',
+  'quickReaction.dislike': 'Less like this',
+  'quickReaction.bookmark': 'Bookmark',
+
+  // Personalization nudge banner
+  'feed.personalizeNudgeTitle': 'Your feed is personalizable!',
+  'feed.personalizeNudgeDesc': 'Set font size, layout, daily reading goals, keyword highlights and more.',
+  'feed.personalizeNudgeCta': 'Personalize →',
 }

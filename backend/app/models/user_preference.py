@@ -36,6 +36,15 @@ class UserPreference(Base):
     prefer_streaming = Column(Boolean, default=True)
     preferred_summary_language = Column(String, default="en")
 
+    # Reading preferences (synced from client)
+    font_size = Column(String, default="medium")  # small | medium | large
+    content_density = Column(String, default="comfortable")  # compact | comfortable | spacious
+    feed_layout = Column(String, default="card")  # card | list | magazine
+    auto_mark_read_seconds = Column(Integer, default=0)  # 0 = disabled
+    summary_length_pref = Column(String, default="standard")  # brief | standard | detailed
+    highlight_keywords = Column(ARRAY(String), default=[])  # max 20
+    daily_reading_goal = Column(Integer, default=0)  # 0 = disabled
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

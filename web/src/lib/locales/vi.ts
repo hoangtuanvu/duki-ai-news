@@ -266,7 +266,7 @@ export default {
   'article.openNewTab': 'Mở tab mới',
   'article.qaLimitReached': 'Đã hết lượt hỏi đáp',
   'article.qaUpgrade': 'Nâng cấp gói để hỏi thêm câu hỏi trong tháng này.',
-  'article.readNext': 'Đọc tiếp',
+  'article.readNext': 'Các bài liên quan',
   'article.related': '{{count}} liên quan',
   'article.similarity': '{{pct}}% tương tự',
   'article.openSource': 'Mở nguồn',
@@ -831,4 +831,53 @@ export default {
 
   // Pricing page error
   'pricing.checkoutFailed': 'Không tạo được thanh toán',
+
+  // Reading Preferences
+  'readingPrefs.sectionTitle': 'Tùy chỉnh đọc',
+  'readingPrefs.fontSize': 'Cỡ chữ',
+  'readingPrefs.fontSize_small': 'Nhỏ',
+  'readingPrefs.fontSize_medium': 'Vừa',
+  'readingPrefs.fontSize_large': 'Lớn',
+  'readingPrefs.contentDensity': 'Mật độ nội dung',
+  'readingPrefs.density_compact': 'Thu gọn',
+  'readingPrefs.density_comfortable': 'Thoải mái',
+  'readingPrefs.density_spacious': 'Rộng rãi',
+  'readingPrefs.feedLayout': 'Bố cục bảng tin',
+  'readingPrefs.layout_card': 'Thẻ',
+  'readingPrefs.layout_list': 'Danh sách',
+  'readingPrefs.layout_magazine': 'Tạp chí',
+  'readingPrefs.summaryLength': 'Độ dài tóm tắt',
+  'readingPrefs.summaryLengthDesc': 'Chọn mức độ chi tiết cho tóm tắt AI',
+  'readingPrefs.summary_brief': 'Ngắn gọn',
+  'readingPrefs.summary_standard': 'Tiêu chuẩn',
+  'readingPrefs.summary_detailed': 'Chi tiết',
+  'readingPrefs.autoMarkRead': 'Tự động đánh dấu đã đọc',
+  'readingPrefs.autoMarkReadDesc': 'Tự động đánh dấu bài viết là đã đọc sau thời gian xem nhất định',
+  'readingPrefs.autoMarkOff': 'Tắt',
+  'readingPrefs.highlightKeywords': 'Từ khóa nổi bật',
+  'readingPrefs.highlightKeywordsDesc': 'Thêm từ khóa để tô sáng trong tóm tắt bài viết',
+  'readingPrefs.addKeywordPlaceholder': 'Thêm từ khóa...',
+  'readingPrefs.maxKeywords': 'Đã đạt giới hạn 20 từ khóa',
+  'readingPrefs.dailyGoal': 'Mục tiêu đọc hàng ngày',
+  'readingPrefs.dailyGoalDesc': 'Đặt mục tiêu số bài viết cần đọc mỗi ngày',
+  'readingPrefs.goalOff': 'Tắt',
+  'readingPrefs.goalUnit': '{{count}} bài viết mỗi ngày',
+  'readingPrefs.fontPreview': 'Con cáo nâu nhanh nhẹn nhảy qua con chó lười biếng — xem trước cỡ chữ tại đây.',
+
+  // Daily Goal Widget
+  'dailyGoal.title': 'Mục tiêu hôm nay',
+  'dailyGoal.completed': 'Đã đạt mục tiêu!',
+  'dailyGoal.remaining': 'Còn {{count}} bài nữa',
+  'dailyGoal.setCta': 'Đặt mục tiêu đọc hàng ngày',
+  'dailyGoal.setCtaDesc': 'Theo dõi thói quen đọc của bạn',
+
+  // Quick Reactions
+  'quickReaction.like': 'Thêm tương tự',
+  'quickReaction.dislike': 'Bớt tương tự',
+  'quickReaction.bookmark': 'Lưu lại',
+
+  // Personalization nudge banner
+  'feed.personalizeNudgeTitle': 'Bảng tin có thể cá nhân hóa!',
+  'feed.personalizeNudgeDesc': 'Cài đặt cỡ chữ, bố cục, mục tiêu đọc hàng ngày, từ khóa nổi bật và nhiều hơn nữa.',
+  'feed.personalizeNudgeCta': 'Cá nhân hóa →',
 }

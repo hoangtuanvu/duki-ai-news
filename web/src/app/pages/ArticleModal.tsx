@@ -214,7 +214,16 @@ export default function ArticleModal() {
     // Load article
     useEffect(() => {
         if (!id) return
+        // Reset all per-article state so navigating Read Next never shows stale data
         setLoading(true)
+        setSummaries({})
+        setRelatedArticles([])
+        setSuggestedQuestions([])
+        setQaMessages([])
+        setStreamingText('')
+        setSummaryError(false)
+        setActiveAngle('summary')
+        autoLoadedRef.current = false
         const articleP = isAnon ? getPublicArticle(id) : getArticle(id)
         const anchorP = isAnon ? Promise.resolve([]) : getArticleAnchors(id).catch(() => [])
         Promise.all([articleP, anchorP]).then(([data, anchorData]) => {
@@ -225,11 +234,17 @@ export default function ArticleModal() {
             recordRead(id, data.topics || [])
             if (!isAnon) {
                 markSeen(id, 'web').catch(() => { })
-                getRelatedArticles(id, 3).then(setRelatedArticles).catch(() => { })
-                getSuggestedQuestions(id, i18n.language?.startsWith('vi') ? 'vi' : 'en').then(setSuggestedQuestions).catch(() => { })
+                getRelatedArticles(id, 5).then(setRelatedArticles).catch(() => { })
             }
         }).catch(err => setError(err.message)).finally(() => setLoading(false))
     }, [id, isAnon])
+
+    // Reload suggested questions whenever article ID or summary language changes
+    // so the question prompts always match the selected AI summary language
+    useEffect(() => {
+        if (!id || isAnon) return
+        getSuggestedQuestions(id, summaryLang).then(setSuggestedQuestions).catch(() => { })
+    }, [id, summaryLang, isAnon])
 
     // Load streaming preference
     useEffect(() => {
@@ -452,11 +467,10 @@ export default function ArticleModal() {
                                             <button
                                                 onClick={startIframeLoad}
                                                 title={t('modal.webView')}
-                                                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                                                    iframeView === 'web'
-                                                        ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                                                        : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
-                                                }`}
+                                                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${iframeView === 'web'
+                                                    ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                                                    }`}
                                             >
                                                 <Globe className="w-3 h-3" />
                                                 {t('modal.webView')}
@@ -464,11 +478,10 @@ export default function ArticleModal() {
                                             <button
                                                 onClick={() => setIframeView('reader')}
                                                 title={t('modal.readerView')}
-                                                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                                                    iframeView === 'reader'
-                                                        ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                                                        : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
-                                                }`}
+                                                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${iframeView === 'reader'
+                                                    ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                                                    }`}
                                             >
                                                 <FileText className="w-3 h-3" />
                                                 {t('modal.readerView')}
@@ -678,8 +691,6 @@ export default function ArticleModal() {
                                                     </div>
                                                     <div className="flex items-center justify-between mt-3 pt-3 border-t border-[var(--color-ai-accent)]/10">
                                                         <div className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)]">
-                                                            <Sparkles className="w-3.5 h-3.5" />
-                                                            <span className="font-medium">{t('article.aiSummary')}</span>
                                                             <span className="text-[var(--color-text-tertiary)]">· {t(`article.summaryAngleDesc.${activeAngle}`)}</span>
                                                         </div>
                                                         <SummaryActionsMenu text={summaries[activeAngle].text} title={article.title || ''} articleId={id || ''} />

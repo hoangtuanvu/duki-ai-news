@@ -9,6 +9,7 @@ import {
   Zap, Mail, Sparkles, BarChart3, Sun, Moon, Monitor, Globe,
   Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle
 } from 'lucide-react'
+import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 
 interface Preferences {
   preferred_topics: string[]
@@ -240,8 +241,8 @@ export default function ProfilePage() {
             key={key}
             onClick={() => setActiveTab(key)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${activeTab === key
-                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+              ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
               }`}
           >
             <Icon className="w-3.5 h-3.5" /> {label}
@@ -457,8 +458,8 @@ export default function ProfilePage() {
                   key={code}
                   onClick={() => handleLanguageChange(code)}
                   className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${i18n.language === code
-                      ? 'bg-[var(--color-ai-accent)] text-white'
-                      : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-ai-accent)] text-white'
+                    : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                     }`}
                 >
                   {label}
@@ -483,14 +484,22 @@ export default function ProfilePage() {
                   key={key}
                   onClick={() => handleThemeChange(key)}
                   className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${theme === key
-                      ? 'bg-[var(--color-ai-accent)] text-white'
-                      : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                    ? 'bg-[var(--color-ai-accent)] text-white'
+                    : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                     }`}
                 >
                   <Icon className="w-4 h-4" /> {label}
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Reading Preferences (font size, density, layout, etc.) */}
+          <div id="reading-preferences">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
+              <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('readingPrefs.sectionTitle')}
+            </h2>
+            <ReadingPreferencesPanel />
           </div>
 
           {/* Personalization toggle */}

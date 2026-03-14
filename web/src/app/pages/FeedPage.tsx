@@ -8,13 +8,16 @@ import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import TopicFilterBar from '../components/TopicFilterBar'
 import LoginPromoBanner from '../components/LoginPromoBanner'
 import TopicPulse from '../components/TopicPulse'
+import DailyGoalWidget from '../components/DailyGoalWidget'
+import QuickReactions from '../components/QuickReactions'
+import HighlightedText from '../components/HighlightedText'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   EyeOff, Sparkles, AlertTriangle, Rss, CheckCircle2,
   Bookmark, BookmarkCheck, Search, SlidersHorizontal,
   ArrowUpDown, Filter, X, CheckSquare, BookOpen, Image,
   ThumbsUp, ThumbsDown, Ban, Heart, ChevronDown, ChevronUp, Zap,
-  TrendingUp, Star, Newspaper, MoreVertical
+  TrendingUp, Star, Newspaper, MoreVertical, LayoutGrid, List, Columns3, Settings2
 } from 'lucide-react'
 
 interface Article {
@@ -110,6 +113,15 @@ export default function FeedPage() {
   const toggleLocalBookmark = useLocalPrefsStore((s) => s.toggleLocalBookmark)
   const isLocalBookmarked = useLocalPrefsStore((s) => s.isLocalBookmarked)
 
+  // Reading preferences
+  const fontSize = useLocalPrefsStore((s) => s.fontSize)
+  const contentDensity = useLocalPrefsStore((s) => s.contentDensity)
+  const feedLayout = useLocalPrefsStore((s) => s.feedLayout)
+  const autoMarkReadSeconds = useLocalPrefsStore((s) => s.autoMarkReadSeconds)
+  const incrementDailyProgress = useLocalPrefsStore((s) => s.incrementDailyProgress)
+  const highlightKeywords = useLocalPrefsStore((s) => s.highlightKeywords)
+  const setFeedLayout = useLocalPrefsStore((s) => s.setFeedLayout)
+
   const [articles, setArticles] = useState<Article[]>([])
   const [totalUnseen, setTotalUnseen] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -147,6 +159,13 @@ export default function FeedPage() {
   // Smart Digest (auth only)
   const [digestArticles, setDigestArticles] = useState<Article[]>([])
   const [showDigest, setShowDigest] = useState(true)
+  const [showPersonalizeNudge, setShowPersonalizeNudge] = useState(
+    () => localStorage.getItem('duki_personalize_nudge_dismissed') !== '1'
+  )
+  const dismissPersonalizeNudge = () => {
+    localStorage.setItem('duki_personalize_nudge_dismissed', '1')
+    setShowPersonalizeNudge(false)
+  }
 
   // New articles count for banner (updated by polling)
   const [newArticlesCount, setNewArticlesCount] = useState(0)
@@ -162,6 +181,10 @@ export default function FeedPage() {
   // Feedback toast
   const [feedbackToast, setFeedbackToast] = useState<{ message: string; type: 'success' | 'info' | 'warn' } | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const autoMarkTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const autoMarkObserverRef = useRef<IntersectionObserver | null>(null)
+  // Always-current ref so the IntersectionObserver callback never captures a stale handleMarkSeen
+  const handleMarkSeenRef = useRef<(id: string) => void>(() => { })
 
   const showFeedbackToast = useCallback((message: string, type: 'success' | 'info' | 'warn' = 'success') => {
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
@@ -187,6 +210,15 @@ export default function FeedPage() {
     getPreferences().then((p: any) => {
       setFollowedTopics(new Set(p.preferred_topics || []))
       setFollowedSources(new Set(p.preferred_source_ids || []))
+      // Sync reading preferences from backend to local store
+      const store = useLocalPrefsStore.getState()
+      if (p.font_size) store.setFontSize(p.font_size)
+      if (p.content_density) store.setContentDensity(p.content_density)
+      if (p.feed_layout) store.setFeedLayout(p.feed_layout)
+      if (p.auto_mark_read_seconds != null) store.setAutoMarkReadSeconds(p.auto_mark_read_seconds)
+      if (p.summary_length_pref) store.setSummaryLengthPref(p.summary_length_pref)
+      if (p.highlight_keywords?.length) store.setHighlightKeywords(p.highlight_keywords)
+      if (p.daily_reading_goal != null) store.setDailyReadingGoal(p.daily_reading_goal)
     }).catch(() => { })
   }, [isAnon])
 
@@ -204,6 +236,55 @@ export default function FeedPage() {
       setSources(data.map((s) => ({ id: s.id, name: s.name, url: s.url })))
     }).catch(() => { })
   }, [isAnon])
+
+  // Auto-mark-read: create/destroy the IntersectionObserver when the dwell setting changes.
+  // Using a ref for handleMarkSeen avoids stale closures without adding it to deps.
+  useEffect(() => {
+    const timers = autoMarkTimersRef.current
+    if (autoMarkReadSeconds <= 0) {
+      autoMarkObserverRef.current?.disconnect()
+      autoMarkObserverRef.current = null
+      timers.forEach((t) => clearTimeout(t))
+      timers.clear()
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const id = (entry.target as HTMLElement).dataset.articleId
+          if (!id) return
+          if (entry.isIntersecting) {
+            if (!timers.has(id)) {
+              timers.set(id, setTimeout(() => {
+                timers.delete(id)
+                handleMarkSeenRef.current(id)
+              }, autoMarkReadSeconds * 1000))
+            }
+          } else {
+            const t = timers.get(id)
+            if (t) { clearTimeout(t); timers.delete(id) }
+          }
+        })
+      },
+      { threshold: 0.5 }
+    )
+    autoMarkObserverRef.current = observer
+    document.querySelectorAll('[data-article-id]').forEach((el) => observer.observe(el))
+    return () => {
+      observer.disconnect()
+      autoMarkObserverRef.current = null
+      timers.forEach((t) => clearTimeout(t))
+      timers.clear()
+    }
+  }, [autoMarkReadSeconds])
+
+  // When articles update (initial load or loadMore), observe any new card elements.
+  // Re-observing already-watched elements is a no-op in the IntersectionObserver API.
+  useEffect(() => {
+    const observer = autoMarkObserverRef.current
+    if (!observer) return
+    document.querySelectorAll('[data-article-id]').forEach((el) => observer.observe(el))
+  }, [articles])
 
   const loadArticles = useCallback(async () => {
     setLoading(true)
@@ -319,12 +400,15 @@ export default function FeedPage() {
     const originalArticles = articles
     setArticles((prev) => prev.filter((a) => a.id !== articleId))
     setTotalUnseen((prev) => Math.max(0, prev - 1))
+    incrementDailyProgress()
     if (isAnon) {
       localDismissArticle(articleId)
       return
     }
     try { await markSeen(articleId, 'web') } catch { setArticles(originalArticles); setTotalUnseen((prev) => prev + 1) }
   }
+  // Keep the IntersectionObserver callback pointing at the latest handleMarkSeen
+  handleMarkSeenRef.current = handleMarkSeen
 
   const handleToggleBookmark = async (articleId: string) => {
     if (isAnon) {
@@ -549,6 +633,9 @@ export default function FeedPage() {
               />
             )}
 
+            {/* Daily Reading Goal */}
+            <DailyGoalWidget />
+
           </div>
         </div>
 
@@ -565,6 +652,34 @@ export default function FeedPage() {
               </p>
             </div>
             <div className="flex items-center gap-1.5">
+              {/* Layout toggles — card / list / magazine */}
+              <div className="flex items-center gap-0.5 bg-[var(--color-surface)] rounded-lg p-0.5 border border-[var(--color-border)]">
+                {([
+                  { key: 'card' as const, Icon: LayoutGrid, label: t('readingPrefs.layout_card') },
+                  { key: 'list' as const, Icon: List, label: t('readingPrefs.layout_list') },
+                  { key: 'magazine' as const, Icon: Columns3, label: t('readingPrefs.layout_magazine') },
+                ] as const).map(({ key, Icon, label }) => (
+                  <button
+                    key={key}
+                    onClick={() => setFeedLayout(key)}
+                    title={label}
+                    className={`p-1.5 rounded-md transition-all ${feedLayout === key
+                      ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                      : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                      }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+              {/* Link to Reading Preferences */}
+              <Link
+                to="/preferences"
+                className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
+                title={t('readingPrefs.sectionTitle')}
+              >
+                <Settings2 className="w-4 h-4" />
+              </Link>
               {selectMode && selectedIds.size > 0 && (
                 <button onClick={handleBulkMarkSeen} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg min-h-[36px]">
                   <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
@@ -592,6 +707,23 @@ export default function FeedPage() {
               </button>
             )}
           </div>
+
+          {/* Personalization nudge — shown once until dismissed */}
+          {showPersonalizeNudge && (
+            <div className="flex items-center gap-3 px-4 py-3 mb-4 rounded-xl bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/20">
+              <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
+              <p className="flex-1 text-xs text-[var(--color-text-secondary)]">
+                <span className="font-semibold text-[var(--color-text-primary)]">{t('feed.personalizeNudgeTitle')} </span>
+                {t('feed.personalizeNudgeDesc')}
+              </p>
+              <Link to="/preferences" className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline shrink-0" onClick={dismissPersonalizeNudge}>
+                {t('feed.personalizeNudgeCta')}
+              </Link>
+              <button onClick={dismissPersonalizeNudge} className="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Sort & Filter controls */}
           {showFilters && (
@@ -656,11 +788,18 @@ export default function FeedPage() {
               {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
             </div>
           ) : (
-            <div className="space-y-3" aria-live="polite">
+            <div className={
+              feedLayout === 'magazine'
+                ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                : feedLayout === 'list'
+                  ? 'space-y-1'
+                  : 'space-y-3'
+            } aria-live="polite">
               {displayArticles.map((article) => (
                 <article
                   key={article.id}
-                  className={`group relative bg-[var(--color-surface-card)] rounded-2xl border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
+                  data-article-id={article.id}
+                  className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-lg' : 'rounded-2xl'} border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
                     ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
                     : 'border-[var(--color-border)] hover:border-[var(--color-border-hover)] hover:shadow-[0_6px_28px_-6px_rgba(0,0,0,0.12)] hover:-translate-y-0.5'
                     }`}
@@ -684,11 +823,11 @@ export default function FeedPage() {
                   )}
 
                   {/* Main card content */}
-                  <div className="p-4 sm:p-5">
+                  <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-5 sm:p-6' : 'p-4 sm:p-5'}>
                     <div className="flex gap-3.5">
                       {/* Thumbnail — larger, with gradient fallback */}
                       <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                        <div className="w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25">
+                        <div className={`${feedLayout === 'list' ? 'w-[64px] h-[64px]' : 'w-[88px] h-[88px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
                           {article.thumbnail_url ? (
                             <img
                               src={article.thumbnail_url}
@@ -755,20 +894,20 @@ export default function FeedPage() {
 
                         {/* Headline */}
                         <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                          <h2 className="text-sm sm:text-[15px] font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight">
+                          <h2 className={`${fontSize === 'small' ? 'text-xs sm:text-sm' : fontSize === 'large' ? 'text-base sm:text-[17px]' : 'text-sm sm:text-[15px]'} font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight`}>
                             {article.title || t('common.untitled')}
                           </h2>
                         </Link>
 
-                        {/* Summary — shown on all screen sizes, markdown stripped */}
-                        {article.extractive_summary && (
-                          <p className="text-xs text-[var(--color-text-secondary)] line-clamp-2 leading-relaxed">
-                            {stripMarkdown(article.extractive_summary)}
+                        {/* Summary — hidden in list layout for compact view */}
+                        {article.extractive_summary && feedLayout !== 'list' && contentDensity !== 'compact' && (
+                          <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${contentDensity === 'spacious' ? 'line-clamp-3' : 'line-clamp-2'} leading-relaxed`}>
+                            <HighlightedText text={stripMarkdown(article.extractive_summary)} />
                           </p>
                         )}
 
-                        {/* Topic chips + AI badge */}
-                        {((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
+                        {/* Topic chips + AI badge — hidden in list layout */}
+                        {feedLayout !== 'list' && ((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
                           <div className="flex flex-wrap gap-1 mt-0.5">
                             {article.topics?.slice(0, 3).map((topic) => {
                               const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
@@ -816,95 +955,63 @@ export default function FeedPage() {
                           {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
                         </Link>
 
-                        <div className="flex items-center gap-0.5">
-                          {/* Like — green when active, scales on click */}
-                          <button
-                            onClick={(e) => { e.stopPropagation(); handleFeedback(article, 'more_like_this') }}
-                            className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${likedArticleIds.has(article.id)
-                              ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10'
-                              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
-                              }`}
-                            title={likedArticleIds.has(article.id) ? t('feed.likedNoted') : t('feed.moreLikeThis')}
-                            aria-label={t('feed.moreLikeThis')}
-                          >
-                            <ThumbsUp className={`w-3.5 h-3.5 ${likedArticleIds.has(article.id) ? 'fill-current' : ''}`} />
-                          </button>
+                        <QuickReactions
+                          articleId={article.id}
+                          isBookmarked={isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked}
+                          isLiked={likedArticleIds.has(article.id)}
+                          onLike={() => handleFeedback(article, 'more_like_this')}
+                          onDislike={() => handleFeedback(article, 'less_like_this')}
+                          onBookmark={() => handleToggleBookmark(article.id)}
+                        />
 
-                          {/* Bookmark */}
+                        {/* More actions dropdown */}
+                        <div className="relative">
                           <button
-                            onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
-                            className={`p-2 rounded-lg active:scale-90 transition-all duration-150 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
-                              ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
-                              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/6'
-                              }`}
-                            title={article.is_bookmarked ? t('feed.removeBookmark') : t('feed.bookmark')}
-                            aria-label={t('feed.bookmark')}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              const menuId = `action-menu-${article.id}`
+                              const el = document.getElementById(menuId)
+                              if (el) el.classList.toggle('hidden')
+                              document.querySelectorAll('[data-action-menu]').forEach(m => {
+                                if (m.id !== menuId) m.classList.add('hidden')
+                              })
+                            }}
+                            className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
+                            title={t('feed.actionMenu')}
+                            aria-label={t('feed.actionMenu')}
                           >
-                            {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                            <MoreVertical className="w-3.5 h-3.5" />
                           </button>
-
-                          {/* More actions dropdown (Google News style) */}
-                          <div className="relative">
+                          <div
+                            id={`action-menu-${article.id}`}
+                            data-action-menu
+                            className="hidden absolute right-0 bottom-full mb-1 z-30 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-xl py-1 overflow-hidden"
+                          >
+                            {/* Hide source */}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation()
-                                const menuId = `action-menu-${article.id}`
-                                const el = document.getElementById(menuId)
-                                if (el) el.classList.toggle('hidden')
-                                // Close other open menus
-                                document.querySelectorAll('[data-action-menu]').forEach(m => {
-                                  if (m.id !== menuId) m.classList.add('hidden')
-                                })
+                                handleFeedback(article, 'hide_source')
+                                document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
                               }}
-                              className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                              title={t('feed.actionMenu')}
-                              aria-label={t('feed.actionMenu')}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
                             >
-                              <MoreVertical className="w-3.5 h-3.5" />
+                              <Ban className="w-3.5 h-3.5" />
+                              {t('feed.hideSource')}
                             </button>
-                            <div
-                              id={`action-menu-${article.id}`}
-                              data-action-menu
-                              className="hidden absolute right-0 bottom-full mb-1 z-30 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-xl py-1 overflow-hidden"
+                            <div className="border-t border-[var(--color-border)] my-1" />
+                            {/* Dismiss */}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleMarkSeen(article.id)
+                                document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
                             >
-                              {/* Dislike */}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleFeedback(article, 'less_like_this')
-                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
-                              >
-                                <ThumbsDown className="w-3.5 h-3.5" />
-                                {t('feed.lessLikeThis')}
-                              </button>
-                              {/* Hide source */}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleFeedback(article, 'hide_source')
-                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
-                              >
-                                <Ban className="w-3.5 h-3.5" />
-                                {t('feed.hideSource')}
-                              </button>
-                              <div className="border-t border-[var(--color-border)] my-1" />
-                              {/* Dismiss */}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleMarkSeen(article.id)
-                                  document.getElementById(`action-menu-${article.id}`)?.classList.add('hidden')
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
-                              >
-                                <EyeOff className="w-3.5 h-3.5" />
-                                {t('feed.dismiss')}
-                              </button>
-                            </div>
+                              <EyeOff className="w-3.5 h-3.5" />
+                              {t('feed.dismiss')}
+                            </button>
                           </div>
                         </div>
                       </div>
