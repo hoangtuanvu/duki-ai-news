@@ -2,7 +2,7 @@ from uuid import UUID
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from app.database import get_db, AsyncSessionLocal
 from app.api.deps import get_current_user
 from app.models.user import User
@@ -68,6 +68,35 @@ async def list_sources(
     ]
 
 
+@router.get("/limit-status")
+async def get_source_limit_status(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the current user's source count and limit."""
+    is_free = current_user.plan in ("free", None)
+    limit = 10 if is_free else None
+    owned = (
+        await db.execute(
+            select(func.count(Source.id)).where(Source.user_id == current_user.id)
+        )
+    ).scalar() or 0
+    subs = (
+        await db.execute(
+            select(func.count(UserSourceSubscription.source_id)).where(
+                UserSourceSubscription.user_id == current_user.id
+            )
+        )
+    ).scalar() or 0
+    count = owned + subs
+    return {
+        "count": count,
+        "limit": limit,
+        "is_free": is_free,
+        "at_limit": is_free and count >= 10,
+    }
+
+
 @router.post("", response_model=SourceResponse)
 async def create_source(
     body: SourceCreate,
@@ -76,6 +105,23 @@ async def create_source(
     db: AsyncSession = Depends(get_db),
 ):
     """Onboard a new feed source or subscribe to an existing one."""
+    # Enforce source limit for free-tier users
+    if current_user.plan in ("free", None):
+        owned = (
+            await db.execute(
+                select(func.count(Source.id)).where(Source.user_id == current_user.id)
+            )
+        ).scalar() or 0
+        subs = (
+            await db.execute(
+                select(func.count(UserSourceSubscription.source_id)).where(
+                    UserSourceSubscription.user_id == current_user.id
+                )
+            )
+        ).scalar() or 0
+        if owned + subs >= 10:
+            raise HTTPException(status_code=402, detail="SOURCE_LIMIT_REACHED")
+
     # Check for existing source with same URL
     existing_result = await db.execute(select(Source).where(Source.url == body.url))
     existing_source = existing_result.scalar_one_or_none()

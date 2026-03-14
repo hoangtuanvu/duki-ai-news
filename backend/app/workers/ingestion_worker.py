@@ -156,6 +156,34 @@ async def _send_daily_digest():
                 logger.error("Failed to send digest to %s: %s", user.email, e)
 
 
+@celery_app.task
+def refresh_discovery_pool_task():
+    """Re-seed the discovery pool and validate feed URLs (runs weekly)."""
+    import asyncio
+
+    asyncio.run(_refresh_discovery_pool())
+
+
+async def _refresh_discovery_pool():
+    from app.database import AsyncSessionLocal
+    from app.services.discovery_service import seed_discovery_pool, validate_pool_feeds
+
+    async with AsyncSessionLocal() as db:
+        try:
+            added = await seed_discovery_pool(db)
+            stats = await validate_pool_feeds(db, batch_size=20)
+            await db.commit()
+            logger.info(
+                "Discovery pool refresh: +%d seeded, verified=%s failed=%s",
+                added,
+                stats.get("verified", 0),
+                stats.get("failed", 0),
+            )
+        except Exception as e:
+            await db.rollback()
+            logger.error("Discovery pool refresh failed: %s", e)
+
+
 # Celery beat schedule
 celery_app.conf.beat_schedule = {
     "ingest-all-sources": {
@@ -165,5 +193,10 @@ celery_app.conf.beat_schedule = {
     "send-daily-digest": {
         "task": "app.workers.ingestion_worker.send_daily_digest_task",
         "schedule": celery.schedules.crontab(hour=7, minute=0),
+    },
+    "refresh-discovery-pool": {
+        # Re-seeds new curated entries and validates feed URLs weekly (Mon 3am UTC)
+        "task": "app.workers.ingestion_worker.refresh_discovery_pool_task",
+        "schedule": celery.schedules.crontab(hour=3, minute=0, day_of_week=1),
     },
 }

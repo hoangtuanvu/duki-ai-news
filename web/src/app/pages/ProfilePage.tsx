@@ -379,14 +379,15 @@ export default function ProfilePage() {
                 <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.aiUsage')}
               </h3>
               <div className="text-2xl font-bold text-[var(--color-ai-accent)] mb-1">
-                {usage.credits_balance} credits
+                {usage.credits_balance} {t('profile.creditsUnit')}
               </div>
               <p className="text-xs text-[var(--color-text-tertiary)]">
                 {t('profile.aiSummaries')}: {usage.ai_used} &middot; Q&amp;A: {usage.qa_used}
               </p>
+              <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsResetMonthly')}</p>
               {usage.credits_balance <= 10 && (
-                <Link to="/pricing" className="mt-2 inline-block text-xs font-medium text-[var(--color-ai-accent)] hover:underline">
-                  {t('profile.buyCredits', 'Get More Credits')} &rarr;
+                <Link to="/contact" state={{ fromApp: true }} className="mt-2 inline-block text-xs font-medium text-[var(--color-ai-accent)] hover:underline">
+                  {t('profile.buyCredits')} &rarr;
                 </Link>
               )}
             </div>
@@ -682,27 +683,28 @@ export default function ProfilePage() {
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.creditsBalance', 'Credits Balance')}</span>
+                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.creditsBalance')}</span>
                   </div>
                   <Link
-                    to="/pricing"
+                    to="/contact"
+                    state={{ fromApp: true }}
                     className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline"
                   >
-                    {t('profile.buyMore', 'Buy More')}
+                    {t('profile.buyMore')}
                   </Link>
                 </div>
                 <div className="text-center py-3">
                   <div className={`text-4xl font-bold ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>
                     {usage.credits_balance ?? 0}
                   </div>
-                  <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsAvailable', 'credits available')}</div>
+                  <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsAvailable')}</div>
                 </div>
               </div>
 
               {/* Credit costs */}
               {usage.credit_costs && (
                 <div className="pt-3 border-t border-[var(--color-border)]">
-                  <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.creditCosts', 'Credit costs per action')}</div>
+                  <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.creditCosts')}</div>
                   <div className="grid grid-cols-2 gap-2">
                     {Object.entries(usage.credit_costs as Record<string, number>).map(([action, cost]) => (
                       <div key={action} className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-surface)] rounded-lg">
@@ -716,35 +718,36 @@ export default function ProfilePage() {
 
               {/* Usage stats */}
               <div className="pt-3 mt-3 border-t border-[var(--color-border)]">
-                <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.thisMonth', 'This month')}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.thisMonth')}</div>
                 <div className="flex gap-4">
                   <div className="text-center flex-1">
                     <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.summaries', 'Summaries')}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.summaries')}</div>
                   </div>
                   <div className="text-center flex-1">
                     <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.qaQuestions', 'Q&A')}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.qaQuestions')}</div>
                   </div>
                 </div>
               </div>
 
-              {usage.resets_at && (
-                <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
-                  {t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })}
-                </p>
-              )}
+              <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
+                {usage.resets_at
+                  ? t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })
+                  : t('profile.creditsResetMonthly')}
+              </p>
             </div>
           )}
 
           {/* Buy credits link */}
           <div className="text-center">
             <Link
-              to="/pricing"
+              to="/contact"
+              state={{ fromApp: true }}
               className="inline-flex items-center gap-2 px-6 py-3 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors"
             >
               <Sparkles className="w-4 h-4" />
-              {t('profile.buyCredits', 'Get More Credits')}
+              {t('profile.buyCredits')}
             </Link>
           </div>
         </div>

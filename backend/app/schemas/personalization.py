@@ -50,3 +50,17 @@ class DwellTimeReport(BaseModel):
 class PersonalizationFeedbackRequest(BaseModel):
     article_id: str
     action: Literal["more_like_this", "less_like_this", "hide_source"]
+
+
+class SuggestedSourceItem(BaseModel):
+    id: str
+    name: Optional[str] = None
+    url: str
+    health_score: Optional[float] = None
+    matched_topics: list[str]
+    article_count: int
+
+
+class SuggestedSourcesResponse(BaseModel):
+    suggestions: list[SuggestedSourceItem]
+    based_on_topics: list[str]

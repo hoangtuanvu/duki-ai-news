@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getPreferences, updatePreferences, getSources, getActivitySummary, getSuggestedTopics, getReadingStreak } from '../../lib/api'
+import { getPreferences, updatePreferences, getSources, deleteSource, getActivitySummary, getSuggestedTopics, getReadingStreak } from '../../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp } from 'lucide-react'
+import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp, Trash2 } from 'lucide-react'
 import ReadingStreakWidget from '../components/ReadingStreakWidget'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 
@@ -18,6 +18,7 @@ interface SourceOption {
   id: string
   name: string | null
   url: string
+  is_owner: boolean
 }
 
 interface ActivityData {
@@ -59,7 +60,7 @@ export default function PreferencesPage() {
       getReadingStreak().catch(() => null),
     ]).then(([p, s, a, sugg, streak]) => {
       setPrefs(p)
-      setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url })))
+      setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url, is_owner: src.is_owner ?? false })))
       if (a) setActivity(a)
       if (sugg?.suggestions) setSuggestedFromActivity(sugg.suggestions)
       if (streak) setStreakData(streak)
@@ -381,12 +382,23 @@ export default function PreferencesPage() {
                   <span className={`text-sm ${blocked ? 'text-[var(--color-text-tertiary)] line-through' : 'text-[var(--color-text-primary)]'}`}>
                     {s.name || s.url}
                   </span>
-                  <button
-                    onClick={() => toggleBlockedSource(s.id)}
-                    className={`text-xs px-2.5 py-1 rounded-md font-medium ${blocked ? 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]' : 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'}`}
-                  >
-                    {blocked ? t('preferences.blocked') : t('preferences.visible')}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => toggleBlockedSource(s.id)}
+                      className={`text-xs px-2.5 py-1 rounded-md font-medium ${blocked ? 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]' : 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'}`}
+                    >
+                      {blocked ? t('preferences.blocked') : t('preferences.visible')}
+                    </button>
+                    {s.is_owner && (
+                      <button
+                        onClick={() => deleteSource(s.id).then(() => setSources((prev) => prev.filter((x) => x.id !== s.id))).catch(() => {})}
+                        className="p-1 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] rounded"
+                        title={t('sources.deleteSource')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               )
             })}

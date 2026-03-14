@@ -1,41 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
-import { getPricing } from '../../lib/api'
 import { useTranslation } from 'react-i18next'
 import {
-  Eye, RefreshCw, Shield, Link2, PenTool, Radio, Moon, Globe,
-  MessageCircle, Bell, KeyRound, Newspaper, Check, ArrowRight,
+  Eye, Sparkles, Shield, PenTool, Globe,
+  MessageCircle, Newspaper, ArrowRight,
 } from 'lucide-react'
 
 // ─── Static data ──────────────────────────────────────────────
 
-const FEATURE_ICONS = [Eye, RefreshCw, Shield, Link2, PenTool, Radio, Moon, Globe, MessageCircle, Bell, KeyRound]
+const FEATURE_ICONS = [Eye, Sparkles, Shield, PenTool, Globe, MessageCircle]
 const FEATURE_KEYS = [
-  'unseenFeed', 'multiAngle', 'trustScoring', 'anchorVerification', 'newsforge',
-  'smartIngestion', 'darkLight', 'multiLang', 'articleQA', 'aiNotifications', 'googleSignIn',
+  'unseenFeed', 'multiAngle', 'trustScoring', 'newsforge', 'sourceDiscovery', 'articleQA',
 ]
-
-interface Plan {
-  id: string
-  name: string
-  price: number
-  features: string[]
-}
-
-const DEFAULT_PLAN_FEATURE_KEYS: Record<string, string[]> = {
-  free: ['plan.free.feat1', 'plan.free.feat2', 'plan.free.feat3', 'plan.free.feat4', 'plan.free.feat5', 'plan.free.feat6'],
-  pro: ['plan.pro.feat1', 'plan.pro.feat2', 'plan.pro.feat3', 'plan.pro.feat4', 'plan.pro.feat5', 'plan.pro.feat6'],
-  enterprise: ['plan.enterprise.feat1', 'plan.enterprise.feat2', 'plan.enterprise.feat3', 'plan.enterprise.feat4', 'plan.enterprise.feat5', 'plan.enterprise.feat6'],
-}
-
-const DEFAULT_PLANS: Plan[] = [
-  { id: 'free', name: 'Free', price: 0, features: [] },
-  { id: 'pro', name: 'Plus', price: 2.99, features: [] },
-  { id: 'enterprise', name: 'Pro', price: 5.99, features: [] },
-]
-
-const PLAN_DISPLAY: Record<string, string> = { free: 'Free', pro: 'Plus', enterprise: 'Pro' }
 
 // ─── Component ────────────────────────────────────────────────
 
@@ -43,31 +20,12 @@ export default function LandingPage() {
   const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
-  const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS)
 
   // Redirect authenticated users straight to the app
   useEffect(() => {
     if (!user) return
     navigate(user.onboarding_completed ? '/' : '/onboarding', { replace: true })
   }, [user, navigate])
-
-  // Fetch live pricing (falls back to DEFAULT_PLANS on error)
-  useEffect(() => {
-    getPricing()
-      .then((d) => {
-        if (d?.plans?.length) {
-          setPlans(
-            d.plans.map((p: any) => ({
-              id: p.id,
-              name: PLAN_DISPLAY[p.id] ?? p.name,
-              price: p.price,
-              features: p.features ?? [],
-            }))
-          )
-        }
-      })
-      .catch(() => { })
-  }, [])
 
   // Scroll-reveal via IntersectionObserver
   useEffect(() => {
@@ -84,7 +42,7 @@ export default function LandingPage() {
     )
     els.forEach((el) => io.observe(el))
     return () => io.disconnect()
-  }, [plans]) // re-run after plans so pricing cards are observed
+  }, [])
 
   return (
     <>
@@ -355,7 +313,7 @@ export default function LandingPage() {
                   <li><a href="#">{t('landing.footerAbout')}</a></li>
                   <li><Link to="/privacy">{t('landing.footerPrivacy')}</Link></li>
                   <li><Link to="/terms">{t('landing.footerTerms')}</Link></li>
-                  <li><a href="#">{t('landing.footerContact')}</a></li>
+                  <li><Link to="/contact">{t('landing.footerContact')}</Link></li>
                 </ul>
               </div>
             </div>

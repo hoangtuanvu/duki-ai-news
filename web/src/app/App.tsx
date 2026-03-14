@@ -14,7 +14,7 @@ import BookmarksPage from './pages/BookmarksPage'
 import ProfilePage from './pages/ProfilePage'
 import OnboardingPage from './pages/OnboardingPage'
 import AdminPage from './pages/AdminPage'
-import PricingPage from './pages/PricingPage'
+import ContactPage from './pages/ContactPage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import PrivacyPage from './pages/PrivacyPage'
@@ -71,8 +71,9 @@ function AppRoutes() {
           {/* Feed + article are open to all */}
           <Route path="/feeds" element={<FeedPage />} />
           <Route path="/article/:id" element={<ArticlePage />} />
-          {/* Pricing hidden for now — will roll out later */}
-          <Route path="/pricing" element={<PricingPage />} />
+          {/* Pricing hidden — contact us page for business inquiries */}
+          <Route path="/pricing" element={<ContactPage />} />
+          <Route path="/contact" element={<ContactPage />} />
         </Route>
 
         {/* Protected routes (require login) */}

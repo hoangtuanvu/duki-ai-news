@@ -17,6 +17,8 @@ from app.schemas.personalization import (
     UserPreferenceUpdate,
     DwellTimeReport,
     PersonalizationFeedbackRequest,
+    SuggestedSourceItem,
+    SuggestedSourcesResponse,
 )
 
 router = APIRouter()
@@ -495,3 +497,153 @@ async def get_reading_streak(
         "total_articles_read": total_articles_read,
         "weekly_activity": weekly,
     }
+
+
+@router.get("/suggested-sources", response_model=SuggestedSourcesResponse)
+async def get_suggested_sources(
+    limit: int = 8,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Suggest news sources the user hasn't followed or read from, based on reading history.
+
+    Algorithm (zero AI cost, Redis-cached 2 h per user):
+    1. Derive user's top topics from the last 30 days of seen articles.
+    2. Collect source IDs to exclude: followed + blocked + already-read-from.
+    3. Score remaining active sources by (topic overlap count × health score).
+    4. Return top `limit` matches with the matched topics as explanation.
+    """
+    import json
+    from app.services.seen_service import get_redis
+
+    limit = min(max(1, limit), 20)
+    cache_key = f"suggested_sources:{current_user.id}:{limit}"
+
+    # Try Redis cache first (graceful degradation on failure)
+    try:
+        r = await get_redis()
+        cached = await r.get(cache_key)
+        if cached:
+            return SuggestedSourcesResponse(**json.loads(cached))
+    except Exception:
+        pass
+
+    # 1. Load user preferences to collect already-followed / blocked source IDs
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+    excluded_ids: set = set()
+    for sid in pref.preferred_source_ids or []:
+        excluded_ids.add(sid)
+    for sid in pref.blocked_source_ids or []:
+        excluded_ids.add(sid)
+
+    # 2. Derive top topics from the user's recent reading history
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    topic_result = await db.execute(
+        select(Article.topics)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+            Article.topics.isnot(None),
+        )
+        .limit(200)
+    )
+    topic_counter: Counter = Counter()
+    for (topics,) in topic_result.all():
+        if isinstance(topics, list):
+            for t in topics:
+                topic_counter[t] += 1
+
+    if not topic_counter:
+        return SuggestedSourcesResponse(suggestions=[], based_on_topics=[])
+
+    top_topics = [t for t, _ in topic_counter.most_common(10)]
+    top_topics_set = set(top_topics)
+
+    # 3. Also exclude source IDs the user has already read articles from
+    seen_sources_result = await db.execute(
+        select(Article.source_id)
+        .distinct()
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(UserArticleSeen.user_id == current_user.id)
+    )
+    for (sid,) in seen_sources_result.all():
+        if sid is not None:
+            excluded_ids.add(sid)
+
+    # 4. Load recent articles from candidate sources (active, not excluded)
+    candidate_query = (
+        select(
+            Article.source_id,
+            Article.topics,
+            Source.name,
+            Source.url,
+            Source.health_score,
+        )
+        .join(Source, Source.id == Article.source_id)
+        .where(
+            Source.is_active.is_(True),
+            Article.is_deleted.is_(False),
+            Article.topics.isnot(None),
+            Article.published_at >= cutoff,
+        )
+        .limit(3000)
+    )
+    if excluded_ids:
+        candidate_query = candidate_query.where(Article.source_id.notin_(excluded_ids))
+
+    candidate_result = await db.execute(candidate_query)
+
+    # 5. Score sources by topic overlap (pure Python aggregation, zero extra DB cost)
+    source_data: dict = {}
+    for source_id, topics, name, url, health_score in candidate_result.all():
+        if not isinstance(topics, list):
+            continue
+        matched = [t for t in topics if t in top_topics_set]
+        if not matched:
+            continue
+        sid = str(source_id)
+        if sid not in source_data:
+            source_data[sid] = {
+                "id": sid,
+                "name": name,
+                "url": url,
+                "health_score": health_score,
+                "article_count": 0,
+                "matched_topics": set(),
+            }
+        source_data[sid]["article_count"] += 1
+        source_data[sid]["matched_topics"].update(matched)
+
+    scored = sorted(
+        source_data.values(),
+        key=lambda s: s["article_count"] * (s["health_score"] or 0.5),
+        reverse=True,
+    )
+
+    suggestions = [
+        SuggestedSourceItem(
+            id=s["id"],
+            name=s["name"],
+            url=s["url"],
+            health_score=s["health_score"],
+            article_count=s["article_count"],
+            matched_topics=sorted(s["matched_topics"]),
+        )
+        for s in scored
+        if s["article_count"] >= 2
+    ][:limit]
+
+    response = SuggestedSourcesResponse(
+        suggestions=suggestions,
+        based_on_topics=top_topics[:5],
+    )
+
+    # Cache result for 2 hours
+    try:
+        r = await get_redis()
+        await r.set(cache_key, json.dumps(response.model_dump()), ex=7200)
+    except Exception:
+        pass
+
+    return response

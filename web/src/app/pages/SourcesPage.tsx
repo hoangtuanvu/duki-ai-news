@@ -1,9 +1,15 @@
 import { useState, useEffect, useCallback, FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getSources, createSource, triggerIngestion, deleteSource, unsubscribeSource, updateSource } from '../../lib/api'
+import { Link } from 'react-router-dom'
+import {
+  getSources, createSource, triggerIngestion, deleteSource, unsubscribeSource,
+  updateSource, getSuggestedSources, getDiscoverySources,
+  getSourceLimitStatus, SourceLimitStatus,
+} from '../../lib/api'
 import {
   Plus, Rss, Shield, AlertCircle, CheckCircle, RefreshCw,
-  AlertTriangle, Globe, Clock, Zap, Trash2, ExternalLink, Edit2, X, Check, Pause, Play
+  AlertTriangle, Globe, Clock, Zap, Trash2, ExternalLink, Edit2,
+  X, Check, Pause, Play, Sparkles, Crown,
 } from 'lucide-react'
 
 interface Source {
@@ -33,7 +39,25 @@ function timeAgo(dateStr: string | null) {
   return `${Math.floor(hours / 24)}d ago`
 }
 
-function HealthGauge({ score }: { score: number | null }) {
+type DiscoverKind = 'network' | 'new'
+
+interface DiscoverItem {
+  _kind: DiscoverKind
+  id: string
+  name: string | null
+  url: string
+  feed_url?: string | null
+  description?: string | null
+  matched_topics: string[]
+  health_score?: number | null
+  article_count?: number
+  quality_score?: number | null
+  verified?: boolean
+}
+
+type SourceTab = 'all' | 'mine' | 'subscribed'
+
+function HealthGauge({ score }: { score: number | null | undefined }) {
   if (score == null) return <span className="text-xs text-[var(--color-text-tertiary)]">—</span>
   const pct = Math.round(score * 100)
   const color = pct >= 80 ? 'var(--color-trust-high)' : pct >= 50 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)'
@@ -57,20 +81,34 @@ interface EditState {
 
 export default function SourcesPage() {
   const { t } = useTranslation()
+
   const [sources, setSources] = useState<Source[]>([])
+  const [loadingSources, setLoadingSources] = useState(true)
+  const [activeTab, setActiveTab] = useState<SourceTab>('all')
+  const [limitStatus, setLimitStatus] = useState<SourceLimitStatus | null>(null)
+
   const [showAdd, setShowAdd] = useState(false)
   const [url, setUrl] = useState('')
   const [feedUrl, setFeedUrl] = useState('')
   const [name, setName] = useState('')
+  const [adding, setAdding] = useState(false)
+
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [loadingSources, setLoadingSources] = useState(true)
+
   const [ingesting, setIngesting] = useState<Set<string>>(new Set())
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editState, setEditState] = useState<EditState>({ name: '', url: '', feed_url: '' })
   const [savingEdit, setSavingEdit] = useState(false)
+
+  const [discoverItems, setDiscoverItems] = useState<DiscoverItem[]>([])
+  const [discoverTopics, setDiscoverTopics] = useState<string[]>([])
+  const [addingDiscover, setAddingDiscover] = useState<Set<string>>(new Set())
+
+  const refreshLimitStatus = useCallback(async () => {
+    getSourceLimitStatus().then(setLimitStatus).catch(() => { })
+  }, [])
 
   const loadSources = useCallback(async () => {
     setLoadingSources(true)
@@ -84,26 +122,99 @@ export default function SourcesPage() {
     }
   }, [])
 
-  useEffect(() => { loadSources() }, [loadSources])
+  useEffect(() => {
+    loadSources()
+    refreshLimitStatus()
+  }, [loadSources, refreshLimitStatus])
+
+  useEffect(() => {
+    Promise.allSettled([
+      getSuggestedSources(5),
+      getDiscoverySources(5),
+    ]).then(([suggestResult, discoveryResult]) => {
+      const merged: DiscoverItem[] = []
+      const topics = new Set<string>()
+
+      if (suggestResult.status === 'fulfilled') {
+        for (const item of suggestResult.value.suggestions) {
+          merged.push({
+            _kind: 'network',
+            id: `net-${item.id}`,
+            name: item.name,
+            url: item.url,
+            matched_topics: item.matched_topics,
+            health_score: item.health_score,
+            article_count: item.article_count,
+          })
+        }
+        suggestResult.value.based_on_topics.forEach((tp) => topics.add(tp))
+      }
+
+      if (discoveryResult.status === 'fulfilled') {
+        for (const item of discoveryResult.value.sources) {
+          merged.push({
+            _kind: 'new',
+            id: `disc-${item.id}`,
+            name: item.name,
+            url: item.url,
+            feed_url: item.feed_url,
+            description: item.description,
+            matched_topics: item.matched_topics,
+            quality_score: item.quality_score,
+            verified: item.verified,
+          })
+        }
+        discoveryResult.value.based_on_topics.forEach((tp) => topics.add(tp))
+      }
+
+      setDiscoverItems(merged)
+      setDiscoverTopics(Array.from(topics).slice(0, 5))
+    })
+  }, [])
+
+  const showErr = (msg: string) => { setError(msg); setTimeout(() => setError(''), 6000) }
+  const showOk = (msg: string) => { setSuccess(msg); setTimeout(() => setSuccess(''), 5000) }
+
+  const handleAddDiscover = async (item: DiscoverItem) => {
+    setAddingDiscover((prev) => new Set(prev).add(item.id))
+    try {
+      const itemFeedUrl = item._kind === 'new' ? (item.feed_url ?? undefined) : undefined
+      const source = await createSource(item.url, itemFeedUrl, item.name ?? undefined)
+      setSources((prev) => [source, ...prev])
+      setDiscoverItems((prev) => prev.filter((d) => d.id !== item.id))
+      showOk(t('sources.added'))
+      refreshLimitStatus()
+    } catch (err: any) {
+      if (err.message === 'SOURCE_LIMIT_REACHED') {
+        showErr(t('sources.limitReached'))
+      } else {
+        showErr(err.message)
+      }
+    } finally {
+      setAddingDiscover((prev) => { const next = new Set(prev); next.delete(item.id); return next })
+    }
+  }
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault()
-    setError('')
-    setSuccess('')
-    setLoading(true)
+    setAdding(true)
     try {
       const source = await createSource(url, feedUrl || undefined, name || undefined)
       setSources((prev) => [source, ...prev])
-      setSuccess(t('sources.added'))
+      showOk(t('sources.added'))
       setUrl('')
       setFeedUrl('')
       setName('')
       setShowAdd(false)
-      setTimeout(() => setSuccess(''), 5000)
+      refreshLimitStatus()
     } catch (err: any) {
-      setError(err.message)
+      if (err.message === 'SOURCE_LIMIT_REACHED') {
+        showErr(t('sources.limitReached'))
+      } else {
+        showErr(err.message)
+      }
     } finally {
-      setLoading(false)
+      setAdding(false)
     }
   }
 
@@ -111,10 +222,9 @@ export default function SourcesPage() {
     setIngesting((prev) => new Set(prev).add(sourceId))
     try {
       await triggerIngestion(sourceId)
-      setSuccess(t('sources.ingestionTriggered'))
-      setTimeout(() => setSuccess(''), 5000)
+      showOk(t('sources.ingestionTriggered'))
     } catch (err: any) {
-      setError(err.message)
+      showErr(err.message)
     } finally {
       setIngesting((prev) => {
         const next = new Set(prev)
@@ -129,10 +239,10 @@ export default function SourcesPage() {
       await deleteSource(sourceId)
       setSources((prev) => prev.filter((s) => s.id !== sourceId))
       setConfirmDelete(null)
-      setSuccess(t('sources.deleted'))
-      setTimeout(() => setSuccess(''), 5000)
+      showOk(t('sources.deleted'))
+      refreshLimitStatus()
     } catch (err: any) {
-      setError(err.message)
+      showErr(err.message)
       setConfirmDelete(null)
     }
   }
@@ -142,10 +252,10 @@ export default function SourcesPage() {
       await unsubscribeSource(sourceId)
       setSources((prev) => prev.filter((s) => s.id !== sourceId))
       setConfirmDelete(null)
-      setSuccess(t('sources.unsubscribed'))
-      setTimeout(() => setSuccess(''), 5000)
+      showOk(t('sources.unsubscribed'))
+      refreshLimitStatus()
     } catch (err: any) {
-      setError(err.message)
+      showErr(err.message)
       setConfirmDelete(null)
     }
   }
@@ -159,21 +269,17 @@ export default function SourcesPage() {
     })
   }
 
-  const cancelEdit = () => {
-    setEditingId(null)
-  }
+  const cancelEdit = () => { setEditingId(null) }
 
   const handleToggleActive = async (source: Source) => {
     const newActive = !source.is_active
     setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: newActive } : s))
     try {
       await updateSource(source.id, { is_active: newActive })
-      setSuccess(newActive ? t('sources.resumed') : t('sources.paused'))
-      setTimeout(() => setSuccess(''), 4000)
+      showOk(newActive ? t('sources.resumed') : t('sources.paused'))
     } catch (err: any) {
-      // Revert on failure
       setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: source.is_active } : s))
-      setError(err.message)
+      showErr(err.message)
     }
   }
 
@@ -187,10 +293,9 @@ export default function SourcesPage() {
       })
       setSources((prev) => prev.map((s) => s.id === sourceId ? { ...s, ...updated } : s))
       setEditingId(null)
-      setSuccess(t('sources.updated'))
-      setTimeout(() => setSuccess(''), 4000)
+      showOk(t('sources.updated'))
     } catch (err: any) {
-      setError(err.message)
+      showErr(err.message)
     } finally {
       setSavingEdit(false)
     }
@@ -200,23 +305,66 @@ export default function SourcesPage() {
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 
+  const isAtLimit = limitStatus?.at_limit ?? false
+  const isFree = limitStatus?.is_free ?? true
+  const mineCount = sources.filter((s) => s.is_owner).length
+  const subscribedCount = sources.filter((s) => s.is_subscribed && !s.is_owner).length
+  const filteredSources = activeTab === 'mine'
+    ? sources.filter((s) => s.is_owner)
+    : activeTab === 'subscribed'
+      ? sources.filter((s) => s.is_subscribed && !s.is_owner)
+      : sources
+
   return (
     <div>
       {/* Header */}
-      <div className="flex items-end justify-between mb-8">
-        <div>
+      <div className="flex items-start justify-between mb-2">
+        <div className="flex-1 min-w-0">
           <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('sources.title')}</h1>
           <p className="text-sm text-[var(--color-text-tertiary)] mt-1">
-            {sources.length === 1 ? t('sources.configuredOne') : t('sources.configured', { count: sources.length })}
+            {isFree && limitStatus
+              ? t('sources.limitBar', { count: limitStatus.count, limit: limitStatus.limit })
+              : t('sources.unlimitedSources')}
           </p>
+          {isFree && limitStatus && (
+            <div className="mt-2 w-48 h-1.5 bg-[var(--color-surface)] rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${Math.min(100, Math.round((limitStatus.count / (limitStatus.limit ?? 10)) * 100))}%`,
+                  backgroundColor: isAtLimit ? 'var(--color-trust-low)' : 'var(--color-trust-high)',
+                }}
+              />
+            </div>
+          )}
         </div>
         <button
           onClick={() => setShowAdd(!showAdd)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 min-h-[44px]"
+          disabled={isAtLimit}
+          className="ml-4 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
         >
           <Plus className="w-4 h-4" /> {t('sources.add')}
         </button>
       </div>
+
+      {/* Page description */}
+      <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed mb-6">
+        {t('sources.pageDesc')}
+      </p>
+
+      {/* Upgrade CTA */}
+      {isAtLimit && (
+        <div className="flex items-center gap-3 px-4 py-3 mb-5 rounded-xl bg-amber-50 border border-amber-100">
+          <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-amber-800">{t('sources.limitReached')}</p>
+            <p className="text-xs text-amber-600">{t('sources.limitReachedDesc')}</p>
+          </div>
+          <Link to="/contact" state={{ fromApp: true }} className="text-xs font-semibold text-amber-700 hover:underline shrink-0">
+            {t('sources.contactForPro')}
+          </Link>
+        </div>
+      )}
 
       {/* Notifications */}
       {success && (
@@ -232,7 +380,7 @@ export default function SourcesPage() {
       )}
 
       {/* Add source form */}
-      {showAdd && (
+      {showAdd && !isAtLimit && (
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('sources.addNew')}</h3>
           <p className="text-xs text-[var(--color-text-tertiary)] mb-5">{t('sources.autoDiscover')}</p>
@@ -275,10 +423,10 @@ export default function SourcesPage() {
             <div className="flex gap-2 pt-1">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={adding}
                 className="px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
               >
-                {loading ? t('sources.adding') : t('sources.add')}
+                {adding ? t('sources.adding') : t('sources.add')}
               </button>
               <button
                 type="button"
@@ -289,6 +437,122 @@ export default function SourcesPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+
+      {/* Suggested for You — unified discover section */}
+      {discoverItems.length > 0 && (
+        <div className="mb-8">
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            <h2 className="text-base font-semibold text-[var(--color-text-primary)]">{t('sources.suggestedForYou')}</h2>
+          </div>
+          <p className="text-xs text-[var(--color-text-tertiary)] mb-1">{t('sources.suggestedForYouDesc')}</p>
+          {discoverTopics.length > 0 && (
+            <p className="text-xs text-[var(--color-text-tertiary)] mb-4">
+              {t('sources.basedOn')}{' '}
+              {discoverTopics.map((topic, i) => (
+                <span key={topic}>
+                  <span className="font-medium text-[var(--color-ai-accent)]">{topic}</span>
+                  {i < discoverTopics.length - 1 && ', '}
+                </span>
+              ))}
+            </p>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {discoverItems.map((item) => {
+              const isAdding = addingDiscover.has(item.id)
+              const accentColor = item._kind === 'network' ? 'var(--color-ai-accent)' : 'var(--color-trust-high)'
+              return (
+                <div
+                  key={item.id}
+                  className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 transition-all duration-150 p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                        <Globe className="w-3.5 h-3.5 text-[var(--color-text-tertiary)] shrink-0" />
+                        <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
+                          {item.name || item.url}
+                        </span>
+                        <span
+                          className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
+                          style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
+                        >
+                          {item._kind === 'network' ? t('sources.inOurNetwork') : t('sources.newBadge')}
+                        </span>
+                        {item._kind === 'new' && item.verified && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10 shrink-0">
+                            {t('sources.verifiedBadge')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--color-text-tertiary)] truncate mb-2">{item.url}</p>
+                      {item.description && (
+                        <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mb-2">{item.description}</p>
+                      )}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {item._kind === 'network'
+                          ? <HealthGauge score={item.health_score} />
+                          : item.quality_score != null && <HealthGauge score={item.quality_score} />
+                        }
+                        {item._kind === 'network' && item.article_count != null && (
+                          <span className="text-[11px] text-[var(--color-text-tertiary)]">
+                            {t('sources.articlesMatch', { count: item.article_count })}
+                          </span>
+                        )}
+                      </div>
+                      {item.matched_topics.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-2">
+                          {item.matched_topics.slice(0, 4).map((topic) => (
+                            <span
+                              key={topic}
+                              className="text-[10px] font-medium px-1.5 py-0.5 rounded-full"
+                              style={{ color: accentColor, backgroundColor: `${accentColor}12` }}
+                            >
+                              {topic}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => handleAddDiscover(item)}
+                      disabled={isAdding || isAtLimit}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-xl disabled:opacity-50 transition-colors min-h-[36px]"
+                      style={{ backgroundColor: isAtLimit ? 'var(--color-text-tertiary)' : accentColor }}
+                    >
+                      {isAdding ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+                      {t('sources.addSuggested')}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Tab bar */}
+      {sources.length > 0 && (
+        <div className="flex items-center gap-1 mb-4 bg-[var(--color-surface)] rounded-xl p-1">
+          {([
+            ['all', t('sources.allTab'), sources.length],
+            ['mine', t('sources.myTab'), mineCount],
+            ['subscribed', t('sources.subscribedTab'), subscribedCount],
+          ] as [SourceTab, string, number][]).map(([tab, label, count]) => (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 text-xs font-medium py-2 px-3 rounded-lg transition-colors ${activeTab === tab
+                  ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-sm'
+                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                }`}
+            >
+              {label}{count > 0 && <span className="ml-1 opacity-60">{count}</span>}
+            </button>
+          ))}
         </div>
       )}
 
@@ -307,7 +571,7 @@ export default function SourcesPage() {
             </div>
           ))}
         </div>
-      ) : sources.length === 0 ? (
+      ) : filteredSources.length === 0 ? (
         <div className="text-center py-20">
           <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
             <Rss className="w-8 h-8 text-[var(--color-ai-accent)]" />
@@ -316,16 +580,19 @@ export default function SourcesPage() {
           <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">
             {t('sources.noSourcesDesc')}
           </p>
-          <button
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors duration-150 min-h-[44px]"
-          >
-            <Plus className="w-4 h-4" /> {t('sources.addFirst')}
-          </button>
+          {activeTab === 'all' && (
+            <button
+              onClick={() => setShowAdd(true)}
+              disabled={isAtLimit}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+            >
+              <Plus className="w-4 h-4" /> {t('sources.addFirst')}
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
-          {sources.map((source) => (
+          {filteredSources.map((source) => (
             <div key={source.id} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] transition-all duration-150 p-5 sm:p-6">
               {editingId === source.id ? (
                 /* Inline edit form */
@@ -385,8 +652,8 @@ export default function SourcesPage() {
                         {source.name || source.url}
                       </h3>
                       <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${source.is_active
-                          ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
-                          : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
+                        ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
+                        : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
                         }`}>
                         {source.is_active ? t('sources.active') : t('sources.paused')}
                       </span>
@@ -428,11 +695,10 @@ export default function SourcesPage() {
                     {source.is_owner && (
                       <button
                         onClick={() => handleToggleActive(source)}
-                        className={`p-2 rounded-lg transition-colors ${
-                          source.is_active
-                            ? 'text-[var(--color-trust-mid)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/8'
-                            : 'text-[var(--color-trust-high)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
-                        }`}
+                        className={`p-2 rounded-lg transition-colors ${source.is_active
+                          ? 'text-[var(--color-trust-mid)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/8'
+                          : 'text-[var(--color-trust-high)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
+                          }`}
                         title={source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')}
                       >
                         {source.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}

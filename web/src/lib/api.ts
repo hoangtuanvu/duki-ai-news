@@ -271,6 +271,17 @@ export async function unsubscribeSource(sourceId: string) {
   return api(`/api/v1/sources/${encodeURIComponent(sourceId)}/unsubscribe`, { method: 'DELETE' })
 }
 
+export interface SourceLimitStatus {
+  count: number
+  limit: number | null
+  is_free: boolean
+  at_limit: boolean
+}
+
+export async function getSourceLimitStatus(): Promise<SourceLimitStatus> {
+  return api('/api/v1/sources/limit-status')
+}
+
 export async function updateSource(sourceId: string, data: { name?: string; url?: string; feed_url?: string; is_active?: boolean; fetch_interval_minutes?: number }) {
   return api(`/api/v1/sources/${encodeURIComponent(sourceId)}`, {
     method: 'PUT',
@@ -354,6 +365,41 @@ export async function sendPersonalizationFeedback(
 
 export async function getSuggestedTopics(): Promise<{ suggestions: { topic: string; read_count: number }[] }> {
   return api('/api/v1/personalization/suggested-topics')
+}
+
+export interface SuggestedSourceItem {
+  id: string
+  name: string | null
+  url: string
+  health_score: number | null
+  matched_topics: string[]
+  article_count: number
+}
+
+export async function getSuggestedSources(limit = 8): Promise<{ suggestions: SuggestedSourceItem[]; based_on_topics: string[] }> {
+  return api(`/api/v1/personalization/suggested-sources?limit=${limit}`)
+}
+
+export interface DiscoverySourceItem {
+  id: string
+  url: string
+  feed_url: string | null
+  name: string
+  description: string | null
+  topics: string[]
+  matched_topics: string[]
+  quality_score: number | null
+  language: string
+  verified: boolean
+}
+
+export async function getDiscoverySources(
+  limit = 8,
+  lang?: string,
+): Promise<{ sources: DiscoverySourceItem[]; based_on_topics: string[]; pool_total: number }> {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (lang) params.set('lang', lang)
+  return api(`/api/v1/discovery/sources?${params}`)
 }
 
 export async function getActivitySummary(days = 30) {

@@ -631,7 +631,8 @@ export default function ArticlePage() {
               <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
               <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.usageLimitReached')}</p>
               <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.upgradeForMore')}</p>
-              <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('profile.creditsResetMonthly')}</p>
+              <button onClick={() => navigate('/contact', { state: { fromApp: true } })} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
             </div>
           ) : isAnon ? (
             <div className="text-center py-3">
@@ -794,7 +795,8 @@ export default function ArticlePage() {
               <div>
                 <p className="text-sm font-medium text-[var(--color-text-primary)]">{t('article.usageLimitReached')}</p>
                 <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
-                <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1.5">{t('article.viewPricing')}</button>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('profile.creditsResetMonthly')}</p>
+                <button onClick={() => navigate('/contact', { state: { fromApp: true } })} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1.5">{t('article.viewPricing')}</button>
               </div>
             </div>
           )}

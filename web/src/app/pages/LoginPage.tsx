@@ -129,7 +129,7 @@ export default function LoginPage() {
       <div className="flex-1 flex flex-col px-6 py-12">
         <div className="mb-4">
           <Link
-            to="/landing"
+            to="/"
             className="inline-flex items-center gap-1 text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors no-underline"
           >
             {t('login.backToLanding')}

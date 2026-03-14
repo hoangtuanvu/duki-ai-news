@@ -14,6 +14,7 @@ from app.api import (
     notifications,
     public,
     feedback,
+    discovery,
 )
 from app.database import init_db, AsyncSessionLocal
 from app.config import settings
@@ -114,6 +115,21 @@ async def _notification_loop():
             logger.error("Notification loop error: %s", e)
 
 
+async def _seed_discovery_pool():
+    """Seed the source discovery pool on startup (idempotent)."""
+    from app.services.discovery_service import seed_discovery_pool
+
+    async with AsyncSessionLocal() as db:
+        try:
+            added = await seed_discovery_pool(db)
+            await db.commit()
+            if added > 0:
+                logger.info("Discovery pool: %d new sources seeded", added)
+        except Exception as e:
+            await db.rollback()
+            logger.warning("Discovery pool seed failed (non-fatal): %s", e)
+
+
 async def _seed_default_sources():
     """Seed default sources on first startup if none exist."""
     from app.models.source import Source
@@ -141,6 +157,7 @@ async def lifespan(app: FastAPI):
     """Create database tables on startup, seed sources, start auto-fetch."""
     await init_db()
     await _seed_default_sources()
+    await _seed_discovery_pool()
 
     # Start auto-fetch background task
     fetch_task = asyncio.create_task(_auto_fetch_loop())
@@ -190,6 +207,7 @@ app.include_router(
 )
 app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
 app.include_router(feedback.router, prefix="/api/v1/feedback", tags=["Feedback"])
+app.include_router(discovery.router, prefix="/api/v1/discovery", tags=["Discovery"])
 
 
 @app.get("/")

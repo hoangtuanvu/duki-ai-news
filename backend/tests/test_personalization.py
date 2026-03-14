@@ -738,3 +738,238 @@ async def test_update_daily_goal_rejects_negative():
             )
 
     assert resp.status_code == 422
+
+
+# ===========================================================================
+# Suggested Sources endpoint tests
+# ===========================================================================
+
+
+def _make_redis_mock():
+    """Return an async Redis mock that simulates a cold cache."""
+    r = AsyncMock()
+    r.get = AsyncMock(return_value=None)
+    r.set = AsyncMock(return_value=True)
+    return r
+
+
+def _build_app_for_suggested_sources(user, pref, execute_side_effects):
+    """Minimal FastAPI app with per-call db.execute side-effects for testing."""
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+
+    async def mock_db():
+        db = AsyncMock()
+        db.flush = AsyncMock()
+        db.execute = AsyncMock(side_effect=execute_side_effects)
+        yield db
+
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = mock_db
+    return app
+
+
+def _execute_result(rows):
+    """Build a mock db.execute result whose .all() returns *rows*."""
+    m = MagicMock()
+    m.all = MagicMock(return_value=rows)
+    return m
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_empty_history():
+    """User with no reading history gets empty suggestions immediately."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    redis_mock = _make_redis_mock()
+
+    topics_result = _execute_result([])  # no seen articles → empty topic counter
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        app = _build_app_for_suggested_sources(user, pref, [topics_result])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["suggestions"] == []
+    assert data["based_on_topics"] == []
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_returns_topic_matches():
+    """Sources covering the user's top topics appear in suggestions."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    source_id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    redis_mock = _make_redis_mock()
+
+    # 3 seen articles mentioning AI → top topic is "AI"
+    topics_result = _execute_result([
+        (["AI", "Technology"],),
+        (["AI"],),
+        (["AI", "Finance"],),
+    ])
+    seen_sources_result = _execute_result([])  # no previously-read sources
+    # Two candidate articles from source_id covering "AI"
+    candidate_result = _execute_result([
+        (source_id, ["AI", "Technology"], "TechCrunch", "https://techcrunch.com", 0.9),
+        (source_id, ["AI"], "TechCrunch", "https://techcrunch.com", 0.9),
+    ])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        app = _build_app_for_suggested_sources(user, pref, [topics_result, seen_sources_result, candidate_result])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["suggestions"]) == 1
+    suggestion = data["suggestions"][0]
+    assert suggestion["url"] == "https://techcrunch.com"
+    assert "AI" in suggestion["matched_topics"]
+    assert suggestion["article_count"] == 2
+    assert "AI" in data["based_on_topics"]
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_excludes_followed_sources():
+    """Sources already in preferred_source_ids are excluded from suggestions."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    followed_id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_source_ids=[followed_id])
+    redis_mock = _make_redis_mock()
+
+    topics_result = _execute_result([(["AI"],), (["AI"],), (["AI"],)])
+    seen_sources_result = _execute_result([])
+    # Candidate query returns zero rows because notin_ filter excluded them
+    candidate_result = _execute_result([])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        app = _build_app_for_suggested_sources(user, pref, [topics_result, seen_sources_result, candidate_result])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources")
+
+    assert resp.status_code == 200
+    assert resp.json()["suggestions"] == []
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_min_article_threshold():
+    """Sources with fewer than 2 matching articles are filtered out."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    source_id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    redis_mock = _make_redis_mock()
+
+    topics_result = _execute_result([(["AI"],), (["AI"],), (["AI"],)])
+    seen_sources_result = _execute_result([])
+    # Only 1 matching article — below the 2-article minimum
+    candidate_result = _execute_result([
+        (source_id, ["AI"], "Wired", "https://wired.com", 0.8),
+    ])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        app = _build_app_for_suggested_sources(user, pref, [topics_result, seen_sources_result, candidate_result])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources")
+
+    assert resp.status_code == 200
+    assert resp.json()["suggestions"] == []
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_limit_param():
+    """limit query param is respected."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+    redis_mock = _make_redis_mock()
+
+    topics_result = _execute_result([(["AI"],), (["AI"],), (["AI"],)])
+    seen_sources_result = _execute_result([])
+    # 5 candidate sources, each with 2 matching articles
+    candidates = []
+    for i in range(5):
+        sid = uuid.uuid4()
+        candidates.extend([
+            (sid, ["AI"], f"Source{i}", f"https://source{i}.com", 0.8),
+            (sid, ["AI"], f"Source{i}", f"https://source{i}.com", 0.8),
+        ])
+    candidate_result = _execute_result(candidates)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        app = _build_app_for_suggested_sources(user, pref, [topics_result, seen_sources_result, candidate_result])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources?limit=3")
+
+    assert resp.status_code == 200
+    assert len(resp.json()["suggestions"]) <= 3
+
+
+@pytest.mark.asyncio
+async def test_suggested_sources_cache_hit_skips_db():
+    """A Redis cache hit returns data without querying the DB."""
+    import json
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    cached_response = {
+        "suggestions": [
+            {
+                "id": str(uuid.uuid4()),
+                "name": "Cached Source",
+                "url": "https://cached.com",
+                "health_score": 0.95,
+                "matched_topics": ["AI"],
+                "article_count": 5,
+            }
+        ],
+        "based_on_topics": ["AI"],
+    }
+    redis_mock = _make_redis_mock()
+    redis_mock.get = AsyncMock(return_value=json.dumps(cached_response))
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.services.seen_service.get_redis", AsyncMock(return_value=redis_mock)):
+        # Pass NO execute side-effects — the DB must not be hit on a cache hit
+        app = _build_app_for_suggested_sources(user, pref, [])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-sources")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["suggestions"][0]["name"] == "Cached Source"

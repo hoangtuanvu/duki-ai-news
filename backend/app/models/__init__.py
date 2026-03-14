@@ -11,6 +11,7 @@ from app.models.notification import Notification
 from app.models.subscription import UserSourceSubscription
 from app.models.reading_streak import ReadingStreak
 from app.models.feedback import Feedback
+from app.models.source_pool import SourcePool
 
 __all__ = [
     "User",
@@ -26,4 +27,5 @@ __all__ = [
     "UserSourceSubscription",
     "ReadingStreak",
     "Feedback",
+    "SourcePool",
 ]
