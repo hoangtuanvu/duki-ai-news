@@ -22,10 +22,10 @@ interface GenerationJob {
 }
 
 const PROMPT_TEMPLATES = [
-  { icon: Newspaper, labelKey: 'newsforge.tplBreaking', prompt: 'Write a breaking news article about the latest developments in ' },
-  { icon: TrendingUp, labelKey: 'newsforge.tplAnalysis', prompt: 'Write an in-depth analysis exploring the causes and implications of ' },
-  { icon: Globe, labelKey: 'newsforge.tplRoundup', prompt: 'Create a comprehensive roundup summarizing the key events of the week in ' },
-  { icon: Lightbulb, labelKey: 'newsforge.tplOpinion', prompt: 'Write a thought piece exploring different perspectives on ' },
+  { icon: Newspaper, labelKey: 'newsforge.tplBreaking', promptDescKey: 'newsforge.tplBreakingDesc', promptTextKey: 'newsforge.tplBreakingPrompt' },
+  { icon: TrendingUp, labelKey: 'newsforge.tplAnalysis', promptDescKey: 'newsforge.tplAnalysisDesc', promptTextKey: 'newsforge.tplAnalysisPrompt' },
+  { icon: Globe, labelKey: 'newsforge.tplRoundup', promptDescKey: 'newsforge.tplRoundupDesc', promptTextKey: 'newsforge.tplRoundupPrompt' },
+  { icon: Lightbulb, labelKey: 'newsforge.tplOpinion', promptDescKey: 'newsforge.tplOpinionDesc', promptTextKey: 'newsforge.tplOpinionPrompt' },
 ]
 
 export default function NewsForgePage() {
@@ -200,7 +200,7 @@ export default function NewsForgePage() {
           {PROMPT_TEMPLATES.map((tpl, i) => (
             <button
               key={i}
-              onClick={() => setPrompt(tpl.prompt)}
+              onClick={() => setPrompt(t(tpl.promptTextKey))}
               className="flex items-start gap-3 p-4 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all text-left group"
             >
               <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)]/8 flex items-center justify-center shrink-0 group-hover:bg-[var(--color-ai-accent)]/15 transition-colors">
@@ -208,7 +208,7 @@ export default function NewsForgePage() {
               </div>
               <div>
                 <span className="text-sm font-medium text-[var(--color-text-primary)]">{t(tpl.labelKey)}</span>
-                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 line-clamp-1">{tpl.prompt}...</p>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 line-clamp-1">{t(tpl.promptDescKey)}</p>
               </div>
             </button>
           ))}

@@ -454,7 +454,7 @@ export default function SourcesPage() {
               {t('sources.basedOn')}{' '}
               {discoverTopics.map((topic, i) => (
                 <span key={topic}>
-                  <span className="font-medium text-[var(--color-ai-accent)]">{topic}</span>
+                  <span className="font-medium text-[var(--color-ai-accent)]">{t(`topic.${topic}`, { defaultValue: topic })}</span>
                   {i < discoverTopics.length - 1 && ', '}
                 </span>
               ))}
@@ -511,7 +511,7 @@ export default function SourcesPage() {
                               className="text-[10px] font-medium px-1.5 py-0.5 rounded-full"
                               style={{ color: accentColor, backgroundColor: `${accentColor}12` }}
                             >
-                              {topic}
+                              {t(`topic.${topic}`, { defaultValue: topic })}
                             </span>
                           ))}
                         </div>
@@ -683,14 +683,14 @@ export default function SourcesPage() {
                       onClick={() => handleIngest(source.id)}
                       disabled={ingesting.has(source.id)}
                       className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px]"
-                      title="Fetch new articles now"
+                      title={t('sources.fetchNew')}
                     >
                       {ingesting.has(source.id) ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <Zap className="w-3.5 h-3.5" />
                       )}
-                      Fetch
+                      {t('sources.fetch')}
                     </button>
                     {source.is_owner && (
                       <button

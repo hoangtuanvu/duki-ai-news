@@ -14,7 +14,7 @@ import {
     getArticle, getPublicArticle, getArticleSummary, getArticleSummaryStream,
     getArticleAnchors, markSeen, toggleBookmark, askAboutArticle,
     askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences,
-    getRelatedArticles, getSuggestedQuestions
+    getRelatedArticles, getSuggestedQuestions, checkEmbed
 } from '../../lib/api'
 import {
     trackArticleView, trackSummaryGenerated, trackQAAsked,
@@ -155,7 +155,9 @@ export default function ArticleModal() {
     const [streamingText, setStreamingText] = useState('')
     const [preferStreaming, setPreferStreaming] = useState(false)
     const [summaryLang, setSummaryLang] = useState(() => {
-        if (!user) { const s = localStorage.getItem('duki_summary_lang'); if (s) return s }
+        // Always prefer the persisted choice (works for both anon and auth users)
+        const saved = localStorage.getItem('duki_summary_lang')
+        if (saved) return saved
         return i18n.language?.startsWith('vi') ? 'vi' : 'en'
     })
 
@@ -167,22 +169,44 @@ export default function ArticleModal() {
     const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
     const qaBottomRef = useRef<HTMLDivElement>(null)
     const autoLoadedRef = useRef(false)
+    const summaryLangRef = useRef(summaryLang) // always-current language for stale-result detection
     const dwellStartRef = useRef<number>(Date.now())
     const dwellReportedRef = useRef(false)
+    const [prefsLoaded, setPrefsLoaded] = useState(isAnon) // anon users skip getPreferences
 
     // Iframe / reader view state for left panel
     const [iframeView, setIframeView] = useState<'web' | 'reader'>('web')
     const [iframeStatus, setIframeStatus] = useState<'loading' | 'loaded' | 'blocked'>('loading')
+    const [showBlockedNotice, setShowBlockedNotice] = useState(false)
     const iframeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const blockedNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    const startIframeLoad = () => {
+    const triggerBlocked = () => {
+        setIframeStatus('blocked')
+        setIframeView('reader')
+        setShowBlockedNotice(true)
+        if (blockedNoticeTimerRef.current) clearTimeout(blockedNoticeTimerRef.current)
+        blockedNoticeTimerRef.current = setTimeout(() => setShowBlockedNotice(false), 6000)
+    }
+
+    const startIframeLoad = (articleUrl?: string) => {
         setIframeView('web')
         setIframeStatus('loading')
+        setShowBlockedNotice(false)
         if (iframeTimerRef.current) clearTimeout(iframeTimerRef.current)
-        iframeTimerRef.current = setTimeout(() => {
-            setIframeStatus('blocked')
-            setIframeView('reader')
-        }, 8000)
+        // Check X-Frame-Options / CSP before loading iframe
+        const urlToCheck = articleUrl || article?.canonical_url || article?.url
+        if (urlToCheck) {
+            checkEmbed(urlToCheck).then(({ allowed }) => {
+                if (!allowed) {
+                    triggerBlocked()
+                } else {
+                    iframeTimerRef.current = setTimeout(() => triggerBlocked(), 8000)
+                }
+            })
+        } else {
+            iframeTimerRef.current = setTimeout(() => triggerBlocked(), 8000)
+        }
     }
 
     const handleIframeLoad = () => {
@@ -192,8 +216,7 @@ export default function ArticleModal() {
 
     const handleIframeError = () => {
         if (iframeTimerRef.current) clearTimeout(iframeTimerRef.current)
-        setIframeStatus('blocked')
-        setIframeView('reader')
+        triggerBlocked()
     }
 
     const handleClose = () => navigate(-1)
@@ -246,22 +269,29 @@ export default function ArticleModal() {
         getSuggestedQuestions(id, summaryLang).then(setSuggestedQuestions).catch(() => { })
     }, [id, summaryLang, isAnon])
 
-    // Load streaming preference
+    // Keep summaryLangRef in sync so loadSummary can detect stale results
+    useEffect(() => { summaryLangRef.current = summaryLang }, [summaryLang])
+
+    // Load streaming preference + summary language (auth only)
     useEffect(() => {
         if (isAnon) return
         getPreferences().then((p: any) => {
             if (p.prefer_streaming) setPreferStreaming(true)
-            if (p.preferred_summary_language) setSummaryLang(p.preferred_summary_language)
-        }).catch(() => { })
+            // Only override summaryLang if user explicitly set a preference (non-null)
+            if (p.preferred_summary_language) {
+                setSummaryLang(p.preferred_summary_language)
+                localStorage.setItem('duki_summary_lang', p.preferred_summary_language)
+            }
+        }).catch(() => { }).finally(() => setPrefsLoaded(true))
     }, [isAnon])
 
-    // Auto-load summary
+    // Auto-load summary — gated on prefsLoaded so preferStreaming is settled first
     useEffect(() => {
-        if (!isAnon && article && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
+        if (!isAnon && article && prefsLoaded && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
             autoLoadedRef.current = true
             loadSummary('summary')
         }
-    }, [article, summaryLang, isAnon])
+    }, [article, summaryLang, isAnon, summaryLoading, prefsLoaded])
 
     // Dwell tracking
     useEffect(() => {
@@ -279,8 +309,11 @@ export default function ArticleModal() {
     // Reset iframe state when article changes
     useEffect(() => {
         if (!article) return
-        startIframeLoad()
-        return () => { if (iframeTimerRef.current) clearTimeout(iframeTimerRef.current) }
+        startIframeLoad(article.canonical_url || article.url)
+        return () => {
+            if (iframeTimerRef.current) clearTimeout(iframeTimerRef.current)
+            if (blockedNoticeTimerRef.current) clearTimeout(blockedNoticeTimerRef.current)
+        }
     }, [article?.id])
 
     // Q&A auto-scroll
@@ -288,19 +321,26 @@ export default function ArticleModal() {
 
     const loadSummary = async (angle: string) => {
         if (!id || summaries[angle]) { setActiveAngle(angle); return }
+        const langAtRequest = summaryLangRef.current
         setSummaryLoading(true); setSummaryError(false); setActiveAngle(angle); setStreamingText('')
         try {
             if (preferStreaming) {
                 let acc = ''
-                await getArticleSummaryStream(id, angle, chunk => { acc += chunk; setStreamingText(acc) }, () => { setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } })); setStreamingText('') }, err => { if (err.includes('limit') || err.includes('429')) setUsageLimitHit(true) }, summaryLang)
+                await getArticleSummaryStream(id, angle,
+                    chunk => { if (summaryLangRef.current !== langAtRequest) return; acc += chunk; setStreamingText(acc) },
+                    () => { if (summaryLangRef.current !== langAtRequest) return; setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } })); setStreamingText('') },
+                    err => { if (err.includes('limit') || err.includes('429')) setUsageLimitHit(true) },
+                    langAtRequest)
             } else {
-                const data = await getArticleSummary(id, angle, summaryLang)
+                const data = await getArticleSummary(id, angle, langAtRequest)
+                if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
                 setSummaries(p => ({ ...p, [angle]: data }))
             }
         } catch (err: any) {
+            if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
             if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) setUsageLimitHit(true)
             else setSummaryError(true)
-            trackSummaryGenerated(id, angle, summaryLang)
+            trackSummaryGenerated(id, angle, langAtRequest)
         } finally { setSummaryLoading(false) }
     }
 
@@ -465,7 +505,7 @@ export default function ArticleModal() {
                                         {/* View mode toggle */}
                                         <div className="flex items-center gap-0.5 bg-[var(--color-surface)] rounded-lg p-0.5">
                                             <button
-                                                onClick={startIframeLoad}
+                                                onClick={() => startIframeLoad()}
                                                 title={t('modal.webView')}
                                                 className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${iframeView === 'web'
                                                     ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
@@ -521,8 +561,8 @@ export default function ArticleModal() {
                                     {article.topics && article.topics.length > 0 && (
                                         <div className="flex flex-wrap gap-1">
                                             {article.topics.map(tp => (
-                                                <span key={tp} className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] font-medium border border-[var(--color-ai-accent)]/15">
-                                                    {tp}
+                                                <span key={tp} className="px-1 py-px rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] font-medium border border-[var(--color-ai-accent)]/15" style={{ fontSize: '10px', lineHeight: 1.2 }}>
+                                                    {t(`topic.${tp}`, { defaultValue: tp })}
                                                 </span>
                                             ))}
                                         </div>
@@ -540,9 +580,27 @@ export default function ArticleModal() {
                                     {iframeStatus === 'blocked' && (
                                         <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-xs text-[var(--color-text-tertiary)]">
                                             <span>{t('modal.iframeBlocked')}</span>
-                                            <button onClick={startIframeLoad} className="text-[var(--color-ai-accent)] hover:underline font-medium whitespace-nowrap">
+                                            <button onClick={() => startIframeLoad()} className="text-[var(--color-ai-accent)] hover:underline font-medium whitespace-nowrap">
                                                 {t('modal.tryWebView')}
                                             </button>
+                                        </div>
+                                    )}
+
+                                    {/* Inline-load blocked toast notification */}
+                                    {showBlockedNotice && (
+                                        <div className="flex items-start gap-2 px-3 py-2 bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 rounded-xl text-xs">
+                                            <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-[var(--color-text-secondary)] font-medium">{t('modal.iframeBlockedNotice')}</p>
+                                            </div>
+                                            <a
+                                                href={article.canonical_url || article.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="shrink-0 text-[var(--color-ai-accent)] hover:underline font-medium whitespace-nowrap"
+                                            >
+                                                {t('modal.openFullArticle')}
+                                            </a>
                                         </div>
                                     )}
                                 </div>
@@ -634,11 +692,12 @@ export default function ArticleModal() {
                                                 <Languages className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
                                                 <select value={summaryLang} onChange={e => {
                                                     const lang = e.target.value
+                                                    summaryLangRef.current = lang // update ref immediately so inflight requests are discarded
                                                     trackLanguageSwitch(summaryLang, lang); setSummaryLang(lang)
                                                     setSummaries({}); setStreamingText(''); setSummaryError(false); autoLoadedRef.current = false
                                                     if (id) getSuggestedQuestions(id, lang).then(setSuggestedQuestions).catch(() => { })
-                                                    if (isAnon) localStorage.setItem('duki_summary_lang', lang)
-                                                    else updatePreferences({ preferred_summary_language: lang }).catch(() => { })
+                                                    localStorage.setItem('duki_summary_lang', lang)
+                                                    if (!isAnon) updatePreferences({ preferred_summary_language: lang }).catch(() => { })
                                                 }} className="text-xs bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)] rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]">
                                                     <option value="en">English</option>
                                                     <option value="vi">Tiếng Việt</option>

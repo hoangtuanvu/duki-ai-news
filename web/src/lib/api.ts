@@ -672,6 +672,14 @@ export async function getPublicSources() {
   return publicApi('/api/v1/public/sources')
 }
 
+export async function checkEmbed(url: string): Promise<{ allowed: boolean }> {
+  try {
+    return await publicApi(`/api/v1/public/check-embed?url=${encodeURIComponent(url)}`)
+  } catch {
+    return { allowed: true }
+  }
+}
+
 // Feedback
 export async function submitFeedback(data: {
   category?: string

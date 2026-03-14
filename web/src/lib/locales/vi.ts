@@ -192,7 +192,7 @@ export default {
   'feed.search': 'Tìm kiếm bài viết...',
   'feed.minRead': 'phút đọc',
   'feed.smartDigest': 'Bản tin thông minh',
-  'feed.topPicks': 'Top {{count}} lựa chọn cho bạn',
+  'feed.topPicks': 'Top {{count}}',
   'feed.allCaughtUp': 'Đã cập nhật hết!',
   'feed.seenEverything': 'Bạn đã xem tất cả.',
   'feed.noResults': 'Không tìm thấy kết quả',
@@ -424,9 +424,17 @@ export default {
   'newsforge.temperature': 'Nhiệt độ',
   'newsforge.sourceArticles': 'Bài viết nguồn',
   'newsforge.tplBreaking': 'Tin nóng',
+  'newsforge.tplBreakingDesc': 'Viết tin tức nóng về các diễn biến mới nhất trong một chủ đề…',
+  'newsforge.tplBreakingPrompt': 'Viết bài tin tức nóng về các diễn biến mới nhất trong ',
   'newsforge.tplAnalysis': 'Phân tích sâu',
+  'newsforge.tplAnalysisDesc': 'Khám phá nguyên nhân và tác động chuyên sâu của một câu chuyện…',
+  'newsforge.tplAnalysisPrompt': 'Viết bài phân tích chuyên sâu khám phá nguyên nhân và ý nghĩa của ',
   'newsforge.tplRoundup': 'Tổng hợp tuần',
+  'newsforge.tplRoundupDesc': 'Tóm tắt các sự kiện nổi bật của tuần trong một lĩnh vực…',
+  'newsforge.tplRoundupPrompt': 'Tạo bài tổng hợp toàn diện tóm tắt các sự kiện chính của tuần trong lĩnh vực ',
   'newsforge.tplOpinion': 'Bài quan điểm',
+  'newsforge.tplOpinionDesc': 'Khám phá các quan điểm và góc nhìn khác nhau về một chủ đề…',
+  'newsforge.tplOpinionPrompt': 'Viết bài luận khám phá các góc nhìn và quan điểm khác nhau về ',
   'newsforge.statusPending': 'Đang tạo',
   'newsforge.statusDraft': 'Bản thảo',
   'newsforge.statusDiscarded': 'Đã xóa',
@@ -523,7 +531,7 @@ export default {
 
   // Notifications
   'notifications.title': 'Thông báo',
-  'notifications.markAllRead': 'Đánh dấu tất cả đã đọc',
+  'notifications.markAllRead': 'Đã đọc',
   'notifications.noNotifications': 'Chưa có thông báo',
   'notifications.empty': 'Bạn đã cập nhật hết!',
 
@@ -824,6 +832,8 @@ export default {
   'modal.readerView': 'Đọc',
   'modal.loadingPage': 'Đang tải trang...',
   'modal.iframeBlocked': 'Trang này chặn nhúng.',
+  'modal.iframeBlockedNotice': 'Không thể tải trang này trực tiếp. Đã chuyển sang chế độ đọc.',
+  'modal.openFullArticle': 'Mở trang bài viết đầy đủ',
   'modal.tryWebView': 'Thử lại',
 
   // Landing plan features (pricing section)

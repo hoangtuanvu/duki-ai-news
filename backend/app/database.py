@@ -61,7 +61,11 @@ async def init_db():
             # User-seen composite index
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_article_seen_unique ON user_article_seen (user_id, article_id)",
             # Summary language preference (2026-03-13)
-            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR DEFAULT 'en'",
+            "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR",
+            # Remove old DEFAULT 'en' so new rows get NULL (let frontend fall back to i18n language)
+            "ALTER TABLE user_preferences ALTER COLUMN preferred_summary_language SET DEFAULT NULL",
+            # Clear implicit 'en' default for users who never explicitly changed it
+            "UPDATE user_preferences SET preferred_summary_language = NULL WHERE preferred_summary_language = 'en'",
             # Summary language column (2026-03-13)
             "ALTER TABLE summaries ADD COLUMN IF NOT EXISTS language VARCHAR(10) DEFAULT 'en'",
             # Business account verification columns

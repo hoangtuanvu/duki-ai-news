@@ -210,12 +210,11 @@ export default function ArticlePage() {
   const [relatedArticles, setRelatedArticles] = useState<any[]>([])
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
   const [summaryLang, setSummaryLang] = useState(() => {
-    if (!user) {
-      const stored = localStorage.getItem('duki_summary_lang')
-      if (stored) return stored
-    }
+    const stored = localStorage.getItem('duki_summary_lang')
+    if (stored) return stored
     return i18n.language?.startsWith('vi') ? 'vi' : 'en'
   })
+  const [prefsLoaded, setPrefsLoaded] = useState(isAnon) // anon users skip getPreferences
   const qaBottomRef = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const isModal = !!(location.state as any)?.backgroundLocation
@@ -230,8 +229,12 @@ export default function ArticlePage() {
     if (isAnon) return
     getPreferences().then((p: any) => {
       if (p.prefer_streaming) setPreferStreaming(true)
-      if (p.preferred_summary_language) setSummaryLang(p.preferred_summary_language)
-    }).catch(() => { })
+      // Only override summaryLang if user explicitly set a preference (non-null)
+      if (p.preferred_summary_language) {
+        setSummaryLang(p.preferred_summary_language)
+        localStorage.setItem('duki_summary_lang', p.preferred_summary_language)
+      }
+    }).catch(() => { }).finally(() => setPrefsLoaded(true))
   }, [isAnon])
 
   useEffect(() => {
@@ -275,14 +278,14 @@ export default function ArticlePage() {
   const dwellStartRef = useRef<number>(Date.now())
   const dwellReportedRef = useRef(false)
 
-  // Auto-load summary when article is available (auth users only)
+  // Auto-load summary — gated on prefsLoaded so language is settled first
   const autoLoadedRef = useRef(false)
   useEffect(() => {
-    if (!isAnon && article && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
+    if (!isAnon && article && prefsLoaded && !autoLoadedRef.current && !summaries['summary'] && !summaryLoading) {
       autoLoadedRef.current = true
       loadSummary('summary')
     }
-  }, [article, summaryLang, isAnon])
+  }, [article, summaryLang, isAnon, prefsLoaded])
   useEffect(() => {
     if (!id || isAnon) return
     dwellStartRef.current = Date.now()
@@ -551,10 +554,9 @@ export default function ArticlePage() {
                 setSummaryError(false)
                 autoLoadedRef.current = false
                 if (id) getSuggestedQuestions(id, lang).then(setSuggestedQuestions).catch(() => { })
-                // Persist language preference
-                if (isAnon) {
-                  localStorage.setItem('duki_summary_lang', lang)
-                } else {
+                // Persist language preference (always to localStorage + backend for auth)
+                localStorage.setItem('duki_summary_lang', lang)
+                if (!isAnon) {
                   updatePreferences({ preferred_summary_language: lang }).catch(() => { })
                 }
               }}
@@ -586,26 +588,9 @@ export default function ArticlePage() {
 
         {/* Summary card */}
         <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
-          {summaryLoading ? (
-            <div className="py-4">
-              {streamingText ? (
-                <div>
-                  <div className={`prose max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-sans)' }}>
-                    <Markdown>{streamingText}</Markdown>
-                  </div>
-                  <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>{t('article.generating')}</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-3 justify-center">
-                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                  <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-                </div>
-              )}
-            </div>
-          ) : currentSummary ? (
+          {/* currentSummary is checked FIRST so it renders immediately once available,
+              even if summaryLoading is briefly still true after streaming onDone fires */}
+          {currentSummary ? (
             <div>
               <div className={`prose max-w-none text-[var(--color-text-primary)] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-sans)' }}>
                 <Markdown>{currentSummary.text}</Markdown>
@@ -625,6 +610,25 @@ export default function ArticlePage() {
                   <SummaryActions text={currentSummary.text} title={article?.title || ''} articleId={id || ''} />
                 </div>
               </div>
+            </div>
+          ) : summaryLoading ? (
+            <div className="py-4">
+              {streamingText ? (
+                <div>
+                  <div className={`prose max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] ${FONT_SIZE_CLASS[fontSize]}`} style={{ fontFamily: 'var(--font-sans)' }}>
+                    <Markdown>{streamingText}</Markdown>
+                  </div>
+                  <div className="flex items-center gap-2 mt-3 text-xs text-[var(--color-ai-accent)]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{t('article.generating')}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 justify-center">
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
+                  <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
+                </div>
+              )}
             </div>
           ) : usageLimitHit ? (
             <div className="text-center py-3">
@@ -661,19 +665,10 @@ export default function ArticlePage() {
                 </div>
               )}
             </div>
-          ) : article.extractive_summary ? (
-            <div>
-              <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-3">
-                <FileText className="w-3.5 h-3.5" />
-                <span className="font-medium">{t('article.keyFacts')}</span>
-              </div>
-              <FormalizedSummary text={article.extractive_summary} fontSize={fontSize} />
-              <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)]" />
-                <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-              </div>
-            </div>
           ) : (
+            // Waiting for prefs to load or auto-load to start:
+            // Show a neutral spinner — never show the pre-ingested English extractive here,
+            // as it would conflict with the user's chosen summary language.
             <div className="flex items-center gap-3 justify-center py-4">
               <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
               <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>

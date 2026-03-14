@@ -74,7 +74,7 @@ def _build_recommendation_reasons(
     preferred_topics = set(user_pref.preferred_topics or [])
     topic_matches = [t for t in (article.topics or []) if t in preferred_topics]
     if topic_matches:
-        reasons.append(f"Matches your topics: {', '.join(topic_matches[:2])}")
+        reasons.append(f"{', '.join(topic_matches[:2])}")
 
     preferred_sources = set(user_pref.preferred_source_ids or [])
     if article.source_id in preferred_sources:

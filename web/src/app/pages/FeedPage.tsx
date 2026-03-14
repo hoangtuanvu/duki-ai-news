@@ -920,12 +920,13 @@ export default function FeedPage() {
                                   key={topic}
                                   onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
                                   title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
-                                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border transition-all duration-150 ${following
+                                  className={`font-normal px-1 py-px rounded border transition-all duration-150 leading-none ${following
                                     ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
                                     : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
                                     }`}
+                                  style={{ fontSize: '10px' }}
                                 >
-                                  {following ? '✓ ' : ''}{topic}
+                                  {following ? '✓ ' : ''}{t(`topic.${topic}`, { defaultValue: topic })}
                                 </button>
                               )
                             })}

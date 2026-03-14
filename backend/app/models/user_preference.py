@@ -34,7 +34,7 @@ class UserPreference(Base):
     personalization_enabled = Column(Boolean, default=True)
     min_trust_score = Column(Float, default=0.0)
     prefer_streaming = Column(Boolean, default=True)
-    preferred_summary_language = Column(String, default="en")
+    preferred_summary_language = Column(String, nullable=True, default=None)
 
     # Reading preferences (synced from client)
     font_size = Column(String, default="medium")  # small | medium | large

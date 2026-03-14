@@ -11,7 +11,7 @@ class UserPreferenceResponse(BaseModel):
     personalization_enabled: bool = True
     min_trust_score: float = 0.0
     prefer_streaming: bool = False
-    preferred_summary_language: str = "en"
+    preferred_summary_language: Optional[str] = None
     font_size: str = "medium"
     content_density: str = "comfortable"
     feed_layout: str = "card"

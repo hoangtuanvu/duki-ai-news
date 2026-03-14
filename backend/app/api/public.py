@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, cast, literal
 from sqlalchemy.dialects.postgresql import JSONB
+import httpx
+import re
 
 from app.database import get_db
 from app.api.deps import get_optional_user
@@ -287,3 +289,41 @@ async def get_public_sources(
         }
         for s in sources
     ]
+
+
+@router.get("/check-embed")
+async def check_embed(url: str = Query(..., description="Article URL to check for iframe embedding")):
+    """
+    Check whether a URL allows iframe embedding by inspecting X-Frame-Options
+    and Content-Security-Policy response headers via a HEAD request.
+    Returns { allowed: bool }.
+    """
+    # Validate URL looks like http(s)
+    if not re.match(r'^https?://', url, re.IGNORECASE):
+        return {"allowed": False}
+
+    try:
+        async with httpx.AsyncClient(
+            follow_redirects=True,
+            timeout=5.0,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; DukiNewsBot/1.0)"},
+        ) as client:
+            response = await client.head(url)
+
+        xfo = response.headers.get("x-frame-options", "").upper().strip()
+        csp = response.headers.get("content-security-policy", "").lower()
+
+        # X-Frame-Options: DENY or SAMEORIGIN both block cross-origin embedding
+        if xfo in ("DENY", "SAMEORIGIN"):
+            return {"allowed": False}
+
+        # CSP frame-ancestors 'none' or 'self' blocks embedding
+        if "frame-ancestors" in csp:
+            if "'none'" in csp or "frame-ancestors 'self'" in csp:
+                return {"allowed": False}
+
+        return {"allowed": True}
+    except Exception:
+        # If the check fails (timeout, DNS error, etc.) assume allowed
+        # so the iframe still attempts to load with the 8-second fallback
+        return {"allowed": True}
