@@ -90,13 +90,17 @@ function AppRoutes() {
           <Route path="/sources" element={<SourcesPage />} />
           <Route path="/newsforge" element={<Navigate to="/agent" replace />} />
           <Route path="/bookmarks" element={<BookmarksPage />} />
+          {/* Profile with sub-paths for each tab */}
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/profile/account" element={<ProfilePage />} />
+          <Route path="/profile/preferences" element={<ProfilePage />} />
+          <Route path="/profile/plan" element={<ProfilePage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>
 
         {/* Default: feed is the main page */}
         <Route path="/" element={<Navigate to="/feeds" replace />} />
-        <Route path="/preferences" element={<Navigate to="/profile" replace />} />
+        <Route path="/preferences" element={<Navigate to="/profile/preferences" replace />} />
         <Route path="*" element={<Navigate to="/feeds" replace />} />
       </Routes>
 

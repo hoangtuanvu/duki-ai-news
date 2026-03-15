@@ -36,7 +36,7 @@ export default {
   'login.verifiedSourcesDesc': 'Đánh giá sức khỏe & minh bạch',
   'login.aiAnchored': 'AI Neo',
   'login.aiAnchoredDesc': 'Mọi tuyên bố đều có nguồn gốc',
-  'login.backToLanding': '← Về trang chủ',
+  'login.backToLanding': 'Về trang chủ',
   'login.provenance': 'Báo chí hỗ trợ AI với xuất xứ đầy đủ',
 
   // Landing page
@@ -146,14 +146,14 @@ export default {
 
   // Contact page
   'contact.title': 'Liên Hệ',
-  'contact.subtitle': 'Bạn quan tâm đến Duki News?',
+  'contact.subtitle': 'Bạn quan tâm đến DukiAI News?',
   'contact.desc': 'Chúng tôi đang hoàn thiện các gói dịch vụ. Liên hệ để biết thêm về truy cập sớm, gói nhóm và hợp tác doanh nghiệp.',
   'contact.emailLabel': 'Email cho chúng tôi tại',
   'contact.emailCta': 'Gửi tin nhắn cho chúng tôi',
   'contact.pricingNote': 'Thông tin giá đang được cập nhật.',
   'contact.featureNote': 'Có yêu cầu tính năng hoặc nhu cầu kinh doanh? Hãy liên hệ với chúng tôi.',
-  'contact.backToApp': '← Về ứng dụng',
-  'contact.backToLanding': '← Về trang chủ',
+  'contact.backToApp': 'Về ứng dụng',
+  'contact.backToLanding': 'Về trang chủ',
   'contact.enterpriseNote': 'Chỗ ngồi doanh nghiệp, nhãn trắng và truy cập API — hãy liên hệ.',
   'contact.responseTime': 'Chúng tôi thường phản hồi trong vòng 24 giờ.',
 

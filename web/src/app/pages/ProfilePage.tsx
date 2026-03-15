@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams, useNavigate } from 'react-router-dom'
+import { useEffect, useState, useMemo } from 'react'
+import { Link, useSearchParams, useNavigate, useLocation } from 'react-router-dom'
 import { getPreferences, updatePreferences, getSources, getAiUsage, updateProfile, changePassword, resendVerification, updateProfileFull, getMe, setStoredUser, deleteAccount, logout } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
@@ -57,7 +57,6 @@ export default function ProfilePage() {
   const [newBlockedTopic, setNewBlockedTopic] = useState('')
   const [editName, setEditName] = useState('')
   const [editingProfile, setEditingProfile] = useState(false)
-  const [activeTab, setActiveTab] = useState<'profile' | 'preferences' | 'plan'>('profile')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -69,11 +68,19 @@ export default function ProfilePage() {
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [showDeleteSection, setShowDeleteSection] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
+
+  // Derive active tab from URL path: /profile/preferences → 'preferences', /profile/plan → 'plan', else 'profile'
+  const activeTab = useMemo((): 'profile' | 'preferences' | 'plan' => {
+    if (location.pathname.endsWith('/preferences')) return 'preferences'
+    if (location.pathname.endsWith('/plan')) return 'plan'
+    return 'profile'
+  }, [location.pathname])
 
   useEffect(() => {
-    // If redirected from checkout (?tab=plan), set active tab
+    // Backward-compat: if redirected from checkout (?tab=plan), navigate to sub-path
     const tabParam = searchParams.get('tab')
-    if (tabParam === 'plan') setActiveTab('plan')
+    if (tabParam === 'plan') navigate('/profile/plan', { replace: true })
 
     Promise.all([
       getPreferences(),
@@ -216,38 +223,40 @@ export default function ProfilePage() {
     : []
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight flex items-center gap-2">
-            <User className="w-6 h-6" /> {t('profile.title')}
-          </h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">{t('profile.subtitle')}</p>
+    <div className="max-w-2xl">
+      {/* Page header — aligned with Feed/Trends pattern */}
+      <div className="flex items-center gap-3 mb-8">
+        <div className="w-10 h-10 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
+          <User className="w-5 h-5 text-[var(--color-ai-accent)]" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('profile.title')}</h1>
+          <p className="text-sm text-[var(--color-text-secondary)] mt-0.5">{t('profile.subtitle')}</p>
         </div>
         {saved && (
-          <span className="text-xs font-medium text-[var(--color-trust-high)] flex items-center gap-1">
+          <span className="text-xs font-medium text-[var(--color-trust-high)] flex items-center gap-1 shrink-0">
             <Check className="w-3.5 h-3.5" /> {t('common.saved')}
           </span>
         )}
       </div>
 
-      {/* Tab navigation */}
+      {/* Tab navigation — links to sub-paths */}
       <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
         {[
-          { key: 'profile' as const, label: t('profile.account'), icon: User },
-          { key: 'preferences' as const, label: t('profile.preferences'), icon: Settings },
-          { key: 'plan' as const, label: t('profile.planUsage'), icon: Crown },
-        ].map(({ key, label, icon: Icon }) => (
-          <button
+          { key: 'profile' as const, path: '/profile/account', label: t('profile.account'), icon: User },
+          { key: 'preferences' as const, path: '/profile/preferences', label: t('profile.preferences'), icon: Settings },
+          { key: 'plan' as const, path: '/profile/plan', label: t('profile.planUsage'), icon: Crown },
+        ].map(({ key, path, label, icon: Icon }) => (
+          <Link
             key={key}
-            onClick={() => setActiveTab(key)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${activeTab === key
-              ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+            to={path}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] no-underline ${activeTab === key
+                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
               }`}
           >
             <Icon className="w-3.5 h-3.5" /> {label}
-          </button>
+          </Link>
         ))}
       </div>
 

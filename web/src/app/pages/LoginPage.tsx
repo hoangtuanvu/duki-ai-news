@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { login, register, getGoogleAuthUrl, resendVerificationPublic } from '../../lib/api'
 import { trackAuth } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
-import { Newspaper, ArrowRight, AlertCircle, CheckCircle2, Mail, Loader2 } from 'lucide-react'
+import { Newspaper, ArrowRight, ArrowLeft, AlertCircle, CheckCircle2, Mail, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 export default function LoginPage() {
@@ -130,8 +130,9 @@ export default function LoginPage() {
         <div className="mb-4">
           <Link
             to="/"
-            className="inline-flex items-center gap-1 text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors no-underline"
+            className="inline-flex items-center gap-1.5 text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors no-underline"
           >
+            <ArrowLeft className="w-4 h-4" />
             {t('login.backToLanding')}
           </Link>
         </div>

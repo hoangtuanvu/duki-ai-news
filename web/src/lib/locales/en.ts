@@ -36,7 +36,7 @@ export default {
   'login.verifiedSourcesDesc': 'Health-scored & transparent',
   'login.aiAnchored': 'AI Anchored',
   'login.aiAnchoredDesc': 'Every claim linked to source',
-  'login.backToLanding': '← Back to home',
+  'login.backToLanding': 'Back to home',
   'login.provenance': 'AI-assisted journalism with full provenance',
 
   // Landing page
@@ -146,14 +146,14 @@ export default {
 
   // Contact page
   'contact.title': 'Get in Touch',
-  'contact.subtitle': 'Interested in Duki News?',
+  'contact.subtitle': 'Interested in DukiAI News?',
   'contact.desc': "We're finalising our plans. Reach out for early access, team plans, and business enquiries — we'd love to hear from you.",
   'contact.emailLabel': 'Email us at',
   'contact.emailCta': 'Send us a message',
   'contact.pricingNote': 'Pricing details are on the way.',
   'contact.featureNote': 'Have a feature request or a specific business need? Drop us a line.',
-  'contact.backToApp': '← Back to app',
-  'contact.backToLanding': '← Back to home',
+  'contact.backToApp': 'Back to app',
+  'contact.backToLanding': 'Back to home',
   'contact.enterpriseNote': "Enterprise seats, white-labelling, and API access — let's talk.",
   'contact.responseTime': 'We typically respond within 24 hours.',
 

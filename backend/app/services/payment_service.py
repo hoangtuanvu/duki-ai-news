@@ -55,7 +55,7 @@ async def create_checkout(
                 },
                 "product_options": {
                     "redirect_url": redirect_url
-                    or f"{settings.FRONTEND_URL}/profile?tab=plan",
+                    or f"{settings.FRONTEND_URL}/profile/plan",
                 },
             },
             "relationships": {

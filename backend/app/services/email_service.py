@@ -80,8 +80,8 @@ def _base_template(body_html: str, preheader: str = "") -> str:
   <div class="footer">
     <p>DukiNews — AI-Powered News Intelligence</p>
     <p>
-      <a href="{settings.FRONTEND_URL}/profile">Manage preferences</a> ·
-      <a href="{settings.FRONTEND_URL}/profile?tab=plan">Your plan</a>
+      <a href="{settings.FRONTEND_URL}/profile/account">Manage preferences</a> ·
+      <a href="{settings.FRONTEND_URL}/profile/plan">Your plan</a>
     </p>
   </div>
 </div>
