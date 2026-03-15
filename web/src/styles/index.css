@@ -2,7 +2,7 @@
 
 @theme {
   /* Scientific UX — Semantic Color Tokens */
-  --color-surface: #F7F7F5;
+  --color-surface: #F8F8F6;
   --color-surface-dark: #1A1A1E;
   --color-surface-card: #FFFFFF;
   --color-surface-elevated: #FAFAF8;
@@ -11,37 +11,50 @@
   --color-trust-mid: #B45309;
   --color-trust-low: #B91C1C;
   --color-ai-accent: #2563EB;
+  --color-ai-accent-light: #DBEAFE;
   --color-unseen-dot: #7C3AED;
 
-  --color-text-primary: #1A1A1E;
+  --color-text-primary: #111116;
   --color-text-secondary: #4B5563;
   --color-text-tertiary: #9CA3AF;
-  --color-border: #E8E8E4;
+  --color-border: #E5E5E0;
   --color-border-hover: #D1D5DB;
 
   /* Typography Scale — Readability Science */
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-serif: 'Georgia', 'Times New Roman', serif;
+
+  /* Elevation shadows */
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
+  --shadow-card-hover: 0 8px 30px -6px rgba(0, 0, 0, 0.10), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-elevated: 0 4px 16px -2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.03);
+  --shadow-nav: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
 /* Dark mode overrides */
 :root.dark {
-  --color-surface: #121214;
+  --color-surface: #0F0F12;
   --color-surface-dark: #0A0A0C;
-  --color-surface-card: #1E1E22;
-  --color-surface-elevated: #26262B;
+  --color-surface-card: #1A1A1F;
+  --color-surface-elevated: #222228;
 
   --color-trust-high: #34D399;
   --color-trust-mid: #FBBF24;
   --color-trust-low: #F87171;
   --color-ai-accent: #60A5FA;
+  --color-ai-accent-light: #1E3A5F;
   --color-unseen-dot: #A78BFA;
 
   --color-text-primary: #F3F4F6;
   --color-text-secondary: #D1D5DB;
   --color-text-tertiary: #6B7280;
-  --color-border: #2D2D33;
+  --color-border: #2A2A30;
   --color-border-hover: #3F3F46;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.20), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-card-hover: 0 8px 30px -6px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.20);
+  --shadow-elevated: 0 4px 16px -2px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.15);
+  --shadow-nav: 0 1px 3px rgba(0, 0, 0, 0.20), 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
 /* Body — off-white background per readability science */
@@ -65,12 +78,26 @@ body {
 }
 
 /* Heading letter-spacing — tighter at larger sizes (OpenAI-style type scale) */
-h1, h2 { letter-spacing: -0.025em; }
-h3, h4 { letter-spacing: -0.018em; }
-h5, h6 { letter-spacing: -0.012em; }
+h1,
+h2 {
+  letter-spacing: -0.025em;
+}
+
+h3,
+h4 {
+  letter-spacing: -0.018em;
+}
+
+h5,
+h6 {
+  letter-spacing: -0.012em;
+}
 
 /* Inputs and buttons inherit the font */
-input, button, select, textarea {
+input,
+button,
+select,
+textarea {
   font-family: inherit;
   font-size: inherit;
 }
@@ -204,4 +231,24 @@ input, button, select, textarea {
   background: none;
   padding: 0;
   font-size: 0.8125rem;
+}
+
+/* Card hover shadow transition */
+article.group:hover {
+  box-shadow: var(--shadow-card-hover) !important;
+}
+
+/* Smooth focus ring for inputs */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--color-ai-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.dark input:focus-visible,
+.dark textarea:focus-visible,
+.dark select:focus-visible {
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.15);
 }

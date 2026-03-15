@@ -152,6 +152,22 @@ async def _send_daily_digest():
                 logger.info(
                     "Sent digest email to %s (%d articles)", user.email, len(articles)
                 )
+
+                # Create matching in-app notification
+                from app.services.notification_service import create_daily_digest
+
+                try:
+                    created = await create_daily_digest(user.id, db)
+                    if created:
+                        await db.commit()
+                        logger.info(
+                            "Created in-app digest notification for %s", user.email
+                        )
+                except Exception as notif_err:
+                    await db.rollback()
+                    logger.warning(
+                        "In-app digest failed for %s: %s", user.email, notif_err
+                    )
             except Exception as e:
                 logger.error("Failed to send digest to %s: %s", user.email, e)
 

@@ -805,3 +805,85 @@ export async function getTrendsSummary(limit = 10, language = 'en') {
 export async function getTopicSummary(topic: string, language = 'en') {
   return api(`/api/v1/trends/topic-summary?topic=${encodeURIComponent(topic)}&language=${language}`)
 }
+
+export async function getTrendsSummaryStream(
+  limit: number,
+  language: string,
+  onChunk: (chunk: string) => void,
+  onDone: (data: { trends?: any[]; credits_remaining?: number }) => void,
+  onError: (error: string) => void,
+) {
+  const headers: Record<string, string> = {}
+  if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
+  const res = await fetch(`${API_BASE}/api/v1/trends/summary-stream?limit=${limit}&language=${encodeURIComponent(language)}`, { headers })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const err: any = new Error(body.detail?.message || body.detail || `API error: ${res.status}`)
+    if (res.status === 429 && typeof body.detail === 'object') {
+      err.code = 'INSUFFICIENT_CREDITS'
+      err.credits_balance = body.detail?.credits_balance ?? 0
+    }
+    throw err
+  }
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const data = JSON.parse(line.slice(6))
+      if (data.error) { onError(data.error); return }
+      if (data.chunk) onChunk(data.chunk)
+      if (data.done) { onDone({ trends: data.trends, credits_remaining: data.credits_remaining }); return }
+    }
+  }
+}
+
+export async function getTopicSummaryStream(
+  topic: string,
+  language: string,
+  onChunk: (chunk: string) => void,
+  onDone: (data: { credits_remaining?: number }) => void,
+  onError: (error: string) => void,
+) {
+  const headers: Record<string, string> = {}
+  if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
+  const res = await fetch(`${API_BASE}/api/v1/trends/topic-summary-stream?topic=${encodeURIComponent(topic)}&language=${encodeURIComponent(language)}`, { headers })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const err: any = new Error(body.detail?.message || body.detail || `API error: ${res.status}`)
+    if (res.status === 429 && typeof body.detail === 'object') {
+      err.code = 'INSUFFICIENT_CREDITS'
+      err.credits_balance = body.detail?.credits_balance ?? 0
+    }
+    throw err
+  }
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const data = JSON.parse(line.slice(6))
+      if (data.error) { onError(data.error); return }
+      if (data.chunk) onChunk(data.chunk)
+      if (data.done) { onDone({ credits_remaining: data.credits_remaining }); return }
+    }
+  }
+}
+
+// ── Dashboard ─────────────────────────────────────────────────────────
+
+export async function getDashboardStats() {
+  return api('/api/v1/dashboard/stats')
+}

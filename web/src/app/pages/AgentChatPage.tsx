@@ -28,6 +28,9 @@ import {
   PenTool,
   Zap,
   AlertTriangle,
+  Copy,
+  Check,
+  Newspaper,
 } from 'lucide-react'
 
 interface ChatMessage {
@@ -36,6 +39,7 @@ interface ChatMessage {
   content: string
   skill_used?: string
   references?: { id: string; title?: string; url?: string }[]
+  suggestions?: string[]
   created_at?: string
 }
 
@@ -67,6 +71,7 @@ const SKILL_ICONS: Record<string, React.ReactNode> = {
   trends: <TrendingUp className="w-3.5 h-3.5" />,
   discover: <Compass className="w-3.5 h-3.5" />,
   newsforge: <PenTool className="w-3.5 h-3.5" />,
+  briefing: <Newspaper className="w-3.5 h-3.5" />,
   general: <Sparkles className="w-3.5 h-3.5" />,
 }
 
@@ -76,10 +81,41 @@ const SKILL_COLORS: Record<string, string> = {
   trends: 'bg-orange-500/10 text-orange-500',
   discover: 'bg-green-500/10 text-green-500',
   newsforge: 'bg-pink-500/10 text-pink-500',
+  briefing: 'bg-cyan-500/10 text-cyan-500',
   general: 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]',
 }
 
-const MARKDOWN_CLASSES = 'prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_a]:hover:underline [&_ul:not(.contains-task-list)]:list-none [&_ul:not(.contains-task-list)]:pl-0 [&_ul:not(.contains-task-list)>li]:flex [&_ul:not(.contains-task-list)>li]:gap-2 [&_ul:not(.contains-task-list)>li]:before:content-["•"] [&_ul:not(.contains-task-list)>li]:before:text-[var(--color-ai-accent)] [&_ul:not(.contains-task-list)>li]:before:font-bold [&_ul:not(.contains-task-list)>li]:before:shrink-0 [&_ol]:list-decimal [&_ol]:pl-4 [&_ol>li]:leading-relaxed [&_ul]:space-y-1 [&_ol]:space-y-1 [&_h1]:text-base [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1 [&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-0.5 [&_code]:bg-[var(--color-surface)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)] [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)] [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_table]:my-2 [&_table]:block [&_table]:overflow-x-auto [&_th]:border [&_th]:border-[var(--color-border)] [&_th]:bg-[var(--color-surface)] [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_td]:border [&_td]:border-[var(--color-border)] [&_td]:px-3 [&_td]:py-1.5 [&_td]:align-top [&_hr]:border-[var(--color-border)] [&_hr]:my-3'
+const MARKDOWN_CLASSES = [
+  'prose prose-sm max-w-none text-[var(--color-text-primary)]',
+  // Paragraphs
+  '[&_p]:leading-relaxed [&_p]:my-1.5',
+  // Inline
+  '[&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)]',
+  '[&_a]:text-[var(--color-ai-accent)] [&_a]:hover:underline',
+  // Unordered lists
+  '[&_ul:not(.contains-task-list)]:list-none [&_ul:not(.contains-task-list)]:pl-0',
+  '[&_ul:not(.contains-task-list)>li]:flex [&_ul:not(.contains-task-list)>li]:gap-2',
+  '[&_ul:not(.contains-task-list)>li]:before:content-["•"] [&_ul:not(.contains-task-list)>li]:before:text-[var(--color-ai-accent)] [&_ul:not(.contains-task-list)>li]:before:font-bold [&_ul:not(.contains-task-list)>li]:before:shrink-0',
+  // Ordered lists
+  '[&_ol]:list-decimal [&_ol]:pl-4 [&_ol>li]:leading-relaxed',
+  '[&_ul]:space-y-1 [&_ol]:space-y-1',
+  // Headings
+  '[&_h1]:text-base [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1',
+  '[&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
+  '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-0.5',
+  // Code
+  '[&_code]:bg-[var(--color-surface)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs',
+  // Blockquote
+  '[&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)] [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)]',
+  // Tables — wrap in scrollable container, keep table as table display
+  '[&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_table]:my-2',
+  '[&_thead]:bg-[var(--color-surface)]',
+  '[&_th]:border [&_th]:border-[var(--color-border)] [&_th]:bg-[var(--color-surface)] [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[var(--color-text-secondary)] [&_th]:whitespace-nowrap',
+  '[&_td]:border [&_td]:border-[var(--color-border)] [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:align-top',
+  '[&_tr:hover]:bg-[var(--color-surface)]/50',
+  // HR
+  '[&_hr]:border-[var(--color-border)] [&_hr]:my-3',
+].join(' ')
 
 export default function AgentChatPage() {
   const { t, i18n } = useTranslation()
@@ -106,6 +142,14 @@ export default function AgentChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+
+  const handleCopy = useCallback((content: string, idx: number) => {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopiedIdx(idx)
+      setTimeout(() => setCopiedIdx(null), 2000)
+    }).catch(() => { })
+  }, [])
 
   const language = i18n.language?.startsWith('vi') ? 'vi' : 'en'
 
@@ -228,6 +272,15 @@ export default function AgentChatPage() {
             const remaining = data.credits_remaining ?? 0
             setCreditsRemaining(remaining)
             updateCredits(remaining)
+          } else if (data.type === 'suggestions') {
+            setMessages((prev) => {
+              const updated = [...prev]
+              const last = updated[updated.length - 1]
+              if (last.role === 'assistant') {
+                last.suggestions = data.suggestions
+              }
+              return updated
+            })
           } else if (data.type === 'done') {
             if (data.session_id) setCurrentSessionId(data.session_id)
             // Update session title and count in sidebar
@@ -287,17 +340,18 @@ export default function AgentChatPage() {
     { label: t('agent.quickDiscover'), icon: <Compass className="w-4 h-4" />, prompt: t('agent.promptDiscover') },
     { label: t('agent.quickResearch'), icon: <Search className="w-4 h-4" />, prompt: t('agent.promptResearch') },
     { label: t('agent.quickCompose'), icon: <PenTool className="w-4 h-4" />, prompt: t('agent.promptCompose') },
+    { label: t('agent.quickBriefing'), icon: <Newspaper className="w-4 h-4" />, prompt: t('agent.promptBriefing') },
   ]
 
   return (
     <div className="flex -mx-4 sm:-mx-6 -mt-6 -mb-24 sm:-mb-8 h-[calc(100vh-3.5rem)] overflow-hidden">
       {/* Sessions sidebar */}
       {sidebarOpen && (
-        <aside className="w-64 border-r border-[var(--color-border)] bg-[var(--color-surface)] flex flex-col shrink-0">
-          <div className="p-3 border-b border-[var(--color-border)]">
+        <aside className="w-64 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] flex flex-col shrink-0">
+          <div className="p-3 border-b border-[var(--color-border)]/60">
             <button
               onClick={startNewChat}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-ai-accent)] text-white text-sm font-medium hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-blue-600 text-white text-sm font-medium hover:opacity-90 transition-opacity shadow-sm"
             >
               <Plus className="w-4 h-4" />
               {t('agent.newChat')}
@@ -348,7 +402,7 @@ export default function AgentChatPage() {
       {/* Main chat area */}
       <main className="flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-card)]/50">
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--color-border)]/60 bg-[var(--color-surface-card)]/80 backdrop-blur-sm" style={{ boxShadow: 'var(--shadow-nav)' }}>
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
             className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors"
@@ -356,7 +410,7 @@ export default function AgentChatPage() {
             {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
           </button>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-blue-600/10 flex items-center justify-center">
               <Bot className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" />
             </div>
             <div>
@@ -384,7 +438,7 @@ export default function AgentChatPage() {
             /* Empty state — quick prompts */
             <div className="flex flex-col items-center justify-center h-full gap-8">
               <div className="text-center space-y-3">
-                <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto">
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-blue-600/10 flex items-center justify-center mx-auto" style={{ boxShadow: '0 4px 24px -8px rgba(37, 99, 235, 0.15)' }}>
                   <Bot className="w-8 h-8 text-[var(--color-ai-accent)]" />
                 </div>
                 <h2 className="text-xl font-bold text-[var(--color-text-primary)]">{t('agent.welcomeTitle')}</h2>
@@ -395,7 +449,8 @@ export default function AgentChatPage() {
                   <button
                     key={i}
                     onClick={() => { setInput(qp.prompt); inputRef.current?.focus() }}
-                    className="flex items-center gap-3 p-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all text-left group"
+                    className="flex items-center gap-3 p-4 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all text-left group"
+                    style={{ boxShadow: 'var(--shadow-card)' }}
                   >
                     <div className="w-9 h-9 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center text-[var(--color-ai-accent)] group-hover:bg-[var(--color-ai-accent)]/20 transition-colors shrink-0">
                       {qp.icon}
@@ -414,7 +469,7 @@ export default function AgentChatPage() {
                     <Bot className="w-4 h-4 text-[var(--color-ai-accent)]" />
                   </div>
                 )}
-                <div className={`max-w-[75%] ${msg.role === 'user' ? 'order-first' : ''}`}>
+                <div className={`${msg.role === 'user' ? 'max-w-[75%] order-first' : 'max-w-[85%] min-w-0'}`}>
                   {/* Skill badge */}
                   {msg.role === 'assistant' && msg.skill_used && (
                     <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium mb-1.5 ${SKILL_COLORS[msg.skill_used] || SKILL_COLORS.general}`}>
@@ -429,13 +484,17 @@ export default function AgentChatPage() {
                     }`}>
                     {msg.role === 'assistant' ? (
                       msg.content ? (
-                        <div className={MARKDOWN_CLASSES}>
+                        <div className={`${MARKDOWN_CLASSES} overflow-x-auto`}>
                           <Markdown remarkPlugins={[remarkGfm]}>{msg.content}</Markdown>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2 text-[var(--color-text-tertiary)]">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span className="text-xs">{t('agent.thinking')}</span>
+                          <span className="text-xs">
+                            {msg.skill_used
+                              ? t(`agent.thinking.${msg.skill_used}`, t('agent.thinking'))
+                              : t('agent.thinking')}
+                          </span>
                         </div>
                       )
                     ) : (
@@ -472,6 +531,38 @@ export default function AgentChatPage() {
                       ))}
                     </div>
                   )}
+                  {/* Follow-up suggestion chips */}
+                  {msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && (
+                    <div className="mt-3">
+                      <p className="text-[10px] font-medium text-[var(--color-text-tertiary)] uppercase tracking-wider mb-1.5">
+                        {t('agent.suggestedFollowUps')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {msg.suggestions.map((s, si) => (
+                          <button
+                            key={si}
+                            onClick={() => { setInput(s); inputRef.current?.focus() }}
+                            className="text-xs px-3 py-1.5 rounded-full border border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/10 transition-colors"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {/* Copy button */}
+                  {msg.role === 'assistant' && msg.content && (
+                    <button
+                      onClick={() => handleCopy(msg.content, idx)}
+                      className="mt-1.5 flex items-center gap-1 text-[10px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
+                    >
+                      {copiedIdx === idx ? (
+                        <><Check className="w-3 h-3 text-green-500" /><span className="text-green-500">{t('agent.copied')}</span></>
+                      ) : (
+                        <><Copy className="w-3 h-3" /><span>{t('agent.copy')}</span></>
+                      )}
+                    </button>
+                  )}
                 </div>
                 {msg.role === 'user' && (
                   <div className="w-7 h-7 rounded-lg bg-[var(--color-text-primary)]/10 flex items-center justify-center shrink-0 mt-0.5">
@@ -501,7 +592,7 @@ export default function AgentChatPage() {
         </div>
 
         {/* Input */}
-        <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-card)]/50 p-4">
+        <div className="border-t border-[var(--color-border)]/60 bg-[var(--color-surface-card)]/80 backdrop-blur-sm p-4">
           <div className="max-w-3xl mx-auto flex gap-2">
             <div className="flex-1 relative">
               <textarea
@@ -523,7 +614,7 @@ export default function AgentChatPage() {
             <button
               onClick={handleSend}
               disabled={!input.trim() || isLoading}
-              className="w-11 h-11 rounded-xl bg-[var(--color-ai-accent)] text-white flex items-center justify-center hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors self-end shrink-0"
+              className="w-11 h-11 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white flex items-center justify-center hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all self-end shrink-0 shadow-sm"
             >
               {isLoading ? <Loader2 className="w-4.5 h-4.5 animate-spin" /> : <Send className="w-4.5 h-4.5" />}
             </button>

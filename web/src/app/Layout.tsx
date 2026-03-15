@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot } from 'lucide-react'
+import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3 } from 'lucide-react'
 // FeedbackWidget moved to ProfilePage
 
 function notifTimeAgo(dateStr: string) {
@@ -158,23 +158,31 @@ export default function Layout() {
       : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)]'
     }`
 
+  // AI Agent gets a special bordered-chip style to signal it as the hero feature
+  const agentNavLink = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 border ${
+      isActive
+        ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/40'
+        : 'text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/25 hover:bg-[var(--color-ai-accent)]/5 hover:border-[var(--color-ai-accent)]/50'
+    }`
+
   return (
     <div className="min-h-screen bg-[var(--color-surface)]">
       {/* Top nav */}
-      <header className="sticky top-0 z-40 bg-[var(--color-surface-card)]/95 backdrop-blur-sm border-b border-[var(--color-border)]">
+      <header className="sticky top-0 z-40 bg-[var(--color-surface-card)]/80 backdrop-blur-xl border-b border-[var(--color-border)]/60" style={{ boxShadow: 'var(--shadow-nav)' }}>
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="flex h-14 items-center justify-between">
             {/* Left: Brand + nav */}
             <div className="flex items-center gap-8">
               <NavLink to="/feeds" className="flex items-center gap-2.5 group">
-                <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)] flex items-center justify-center shadow-sm">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 flex items-center justify-center shadow-sm group-hover:shadow-md transition-shadow">
                   <Newspaper className="w-4 h-4 text-white" />
                 </div>
                 <span className="font-bold text-base text-[var(--color-text-primary)] tracking-tight">
                   Duki<span className="text-[var(--color-ai-accent)]">News</span>
                 </span>
               </NavLink>
-              <nav className="hidden sm:flex items-center gap-0.5" role="navigation" aria-label="Main">
+              <nav className="hidden sm:flex items-center gap-1" role="navigation" aria-label="Main">
                 <NavLink to="/feeds" className={navLink} end>
                   <Newspaper className="w-4 h-4" /> {t('nav.feed')}
                 </NavLink>
@@ -182,26 +190,13 @@ export default function Layout() {
                   <TrendingUp className="w-4 h-4" /> {t('nav.trends')}
                 </NavLink>
                 {user && (
-                  <>
-                    <NavLink to="/agent" className={navLink}>
-                      <Bot className="w-4 h-4" /> {t('nav.agent')}
-                    </NavLink>
-                    <NavLink to="/sources" className={navLink}>
-                      <Rss className="w-4 h-4" /> {t('nav.sources')}
-                    </NavLink>
-                    <NavLink to="/bookmarks" className={navLink}>
-                      <Bookmark className="w-4 h-4" /> {t('nav.saved')}
-                    </NavLink>
-                  </>
+                  <NavLink to="/agent" className={agentNavLink}>
+                    <Bot className="w-4 h-4" /> {t('nav.agent')}
+                  </NavLink>
                 )}
                 {!user && (
                   <NavLink to="/landing" className={navLink}>
                     <Zap className="w-4 h-4" /> About
-                  </NavLink>
-                )}
-                {user?.is_admin && (
-                  <NavLink to="/admin" className={navLink}>
-                    <Shield className="w-4 h-4" /> {t('nav.admin')}
                   </NavLink>
                 )}
               </nav>
@@ -240,7 +235,7 @@ export default function Layout() {
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-1 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px' }}>
+                  <div className="absolute right-0 mt-1 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px', boxShadow: 'var(--shadow-elevated)' }}>
                     {selectedNotif ? (
                       /* Detail view */
                       <>
@@ -394,29 +389,65 @@ export default function Layout() {
                   </button>
 
                   {profileOpen && (
-                    <div className="absolute right-0 mt-1 w-48 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg py-1 z-50">
-                      <div className="px-3 py-2 border-b border-[var(--color-border)]">
-                        <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
-                        <p className="text-xs text-[var(--color-text-tertiary)] truncate">{user?.email}</p>
+                    <div className="absolute right-0 mt-1 w-56 bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-xl py-1.5 z-50" style={{ boxShadow: 'var(--shadow-elevated)' }}>
+                      {/* User header */}
+                      <div className="px-3 py-2.5 border-b border-[var(--color-border)]/60 mb-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
+                          {user?.plan && user.plan !== 'free' && (
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wide shrink-0 ${
+                              user.plan === 'enterprise'
+                                ? 'bg-orange-500/10 text-orange-500'
+                                : 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                            }`}>{user.plan}</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--color-text-tertiary)] truncate mt-0.5">{user?.email}</p>
+                      </div>
+                      {/* My Library section */}
+                      <div className="px-3 pt-0.5 pb-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)]">{t('nav.myLibrary')}</p>
                       </div>
                       <button
-                        onClick={() => { setProfileOpen(false); navigate('/profile') }}
-                        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                        onClick={() => { setProfileOpen(false); navigate('/bookmarks') }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
                       >
-                        <Settings className="w-4 h-4" /> {t('nav.profile')}
+                        <Bookmark className="w-4 h-4" /> {t('nav.saved')}
                       </button>
-                      {user?.is_admin && (
+                      <button
+                        onClick={() => { setProfileOpen(false); navigate('/sources') }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
+                      >
+                        <Rss className="w-4 h-4" /> {t('nav.sources')}
+                      </button>
+                      <button
+                        onClick={() => { setProfileOpen(false); navigate('/dashboard') }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
+                      >
+                        <BarChart3 className="w-4 h-4" /> {t('nav.dashboard')}
+                      </button>
+                      {/* Account section */}
+                      <div className="border-t border-[var(--color-border)]/60 mt-1 pt-1">
                         <button
-                          onClick={() => { setProfileOpen(false); navigate('/admin') }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+                          onClick={() => { setProfileOpen(false); navigate('/profile') }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
                         >
-                          <Shield className="w-4 h-4" /> {t('nav.admin')}
+                          <Settings className="w-4 h-4" /> {t('nav.profile')}
                         </button>
-                      )}
-                      <div className="border-t border-[var(--color-border)] mt-1">
+                        {user?.is_admin && (
+                          <button
+                            onClick={() => { setProfileOpen(false); navigate('/admin') }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
+                          >
+                            <Shield className="w-4 h-4" /> {t('nav.admin')}
+                          </button>
+                        )}
+                      </div>
+                      {/* Sign out */}
+                      <div className="border-t border-[var(--color-border)]/60 mt-1">
                         <button
                           onClick={() => { setProfileOpen(false); handleLogout() }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-surface)] transition-colors"
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/5 transition-colors"
                         >
                           <LogOut className="w-4 h-4" /> {t('nav.signout')}
                         </button>
@@ -443,30 +474,42 @@ export default function Layout() {
         role="navigation"
         aria-label="Mobile navigation"
       >
-        <div className="flex justify-around py-1.5">
+        <div className="flex justify-around py-1 items-end">
           {(user ? [
-            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
-            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
-            { to: '/agent', icon: Bot, label: t('nav.agent') },
-            { to: '/sources', icon: Rss, label: t('nav.sources') },
-            { to: '/profile', icon: Settings, label: t('nav.settings') },
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
+            { to: '/agent', icon: Bot, label: t('nav.agent'), featured: true },
+            { to: '/bookmarks', icon: Bookmark, label: t('nav.saved'), featured: false },
+            { to: '/profile', icon: Settings, label: t('nav.settings'), featured: false },
           ] : [
-            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
-            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
-            { to: '/landing', icon: Zap, label: 'About' },
-            { to: '/login', icon: LogOut, label: 'Sign in' },
-          ]).map(({ to, icon: Icon, label, end }) => (
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
+            { to: '/agent', icon: Bot, label: t('nav.agent'), featured: true },
+            { to: '/landing', icon: Zap, label: 'About', featured: false },
+            { to: '/login', icon: LogOut, label: 'Sign in', featured: false },
+          ] as Array<{ to: string; icon: React.ElementType; label: string; end?: boolean; featured: boolean }>).map(({ to, icon: Icon, label, end, featured }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
-                }`
+                featured
+                  ? `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] min-h-[52px] rounded-lg transition-all duration-150 ${
+                      isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-ai-accent)]/80'
+                    }`
+                  : `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${
+                      isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
+                    }`
               }
               aria-label={label}
             >
-              <Icon className="w-5 h-5" />
+              {featured ? (
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 shadow-md mb-0.5" style={{ boxShadow: '0 4px 14px -4px rgba(37,99,235,0.45)' }}>
+                  <Icon className="w-[18px] h-[18px] text-white" />
+                </div>
+              ) : (
+                <Icon className="w-5 h-5" />
+              )}
               <span>{label}</span>
             </NavLink>
           ))}
@@ -483,8 +526,8 @@ export default function Layout() {
         <button
           onClick={() => navigate('/agent')}
           title={t('layout.openAgent')}
-          className="fixed bottom-20 right-4 sm:bottom-8 sm:right-6 z-50 w-13 h-13 rounded-full bg-[var(--color-ai-accent)] text-white shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-150 flex items-center justify-center"
-          style={{ width: 52, height: 52 }}
+          className="fixed bottom-20 right-4 sm:bottom-8 sm:right-6 z-50 w-13 h-13 rounded-full bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center"
+          style={{ width: 52, height: 52, boxShadow: '0 4px 20px -4px rgba(37, 99, 235, 0.4)' }}
           aria-label={t('layout.openAgent')}
         >
           <Bot className="w-5 h-5" />

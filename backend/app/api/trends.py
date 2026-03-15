@@ -307,3 +307,248 @@ async def get_topic_summary(
         "topic": topic,
         "credits_remaining": deduct_result["credits_balance"],
     }
+
+
+@router.get("/summary-stream")
+async def get_trends_summary_stream(
+    limit: int = Query(10, le=20),
+    language: str = Query("en"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Stream AI trend summary via SSE."""
+    import json as _json
+    from fastapi.responses import StreamingResponse
+
+    _maybe_refill_monthly(user)
+    await check_credits(user, "summary", db)
+
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    aq = (
+        select(
+            Article.topics,
+            Article.title,
+            Article.id,
+            Article.url,
+            Source.name,
+            Article.ingested_at,
+        )
+        .join(Source, Source.id == Article.source_id, isouter=True)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(300)
+    )
+    aresult = await db.execute(aq)
+    rows = aresult.all()
+
+    topic_counts: Counter = Counter()
+    topic_articles: dict[str, list[dict]] = {}
+    for topics, title, aid, url, source_name, ingested_at in rows:
+        if topics:
+            for tp in topics:
+                topic_counts[tp] += 1
+                if tp not in topic_articles:
+                    topic_articles[tp] = []
+                if len(topic_articles[tp]) < 5:
+                    topic_articles[tp].append(
+                        {
+                            "id": str(aid),
+                            "title": title,
+                            "url": url,
+                            "source_name": source_name,
+                            "published_at": ingested_at.isoformat()
+                            if ingested_at
+                            else None,
+                        }
+                    )
+
+    top_topics = topic_counts.most_common(limit)
+
+    context_parts: list[str] = []
+    trends_data: list[dict] = []
+    for topic, count in top_topics:
+        articles = topic_articles.get(topic, [])
+        article_titles = [a["title"] for a in articles if a["title"]]
+        sources = list({a["source_name"] for a in articles if a["source_name"]})
+        context_parts.append(
+            f"- **{topic}** ({count} articles, sources: {', '.join(sources[:3])})\n"
+            f"  Articles: {'; '.join(article_titles[:3])}"
+        )
+        trends_data.append(
+            {
+                "id": topic.lower().replace(" ", "-"),
+                "topic": topic,
+                "score": float(count),
+                "article_count": count,
+                "article_ids": [a["id"] for a in articles],
+                "evidence_articles": articles[:3],
+                "source_names": sources[:5],
+            }
+        )
+
+    lang_name = "Vietnamese" if language.startswith("vi") else "English"
+    user_id = user.id
+    await db.commit()
+
+    if not _ai_client or not context_parts:
+
+        async def _empty_stream():
+            yield f"data: {_json.dumps({'done': True, 'trends': trends_data})}\n\n"
+
+        return StreamingResponse(_empty_stream(), media_type="text/event-stream")
+
+    async def _event_stream():
+        try:
+            stream = await _ai_client.chat.completions.create(
+                model=settings.OPENAI_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            f"You are a trend analyst for a news platform. "
+                            f"Summarize the top trending topics below. "
+                            f"For each top topic, briefly explain WHY it is trending "
+                            f"(what events/developments are driving it) using the article titles as evidence. "
+                            f"Use Markdown with bold for topic names. "
+                            f"Be concise (2-3 sentences per topic). "
+                            f"Respond in {lang_name}."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": "Trending topics this week:\n\n"
+                        + "\n".join(context_parts),
+                    },
+                ],
+                temperature=0.3,
+                max_tokens=600,
+                stream=True,
+            )
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    yield f"data: {_json.dumps({'chunk': delta})}\n\n"
+
+            from app.database import AsyncSessionLocal
+            from sqlalchemy import select as _sel
+            from app.models.user import User as _U
+
+            async with AsyncSessionLocal() as fin_db:
+                u = (
+                    await fin_db.execute(_sel(_U).where(_U.id == user_id))
+                ).scalar_one()
+                fin_deduct = await deduct_credits(u, "summary", fin_db)
+                await fin_db.commit()
+            yield f"data: {_json.dumps({'done': True, 'trends': trends_data, 'credits_remaining': fin_deduct['credits_balance']})}\n\n"
+        except Exception as e:
+            logger.warning("Trends summary stream error: %s", e)
+            yield f"data: {_json.dumps({'error': 'AI service unavailable'})}\n\n"
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")
+
+
+@router.get("/topic-summary-stream")
+async def get_topic_summary_stream(
+    topic: str = Query(..., min_length=1, max_length=200),
+    language: str = Query("en"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Stream an AI summary for a specific trending topic via SSE."""
+    import json as _json
+    from fastapi.responses import StreamingResponse
+
+    _maybe_refill_monthly(user)
+    await check_credits(user, "summary", db)
+
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    topic_lower = topic.lower()
+
+    aq = (
+        select(Article.title, Article.url, Source.name, Article.plaintext)
+        .join(Source, Source.id == Article.source_id, isouter=True)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(200)
+    )
+    aresult = await db.execute(aq)
+    rows = aresult.all()
+
+    relevant = []
+    for title, url, source_name, plaintext in rows:
+        if title and topic_lower in title.lower():
+            relevant.append((title, url, source_name, plaintext))
+        elif plaintext and topic_lower in plaintext[:1000].lower():
+            relevant.append((title, url, source_name, plaintext))
+        if len(relevant) >= 10:
+            break
+
+    lang_name = "Vietnamese" if language.startswith("vi") else "English"
+    user_id = user.id
+    await db.commit()
+
+    if not relevant or not _ai_client:
+
+        async def _empty_stream():
+            yield f"data: {_json.dumps({'done': True, 'topic': topic})}\n\n"
+
+        return StreamingResponse(_empty_stream(), media_type="text/event-stream")
+
+    context_parts = []
+    for title, url, source_name, plaintext in relevant:
+        snippet = (plaintext or "")[:300]
+        context_parts.append(f"[{title}] (Source: {source_name})\n{snippet}")
+    context = "\n---\n".join(context_parts)
+
+    async def _event_stream():
+        try:
+            stream = await _ai_client.chat.completions.create(
+                model=settings.OPENAI_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            f"You are a news analyst. Summarize what is happening with the topic '{topic}' "
+                            f"based on the articles below. Explain the key developments, why it matters, "
+                            f"and what's driving the news. Use Markdown with bold for key facts. "
+                            f"Be concise (3-5 sentences). Respond in {lang_name}."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Topic: {topic}\n\nArticles:\n{context}",
+                    },
+                ],
+                temperature=0.3,
+                max_tokens=400,
+                stream=True,
+            )
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content or ""
+                if delta:
+                    yield f"data: {_json.dumps({'chunk': delta})}\n\n"
+
+            from app.database import AsyncSessionLocal
+            from sqlalchemy import select as _sel
+            from app.models.user import User as _U
+
+            async with AsyncSessionLocal() as fin_db:
+                u = (
+                    await fin_db.execute(_sel(_U).where(_U.id == user_id))
+                ).scalar_one()
+                fin_deduct = await deduct_credits(u, "summary", fin_db)
+                await fin_db.commit()
+            yield f"data: {_json.dumps({'done': True, 'topic': topic, 'credits_remaining': fin_deduct['credits_balance']})}\n\n"
+        except Exception as e:
+            logger.warning("Topic summary stream error: %s", e)
+            yield f"data: {_json.dumps({'error': 'AI service unavailable'})}\n\n"
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream")

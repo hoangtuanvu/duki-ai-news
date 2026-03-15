@@ -802,10 +802,13 @@ export default function FeedPage() {
                   data-article-id={article.id}
                   className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-lg' : 'rounded-2xl'} border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
                     ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                    : 'border-[var(--color-border)] hover:border-[var(--color-border-hover)] hover:shadow-[0_6px_28px_-6px_rgba(0,0,0,0.12)] hover:-translate-y-0.5'
+                    : 'border-[var(--color-border)]/60 hover:border-[var(--color-border-hover)] hover:-translate-y-0.5'
                     }`}
                   onClick={selectMode ? () => toggleSelect(article.id) : undefined}
-                  style={selectMode ? { cursor: 'pointer' } : undefined}
+                  style={{
+                    boxShadow: selectedIds.has(article.id) ? undefined : 'var(--shadow-card)',
+                    ...(selectMode ? { cursor: 'pointer' } : undefined),
+                  }}
                 >
                   {/* Trust accent bar — animates width on hover */}
                   <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'

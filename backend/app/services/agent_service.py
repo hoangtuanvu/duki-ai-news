@@ -46,6 +46,7 @@ SKILL_DESCRIPTIONS = {
     "discover": "Suggest new topics & sources based on reading patterns",
     "trends": "Detect and explain trending topics",
     "newsforge": "Write or compose a news article / editorial draft",
+    "briefing": "Generate a comprehensive personalized daily news briefing",
     "general": "General news assistant conversation",
 }
 
@@ -54,15 +55,20 @@ SKILL_DESCRIPTIONS = {
 ROUTER_SYSTEM = """You are a skill router for a news AI assistant. Given the user message, classify the intent into exactly one skill.
 Available skills:
 - summarize: User wants a summary or overview of news on a SPECIFIC topic and/or timeframe (e.g. "What happened with AI this week?", "Summarise tech news", "Điều gì đã xảy ra với X tuần này?")
-- research: User asks a specific factual question about news events, wanting detailed analysis with sources (e.g. "Why is Nvidia stock rising?", "How does the new EU AI Act affect startups?")
-- discover: User wants topic/source recommendations based on their interests
+- research: User asks a specific question, wants to learn about a topic, or seeks detailed analysis with sources. Includes HOW-TO questions, learning requests, explainers, and deep-dives (e.g. "Why is Nvidia stock rising?", "How does the new EU AI Act affect startups?", "How can I learn AI in 30 days?", "Explain quantum computing", "Làm sao để học AI?")
+- discover: User EXPLICITLY wants personalized topic or source recommendations based on their reading history and interests — they want to explore what the platform can show them (e.g. "Suggest new topics for me", "What should I read based on my interests?", "Recommend sources", "Gợi ý chủ đề cho tôi"). NOT for learning/how-to questions.
 - trends: User asks ONLY about what topics are currently trending or popular in GENERAL, without specifying a particular topic (e.g. "What's trending?", "What are the hot topics?", "Xu hướng nào đang nổi bật?")
 - newsforge: User wants to WRITE, COMPOSE, or DRAFT a news article or editorial piece (e.g. "Write an article about...", "Draft a news story on...", "Compose an editorial about...", "Viết bài về...")
-- general: Anything else (greetings, meta-questions, preferences)
+- briefing: User wants a comprehensive overview of today's news — a morning digest, daily briefing, or "what should I know today" (e.g. "Give me a briefing", "What's new today?", "Morning digest", "What should I read today?", "Điểm tin buổi sáng", "Tóm tắt tin hôm nay")
+- general: Anything else (greetings, meta-questions, preferences, follow-up in ongoing conversation)
 
-IMPORTANT: If the user asks "what happened with <topic>?" or "tell me about <topic> this week", that is "summarize" NOT "trends".
-"trends" is ONLY for questions about overall popularity rankings without a specific topic focus.
-"newsforge" is ONLY when the user explicitly wants to create/write/compose an article or editorial draft.
+IMPORTANT CLASSIFICATION RULES:
+1. If the user asks "what happened with <topic>?" or "tell me about <topic> this week", that is "summarize" NOT "trends".
+2. "trends" is ONLY for questions about overall popularity rankings without a specific topic focus.
+3. "newsforge" is ONLY when the user explicitly wants to create/write/compose an article or editorial draft.
+4. "briefing" is for comprehensive daily overview requests, NOT for specific topic summaries.
+5. "discover" is ONLY when the user explicitly asks for personalized recommendations from the platform. Questions like "How can I learn X?" or "What is X?" are "research", NOT "discover".
+6. Learning questions ("How can I learn...", "How to...", "Explain...", "What is...") are always "research".
 
 Return JSON: {"skill": "<skill_name>", "topic": "<extracted topic or null>"}"""
 
@@ -469,6 +475,94 @@ async def _skill_newsforge(
         return "Error generating article draft.", refs
 
 
+async def _skill_briefing(
+    user_id, db: AsyncSession, language: str = "en"
+) -> tuple[str, list[dict]]:
+    """Generate a comprehensive personalized daily news briefing."""
+    from app.models.seen import UserArticleSeen
+
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+
+    # Determine preferred topics from recent reading history
+    rec_q = (
+        select(Article.topics)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == user_id,
+            UserArticleSeen.seen_at >= datetime.now(timezone.utc) - timedelta(days=30),
+        )
+    )
+    rec_res = await db.execute(rec_q)
+    tc: Counter = Counter()
+    for topics in rec_res.scalars().all():
+        if topics:
+            for t in topics:
+                tc[t] += 1
+    preferred: set = {t for t, _ in tc.most_common(5)}
+
+    aq = (
+        select(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.trust_score), desc(Article.ingested_at))
+        .limit(50)
+    )
+    aresult = await db.execute(aq)
+    all_arts = aresult.scalars().all()
+
+    def _score(a):
+        return sum(1 for t in (a.topics or []) if t in preferred) * 10 + (
+            a.trust_score or 0
+        )
+
+    top_arts = sorted(all_arts, key=_score, reverse=True)[:20]
+    if not top_arts:
+        return "No new articles found in the last 24 hours. Check back later!", []
+
+    refs: list[dict] = []
+    context_parts = []
+    for a in top_arts:
+        snippet = (a.plaintext or "")[:200]
+        topics_str = ", ".join(a.topics[:3]) if a.topics else "General"
+        context_parts.append(f"[{a.title}] ({a.url}) [{topics_str}]\n{snippet}")
+        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+
+    context = "\n---\n".join(context_parts)
+    lang_name = LANGUAGE_NAMES.get(language, language)
+
+    if not client:
+        return "AI service unavailable.", refs
+
+    try:
+        resp = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a professional news editor creating a structured daily briefing. "
+                        "Organize the provided articles into: "
+                        "1) **Today's Overview** — 1–2 sentence summary of the news landscape, "
+                        "2) **Must-Read Stories** — top 3–5 stories with one-sentence explanations, "
+                        "3) **By Topic** — notable developments grouped by category. "
+                        "Use **bold** for story titles and key facts. Be concise and actionable. "
+                        f"Respond entirely in {lang_name}."
+                    ),
+                },
+                {"role": "user", "content": f"Today's articles:\n{context}"},
+            ],
+            temperature=0.4,
+            max_tokens=1000,
+        )
+        return resp.choices[0].message.content or "Could not generate briefing.", refs
+    except Exception as e:
+        logger.warning("Briefing skill error: %s", e)
+        return "Error generating briefing.", refs
+
+
 async def _skill_general(
     message: str, history: list[dict], language: str = "en"
 ) -> tuple[str, list[dict]]:
@@ -578,6 +672,8 @@ async def chat(
         response_text, refs = await _skill_trends(db, language)
     elif skill == "newsforge":
         response_text, refs = await _skill_newsforge(message, topic, db, language)
+    elif skill == "briefing":
+        response_text, refs = await _skill_briefing(user_id, db, language)
     else:
         response_text, refs = await _skill_general(message, history, language)
 
@@ -661,6 +757,9 @@ async def chat_stream(
     system_prompt = ""
     user_prompt = message
     refs: list[dict] = []
+    hist_messages: list[dict] | None = (
+        None  # set for general skill to pass full conv history
+    )
 
     if skill == "summarize":
         since = datetime.now(timezone.utc) - timedelta(days=7)
@@ -822,8 +921,29 @@ async def chat_stream(
         yield f"data: {json.dumps({'type': 'done', 'skill': skill, 'session_id': str(session.id), 'session_title': session.title})}\n\n"
         return
 
+    elif skill == "briefing":
+        # Briefing — generate personalized daily digest (same pattern as newsforge)
+        brief_text, brief_refs = await _skill_briefing(user_id, db, language)
+        if brief_refs:
+            yield f"data: {json.dumps({'type': 'references', 'references': brief_refs[:10]})}\n\n"
+        yield f"data: {json.dumps({'type': 'content', 'content': brief_text})}\n\n"
+        assistant_msg = ChatMessage(
+            session_id=session.id,
+            role=ChatRole.ASSISTANT,
+            content=brief_text,
+            skill_used=skill,
+            references=brief_refs[:10],
+        )
+        db.add(assistant_msg)
+        session.message_count = (session.message_count or 0) + 2
+        session.updated_at = datetime.now(timezone.utc)
+        if session.title == "New conversation" and message:
+            session.title = message[:100]
+        yield f"data: {json.dumps({'type': 'done', 'skill': skill, 'session_id': str(session.id), 'session_title': session.title})}\n\n"
+        return
+
     else:
-        # General — include conversation history
+        # General — fetch and inject full conversation history into the LLM call
         history_q = (
             select(ChatMessage)
             .where(ChatMessage.session_id == session.id)
@@ -831,10 +951,22 @@ async def chat_stream(
             .limit(20)
         )
         history_result = await db.execute(history_q)
-        msgs = history_result.scalars().all()
-        system_prompt = f"You are DukiNews AI Assistant — a helpful, concise news companion. Respond in {lang_name}."
-        # We'll handle history differently for streaming
+        conv_msgs = history_result.scalars().all()
+        _gen_sys = (
+            "You are DukiNews AI Assistant — an intelligent, professional news companion. "
+            "Help users discover, understand, explore, and analyze news with accuracy and depth. "
+            "Available skills: summarize news, research topics, identify trends, discover interests, "
+            "compose articles with NewsForge, and generate daily briefings. "
+            "Be concise, cite sources when relevant, use **bold** for key facts, and "
+            f"maintain conversational context. Respond in {lang_name}."
+        )
+        system_prompt = _gen_sys
         user_prompt = message
+        # Build full history for the LLM (msgs already includes the current user message from flush)
+        hist_messages = [{"role": "system", "content": _gen_sys}]
+        for _m in conv_msgs:
+            _r = _m.role.value if hasattr(_m.role, "value") else _m.role
+            hist_messages.append({"role": _r, "content": _m.content})
 
     # Send refs before streaming content
     if refs:
@@ -848,14 +980,21 @@ async def chat_stream(
     # Stream the LLM response
     full_response = []
     try:
-        stream = await client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
-            messages=[
+        # For general skill, hist_messages carries the full conversation history.
+        # For all other skills, use the single system+user pair built above.
+        llm_msgs = (
+            hist_messages
+            if hist_messages is not None
+            else [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
-            ],
+            ]
+        )
+        stream = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=llm_msgs,
             temperature=0.3,
-            max_tokens=800,
+            max_tokens=900,
             stream=True,
         )
         async for chunk in stream:
@@ -869,8 +1008,37 @@ async def chat_stream(
         full_response.append(error_msg)
         yield f"data: {json.dumps({'type': 'content', 'content': error_msg})}\n\n"
 
-    # Save the complete response
     response_text = "".join(full_response)
+
+    # Generate suggested follow-up questions for informational skills (best-effort)
+    if skill in ("summarize", "research", "trends") and response_text and client:
+        try:
+            sug_resp = await client.chat.completions.create(
+                model=settings.OPENAI_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            f"The user asked: {message}\n"
+                            "Generate exactly 3 concise follow-up questions they might ask next. "
+                            'Return JSON only: {"questions": ["Q1", "Q2", "Q3"]}. '
+                            f"Write in {lang_name}. Keep each question under 12 words."
+                        ),
+                    },
+                    {"role": "user", "content": "Generate follow-up questions."},
+                ],
+                temperature=0.7,
+                max_tokens=120,
+                response_format={"type": "json_object"},
+            )
+            sug_data = json.loads(sug_resp.choices[0].message.content or "{}")
+            suggestions = sug_data.get("questions", [])[:3]
+            if suggestions:
+                yield f"data: {json.dumps({'type': 'suggestions', 'suggestions': suggestions})}\n\n"
+        except Exception:
+            pass  # suggestions are best-effort
+
+    # Save the complete response
     assistant_msg = ChatMessage(
         session_id=session.id,
         role=ChatRole.ASSISTANT,
