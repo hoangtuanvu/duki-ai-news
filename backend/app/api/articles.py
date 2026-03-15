@@ -1,5 +1,6 @@
 from uuid import UUID
 from typing import Optional
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
@@ -137,6 +138,11 @@ async def get_unseen_count(
         )
     )
 
+    # Newcomers (onboarding not yet completed) see only the last 7 days
+    if not current_user.onboarding_completed:
+        newcomer_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        query = query.where(Article.ingested_at >= newcomer_cutoff)
+
     # Apply same personalization filters as get_unseen_articles
     if user_pref:
         if user_pref.min_trust_score and user_pref.min_trust_score > 0:
@@ -215,6 +221,11 @@ async def get_unseen_articles(
             source_filter,
         )
     )
+
+    # Newcomers (onboarding not yet completed) see only the last 7 days
+    if not current_user.onboarding_completed:
+        newcomer_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        query = query.where(Article.ingested_at >= newcomer_cutoff)
 
     if effective_trust_min > 0:
         query = query.where(Article.trust_score >= effective_trust_min)
@@ -370,6 +381,11 @@ async def get_unseen_topic_counts(
             source_filter,
         )
     )
+
+    # Newcomers (onboarding not yet completed) see only the last 7 days
+    if not current_user.onboarding_completed:
+        newcomer_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        base_query = base_query.where(Article.ingested_at >= newcomer_cutoff)
 
     if seen_ids:
         base_query = base_query.where(Article.id.notin_(seen_ids))
@@ -880,6 +896,7 @@ async def get_article_summary_stream(
     article_id: UUID,
     angle: str = Query("summary"),
     language: str = Query("en"),
+    force: bool = Query(False, description="Bypass cache and regenerate summary"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -888,6 +905,20 @@ async def get_article_summary_stream(
         summary_angle = SummaryAngle(angle)
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid angle: {angle}")
+
+    # If force=True, delete the existing cached entry so we regenerate fresh
+    if force:
+        existing = await db.execute(
+            select(Summary).where(
+                Summary.article_id == article_id,
+                Summary.angle == summary_angle,
+                Summary.language == language,
+            )
+        )
+        stale = existing.scalar_one_or_none()
+        if stale:
+            await db.delete(stale)
+            await db.commit()
 
     # Check cache first (language-aware)
     result = await db.execute(

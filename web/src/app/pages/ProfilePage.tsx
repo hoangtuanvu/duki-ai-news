@@ -223,7 +223,8 @@ export default function ProfilePage() {
     : []
 
   return (
-    <div className="max-w-2xl">
+    <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6">
       {/* Page header — aligned with Feed/Trends pattern */}
       <div className="flex items-center gap-3 mb-8">
         <div className="w-10 h-10 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
@@ -765,6 +766,7 @@ export default function ProfilePage() {
 
       {/* Send Feedback */}
       <FeedbackWidget />
+    </div>
     </div>
   )
 }

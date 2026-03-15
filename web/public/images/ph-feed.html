@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1270" />
+<title>DukiNews – Multi-Angle Feed</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    width: 1270px; height: 760px; overflow: hidden;
+    background: #0C0C0F;
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Top bar ── */
+  .topbar {
+    height: 52px;
+    background: #111116;
+    border-bottom: 1px solid #1E1E26;
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    gap: 32px;
+    flex-shrink: 0;
+  }
+  .logo-text { font-size: 16px; font-weight: 800; letter-spacing: -0.3px; }
+  .logo-text span { color: #60A5FA; }
+  .nav-item {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #4B5563;
+  }
+  .nav-item.active {
+    color: #60A5FA;
+    font-weight: 600;
+  }
+  .topbar-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .unseen-count {
+    font-size: 11px;
+    font-weight: 700;
+    color: #60A5FA;
+    background: rgba(96,165,250,0.12);
+    border: 1px solid rgba(96,165,250,0.2);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+  .avatar {
+    width: 28px; height: 28px;
+    background: linear-gradient(135deg, #2563EB, #7C3AED);
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    color: white;
+  }
+
+  /* ── Body ── */
+  .body {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    width: 220px;
+    flex-shrink: 0;
+    padding: 20px 16px;
+    border-right: 1px solid #1A1A22;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .sidebar-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #374151;
+    padding: 0 8px;
+    margin-bottom: 4px;
+    margin-top: 10px;
+  }
+  .sidebar-label:first-child { margin-top: 0; }
+  .sidebar-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #6B7280;
+  }
+  .sidebar-item.active {
+    background: rgba(96,165,250,0.1);
+    color: #60A5FA;
+    font-weight: 600;
+  }
+  .sidebar-item svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sidebar-chip {
+    margin-left: auto;
+    font-size: 9.5px;
+    font-weight: 700;
+    background: rgba(96,165,250,0.15);
+    color: #60A5FA;
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+
+  /* ── Feed ── */
+  .feed {
+    flex: 1;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+  }
+  .feed-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .section-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #E5E7EB;
+  }
+  .topic-filters {
+    display: flex;
+    gap: 6px;
+    margin-left: 8px;
+  }
+  .tf { font-size: 10.5px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+  .tf-active { background: #2563EB; color: #fff; }
+  .tf-inactive { background: #1A1A22; color: #4B5563; border: 1px solid #252530; }
+
+  /* Article cards */
+  .article {
+    padding: 16px 0;
+    border-bottom: 1px solid #1A1A22;
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .article:last-child { border-bottom: none; }
+  .article-body { flex: 1; }
+  .article-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; }
+  .chip { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 4px; padding: 2px 6px; }
+  .chip-ai   { background: rgba(96,165,250,0.15); color: #60A5FA; }
+  .chip-fin  { background: rgba(16,185,129,0.12); color: #34D399; }
+  .chip-geo  { background: rgba(168,85,247,0.12); color: #C084FC; }
+  .chip-tech { background: rgba(251,191,36,0.1);  color: #FCD34D; }
+  .meta-time { font-size: 10px; color: #374151; }
+  .meta-dot  { color: #2A2A35; font-size: 10px; }
+  .trust {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 3px;
+    font-size: 10px; font-weight: 700;
+  }
+  .trust.high { color: #34D399; }
+  .trust.mid  { color: #FCD34D; }
+  .article-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #F3F4F6;
+    line-height: 1.4;
+    margin-bottom: 6px;
+  }
+  .article-excerpt {
+    font-size: 11.5px;
+    color: #6B7280;
+    line-height: 1.55;
+    margin-bottom: 10px;
+  }
+  .angle-row { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 0; }
+  .angle-btn {
+    font-size: 9.5px;
+    font-weight: 600;
+    border-radius: 5px;
+    padding: 3px 8px;
+  }
+  .angle-btn.on { background: #1D2B4E; color: #60A5FA; border: 1px solid rgba(96,165,250,0.3); }
+  .angle-btn.off { background: #131318; color: #374151; border: 1px solid #1E1E26; }
+  .angle-btn.active { background: #2563EB; color: #fff; border: none; }
+
+  /* ── Detail panel ── */
+  .detail {
+    width: 380px;
+    flex-shrink: 0;
+    border-left: 1px solid #1A1A22;
+    padding: 20px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+  }
+  .detail-header { margin-bottom: 12px; }
+  .detail-eyebrow {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #60A5FA;
+    margin-bottom: 6px;
+  }
+  .detail-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #F1F5F9;
+    line-height: 1.35;
+    margin-bottom: 8px;
+  }
+  .detail-source {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    color: #4B5563;
+    margin-bottom: 14px;
+  }
+  .source-badge {
+    width: 18px; height: 18px;
+    background: #1E1E26;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .trust-bar {
+    background: #131318;
+    border: 1px solid #1E1E26;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+  .trust-bar-label { font-size: 9.5px; color: #4B5563; margin-bottom: 6px; }
+  .trust-bar-inner { height: 4px; background: #1E1E26; border-radius: 2px; overflow: hidden; }
+  .trust-bar-fill  { height: 100%; width: 94%; background: linear-gradient(90deg, #2563EB, #34D399); border-radius: 2px; }
+  .trust-bar-val   { font-size: 11px; font-weight: 700; color: #34D399; margin-top: 4px; }
+
+  .angle-header {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #1A1A22;
+    padding-bottom: 10px;
+  }
+  .ah-tab {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 6px;
+  }
+  .ah-active { background: #2563EB; color: #fff; }
+  .ah-inactive { color: #4B5563; }
+
+  .angle-content {
+    flex: 1;
+    font-size: 12px;
+    color: #9CA3AF;
+    line-height: 1.6;
+    margin-bottom: 12px;
+  }
+  .anchor-highlight {
+    display: inline;
+    background: rgba(96,165,250,0.12);
+    border-bottom: 1.5px solid rgba(96,165,250,0.5);
+    color: #93C5FD;
+    font-weight: 500;
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .sources-list {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid #1A1A22;
+  }
+  .sources-label { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #374151; margin-bottom: 8px; }
+  .source-item { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .source-item-dot { width: 16px; height: 16px; background: #1A1A22; border-radius: 4px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 8px; font-weight: 700; }
+  .source-item-text { font-size: 10.5px; color: #4B5563; }
+  .source-item-trustbadge { margin-left: auto; font-size: 9.5px; font-weight: 700; color: #34D399; background: rgba(16,185,129,0.1); border-radius: 3px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="logo-text">Duki<span>News</span></div>
+  <div class="nav-item active">Feed</div>
+  <div class="nav-item">Trends</div>
+  <div class="nav-item">AI Agent</div>
+  <div class="nav-item">Sources</div>
+  <div class="nav-item">NewsForge</div>
+  <div class="topbar-right">
+    <div class="unseen-count">⚡ 47 unseen</div>
+    <div class="avatar">BH</div>
+  </div>
+</div>
+
+<div class="body">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-label">My Topics</div>
+    <div class="sidebar-item active">
+      <svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      AI &amp; Technology
+      <span class="sidebar-chip">23</span>
+    </div>
+    <div class="sidebar-item">
+      <svg viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      Finance
+      <span class="sidebar-chip">11</span>
+    </div>
+    <div class="sidebar-item">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      Geopolitics
+      <span class="sidebar-chip">8</span>
+    </div>
+    <div class="sidebar-item">
+      <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="m8 21 4-4 4 4M12 17v4"/></svg>
+      Startups
+    </div>
+    <div class="sidebar-label">Filters</div>
+    <div class="sidebar-item">
+      <svg viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+      Multi-angle only
+    </div>
+    <div class="sidebar-item">
+      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      High trust (>80%)
+    </div>
+  </div>
+
+  <!-- Feed -->
+  <div class="feed">
+    <div class="feed-header">
+      <div class="section-title">Your Unseen Feed</div>
+      <div class="topic-filters">
+        <div class="tf tf-active">All</div>
+        <div class="tf tf-inactive">AI</div>
+        <div class="tf tf-inactive">Finance</div>
+        <div class="tf tf-inactive">Geo</div>
+      </div>
+    </div>
+
+    <!-- Article 1 -->
+    <div class="article">
+      <div class="article-body">
+        <div class="article-meta">
+          <div class="chip chip-ai">AI</div>
+          <span class="meta-dot">·</span>
+          <span class="meta-time">2h ago</span>
+          <div class="trust high">🛡 94%</div>
+        </div>
+        <div class="article-title">OpenAI cuts enterprise API pricing by 40% — the AI platform pricing war begins</div>
+        <div class="article-excerpt">A 40% reduction makes GPT competitive with open-source alternatives at scale, potentially reversing the self-hosted model migration trend seen in late 2025.</div>
+        <div class="angle-row">
+          <div class="angle-btn active">Summary</div>
+          <div class="angle-btn on">Context</div>
+          <div class="angle-btn on">Implications</div>
+          <div class="angle-btn on">Debate</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Article 2 -->
+    <div class="article">
+      <div class="article-body">
+        <div class="article-meta">
+          <div class="chip chip-geo">Geopolitics</div>
+          <span class="meta-dot">·</span>
+          <span class="meta-time">4h ago</span>
+          <div class="trust mid">🛡 78%</div>
+        </div>
+        <div class="article-title">EU AI Act enforcement begins — 23 companies face Q2 compliance deadlines</div>
+        <div class="article-excerpt">Major tech firms scramble to audit training datasets as Article 10 obligations take effect for high-risk AI systems including recommendation engines.</div>
+        <div class="angle-row">
+          <div class="angle-btn on">Summary</div>
+          <div class="angle-btn on">Context</div>
+          <div class="angle-btn on">Implications</div>
+          <div class="angle-btn on">Debate</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Article 3 -->
+    <div class="article">
+      <div class="article-body">
+        <div class="article-meta">
+          <div class="chip chip-fin">Finance</div>
+          <span class="meta-dot">·</span>
+          <span class="meta-time">6h ago</span>
+          <div class="trust high">🛡 91%</div>
+        </div>
+        <div class="article-title">Nvidia Q1 2026 earnings beat by 18% — data center revenue hits new record</div>
+        <div class="article-excerpt">Blackwell architecture demand drove $42B quarterly revenue, with hyperscaler capex guidance raised for the second consecutive quarter.</div>
+        <div class="angle-row">
+          <div class="angle-btn on">Summary</div>
+          <div class="angle-btn on">Context</div>
+          <div class="angle-btn on">Implications</div>
+          <div class="angle-btn on">Debate</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail / Multi-angle panel -->
+  <div class="detail">
+    <div class="detail-header">
+      <div class="detail-eyebrow">Multi-Angle Analysis · AI &amp; Tech</div>
+      <div class="detail-title">OpenAI cuts enterprise API pricing by 40%</div>
+      <div class="detail-source">
+        <div class="source-badge">R</div>
+        Reuters · 2h ago — Brian Hoang
+      </div>
+    </div>
+
+    <div class="trust-bar">
+      <div class="trust-bar-label">Source Trust Score</div>
+      <div class="trust-bar-inner"><div class="trust-bar-fill"></div></div>
+      <div class="trust-bar-val">94% — Established wire service, 5yr reliability track record</div>
+    </div>
+
+    <div class="angle-header">
+      <div class="ah-tab ah-active">Summary</div>
+      <div class="ah-tab ah-inactive">Context</div>
+      <div class="ah-tab ah-inactive">Implications</div>
+      <div class="ah-tab ah-inactive">Debate</div>
+    </div>
+
+    <div class="angle-content">
+      OpenAI has reduced enterprise API prices by <span class="anchor-highlight">40% effective April 2026</span>, with GPT-4o dropping to $2/1M tokens. This positions OpenAI below most open-source hosting costs at scale.<br/><br/>
+      The move targets <span class="anchor-highlight">mid-market SaaS companies</span> previously priced out of GPT-class models, expanding the addressable customer base by an estimated 3–4x.<br/><br/>
+      Anthropic and Google are expected to respond within 30 days based on prior pricing cycle patterns.
+    </div>
+
+    <div class="sources-list">
+      <div class="sources-label">Sources used in this analysis</div>
+      <div class="source-item">
+        <div class="source-item-dot">R</div>
+        <div class="source-item-text">Reuters — OpenAI pricing announcement</div>
+        <div class="source-item-trustbadge">94%</div>
+      </div>
+      <div class="source-item">
+        <div class="source-item-dot">B</div>
+        <div class="source-item-text">Bloomberg — Enterprise AI cost analysis</div>
+        <div class="source-item-trustbadge">91%</div>
+      </div>
+      <div class="source-item">
+        <div class="source-item-dot">T</div>
+        <div class="source-item-text">TechCrunch — Competitor response likely</div>
+        <div class="source-item-trustbadge">82%</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

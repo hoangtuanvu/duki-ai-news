@@ -95,18 +95,20 @@ export default function OnboardingPage() {
     }
   }
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
     if (completing) return
     setCompleting(true)
-    // Optimistic navigation — persist in background
-    setUser({ ...user!, onboarding_completed: true })
-    navigate('/feeds')
-    completeOnboarding({
-      preferred_topics: Array.from(selected),
-      blocked_topics: Array.from(blocked),
-    })
-      .then((updatedUser) => setUser({ ...user!, ...updatedUser, onboarding_completed: true }))
-      .catch(() => { })
+    const initialTopics = Array.from(selected)
+    try {
+      const updatedUser = await completeOnboarding({
+        preferred_topics: initialTopics,
+        blocked_topics: Array.from(blocked),
+      })
+      setUser({ ...user!, ...updatedUser, onboarding_completed: true })
+    } catch {
+      setUser({ ...user!, onboarding_completed: true })
+    }
+    navigate('/feeds', { state: { initialTopics } })
   }
 
   const remainingTopics = ALL_TOPICS.filter((topic) => !selected.has(topic))
@@ -233,7 +235,7 @@ export default function OnboardingPage() {
                       }`}
                   >
                     <span className="text-base leading-none">{TOPIC_EMOJIS[topic]}</span>
-                    <span>{topic}</span>
+                    <span>{t(`topic.${topic}`, topic)}</span>
                     {isSelected && <X className="w-3 h-3 flex-shrink-0 opacity-80" />}
                   </button>
                 )
@@ -292,7 +294,7 @@ export default function OnboardingPage() {
                         }`}
                     >
                       <span className="text-base leading-none">{TOPIC_EMOJIS[topic]}</span>
-                      <span>{topic}</span>
+                      <span>{t(`topic.${topic}`, topic)}</span>
                       {isBlocked && <X className="w-3 h-3 flex-shrink-0" />}
                     </button>
                   )

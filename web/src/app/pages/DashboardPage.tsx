@@ -144,192 +144,194 @@ export default function DashboardPage() {
     const weekTotal = readingChart.reduce((s, d) => s + d.value, 0)
 
     return (
-        <div className="max-w-5xl mx-auto space-y-6">
-            {/* Hero Header */}
-            <div className="relative rounded-2xl overflow-hidden border border-[var(--color-border)]/60 p-6 sm:p-8" style={{ background: 'linear-gradient(135deg, var(--color-surface-card) 0%, var(--color-surface-elevated) 100%)', boxShadow: 'var(--shadow-card)' }}>
-                <div className="absolute top-0 right-0 w-48 h-48 opacity-[0.03] pointer-events-none">
-                    <BarChart3 className="w-full h-full" />
-                </div>
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <p className="text-sm text-[var(--color-text-tertiary)] mb-1">
-                            <Calendar className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />
-                            {new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                        </p>
-                        <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">
-                            {t(`dashboard.greeting.${getGreeting()}`, { name: user?.name?.split(' ')[0] || '' })}
-                        </h1>
-                        <p className="text-sm text-[var(--color-text-secondary)] mt-1">{t('dashboard.subtitle')}</p>
+        <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)] px-4 sm:px-6 py-6">
+            <div className="max-w-5xl mx-auto space-y-6">
+                {/* Hero Header */}
+                <div className="relative rounded-2xl overflow-hidden border border-[var(--color-border)]/60 p-6 sm:p-8" style={{ background: 'linear-gradient(135deg, var(--color-surface-card) 0%, var(--color-surface-elevated) 100%)', boxShadow: 'var(--shadow-card)' }}>
+                    <div className="absolute top-0 right-0 w-48 h-48 opacity-[0.03] pointer-events-none">
+                        <BarChart3 className="w-full h-full" />
                     </div>
-                    <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/15 text-sm font-medium text-[var(--color-ai-accent)]">
-                            <Zap className="w-4 h-4" />
-                            <span>{data.credits_remaining} {t('dashboard.credits')}</span>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div>
+                            <p className="text-sm text-[var(--color-text-tertiary)] mb-1">
+                                <Calendar className="w-3.5 h-3.5 inline mr-1.5 -mt-0.5" />
+                                {new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                            </p>
+                            <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">
+                                {t(`dashboard.greeting.${getGreeting()}`, { name: user?.name?.split(' ')[0] || '' })}
+                            </h1>
+                            <p className="text-sm text-[var(--color-text-secondary)] mt-1">{t('dashboard.subtitle')}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/15 text-sm font-medium text-[var(--color-ai-accent)]">
+                                <Zap className="w-4 h-4" />
+                                <span>{data.credits_remaining} {t('dashboard.credits')}</span>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            {/* Stats cards row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.articlesRead')} value={data.reading.total_read} accent="blue" change={data.reading.read_this_month > 0 ? `+${data.reading.read_this_month} ${t('dashboard.thisMonth')}` : undefined} />
-                <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.thisWeek')} value={data.reading.read_this_week} accent="green" change={weekTotal > 0 ? `${weekTotal} ${t('dashboard.last7Days')}` : undefined} />
-                <StatCard icon={<MessageSquare className="w-4 h-4" />} label={t('dashboard.conversations')} value={data.agent.total_conversations} accent="purple" />
-                <StatCard icon={<Bot className="w-4 h-4" />} label={t('dashboard.aiQuestions')} value={data.agent.total_messages} accent="orange" />
-            </div>
+                {/* Stats cards row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.articlesRead')} value={data.reading.total_read} accent="blue" change={data.reading.read_this_month > 0 ? `+${data.reading.read_this_month} ${t('dashboard.thisMonth')}` : undefined} />
+                    <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.thisWeek')} value={data.reading.read_this_week} accent="green" change={weekTotal > 0 ? `${weekTotal} ${t('dashboard.last7Days')}` : undefined} />
+                    <StatCard icon={<MessageSquare className="w-4 h-4" />} label={t('dashboard.conversations')} value={data.agent.total_conversations} accent="purple" />
+                    <StatCard icon={<Bot className="w-4 h-4" />} label={t('dashboard.aiQuestions')} value={data.agent.total_messages} accent="orange" />
+                </div>
 
-            {/* Charts row */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Reading Activity */}
-                <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                    <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                {/* Charts row */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Reading Activity */}
+                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                                <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
+                                    <BookOpen className="w-3.5 h-3.5 text-blue-500" />
+                                </div>
+                                {t('dashboard.readingActivity')}
+                            </h3>
+                            <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{weekTotal} {t('dashboard.total')}</span>
+                        </div>
+                        <div className="h-28">
+                            <BarChartSimple data={readingChart} color="#3b82f6" />
+                        </div>
+                    </div>
+
+                    {/* Agent Activity */}
+                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                                <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
+                                    <Bot className="w-3.5 h-3.5 text-purple-500" />
+                                </div>
+                                {t('dashboard.agentActivity')}
+                            </h3>
+                            <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{agentChart.reduce((s, d) => s + d.value, 0)} {t('dashboard.total')}</span>
+                        </div>
+                        <div className="h-28">
+                            <BarChartSimple data={agentChart} color="#a855f7" />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Bottom row */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {/* Trending Topics */}
+                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-orange-500/10 flex items-center justify-center">
+                                <Flame className="w-3.5 h-3.5 text-orange-500" />
+                            </div>
+                            {t('dashboard.trendingTopics')}
+                        </h3>
+                        <div className="space-y-2.5">
+                            {data.trends.length === 0 && (
+                                <div className="py-6 text-center">
+                                    <TrendingUp className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
+                                    <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noTrends')}</p>
+                                </div>
+                            )}
+                            {data.trends.slice(0, 8).map((tr, i) => (
+                                <div key={i} className="flex items-center gap-2.5 group">
+                                    <span className={`text-[10px] font-bold w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${i < 3 ? 'bg-orange-500/10 text-orange-600' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}>
+                                        {i + 1}
+                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-[var(--color-text-primary)] truncate group-hover:text-[var(--color-ai-accent)] transition-colors">{t(`topic.${tr.topic}`, tr.topic)}</span>
+                                            <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 tabular-nums">{tr.article_count} {t('dashboard.articles')}</span>
+                                        </div>
+                                        <div className="mt-1 h-1 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full transition-all duration-500"
+                                                style={{ width: `${Math.min((tr.score / (data.trends[0]?.score || 1)) * 100, 100)}%`, background: 'linear-gradient(to right, #f97316, #fb923c)' }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Skill Usage */}
+                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-indigo-500/10 flex items-center justify-center">
+                                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                            </div>
+                            {t('dashboard.skillUsage')}
+                        </h3>
+                        <div className="space-y-3">
+                            {data.agent.skill_usage.length === 0 && (
+                                <div className="py-6 text-center">
+                                    <Bot className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
+                                    <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noSkillUsage')}</p>
+                                </div>
+                            )}
+                            {data.agent.skill_usage.map((su) => (
+                                <div key={su.skill} className="flex items-center gap-2.5">
+                                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${SKILL_COLORS[su.skill] || '#6366f1'}15`, color: SKILL_COLORS[su.skill] || '#6366f1' }}>
+                                        {SKILL_ICONS[su.skill] || SKILL_ICONS.general}
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-[var(--color-text-primary)]">
+                                                {t(`agent.skill.${su.skill}`, su.skill)}
+                                            </span>
+                                            <span className="text-[10px] text-[var(--color-text-tertiary)] tabular-nums">
+                                                {su.count} ({Math.round((su.count / totalSkillUse) * 100)}%)
+                                            </span>
+                                        </div>
+                                        <div className="mt-1 h-1.5 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full transition-all duration-500"
+                                                style={{
+                                                    width: `${(su.count / totalSkillUse) * 100}%`,
+                                                    backgroundColor: SKILL_COLORS[su.skill] || '#6366f1',
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Your Top Topics */}
+                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
                             <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
                                 <BookOpen className="w-3.5 h-3.5 text-blue-500" />
                             </div>
-                            {t('dashboard.readingActivity')}
+                            {t('dashboard.yourTopics')}
                         </h3>
-                        <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{weekTotal} {t('dashboard.total')}</span>
-                    </div>
-                    <div className="h-28">
-                        <BarChartSimple data={readingChart} color="#3b82f6" />
-                    </div>
-                </div>
-
-                {/* Agent Activity */}
-                <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                    <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                            <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                                <Bot className="w-3.5 h-3.5 text-purple-500" />
-                            </div>
-                            {t('dashboard.agentActivity')}
-                        </h3>
-                        <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{agentChart.reduce((s, d) => s + d.value, 0)} {t('dashboard.total')}</span>
-                    </div>
-                    <div className="h-28">
-                        <BarChartSimple data={agentChart} color="#a855f7" />
-                    </div>
-                </div>
-            </div>
-
-            {/* Bottom row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Trending Topics */}
-                <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-orange-500/10 flex items-center justify-center">
-                            <Flame className="w-3.5 h-3.5 text-orange-500" />
+                        <div className="space-y-2.5">
+                            {data.reading.top_topics.length === 0 && (
+                                <div className="py-6 text-center">
+                                    <BookOpen className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
+                                    <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noTopics')}</p>
+                                </div>
+                            )}
+                            {data.reading.top_topics.slice(0, 8).map((tp, i) => (
+                                <div key={i} className="flex items-center gap-2.5 group">
+                                    <span className={`text-[10px] font-bold w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${i < 3 ? 'bg-blue-500/10 text-blue-600' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}>
+                                        {i + 1}
+                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-[var(--color-text-primary)] truncate group-hover:text-[var(--color-ai-accent)] transition-colors">{t(`topic.${tp.topic}`, tp.topic)}</span>
+                                            <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 tabular-nums">{tp.count} {t('dashboard.read')}</span>
+                                        </div>
+                                        <div className="mt-1 h-1 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full transition-all duration-500"
+                                                style={{ width: `${Math.min((tp.count / (data.reading.top_topics[0]?.count || 1)) * 100, 100)}%`, background: 'linear-gradient(to right, #3b82f6, #60a5fa)' }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
                         </div>
-                        {t('dashboard.trendingTopics')}
-                    </h3>
-                    <div className="space-y-2.5">
-                        {data.trends.length === 0 && (
-                            <div className="py-6 text-center">
-                                <TrendingUp className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
-                                <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noTrends')}</p>
-                            </div>
-                        )}
-                        {data.trends.slice(0, 8).map((tr, i) => (
-                            <div key={i} className="flex items-center gap-2.5 group">
-                                <span className={`text-[10px] font-bold w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${i < 3 ? 'bg-orange-500/10 text-orange-600' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}>
-                                    {i + 1}
-                                </span>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-medium text-[var(--color-text-primary)] truncate group-hover:text-[var(--color-ai-accent)] transition-colors">{t(`topic.${tr.topic}`, tr.topic)}</span>
-                                        <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 tabular-nums">{tr.article_count} {t('dashboard.articles')}</span>
-                                    </div>
-                                    <div className="mt-1 h-1 rounded-full bg-[var(--color-surface)] overflow-hidden">
-                                        <div
-                                            className="h-full rounded-full transition-all duration-500"
-                                            style={{ width: `${Math.min((tr.score / (data.trends[0]?.score || 1)) * 100, 100)}%`, background: 'linear-gradient(to right, #f97316, #fb923c)' }}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Skill Usage */}
-                <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-indigo-500/10 flex items-center justify-center">
-                            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-                        </div>
-                        {t('dashboard.skillUsage')}
-                    </h3>
-                    <div className="space-y-3">
-                        {data.agent.skill_usage.length === 0 && (
-                            <div className="py-6 text-center">
-                                <Bot className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
-                                <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noSkillUsage')}</p>
-                            </div>
-                        )}
-                        {data.agent.skill_usage.map((su) => (
-                            <div key={su.skill} className="flex items-center gap-2.5">
-                                <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${SKILL_COLORS[su.skill] || '#6366f1'}15`, color: SKILL_COLORS[su.skill] || '#6366f1' }}>
-                                    {SKILL_ICONS[su.skill] || SKILL_ICONS.general}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-medium text-[var(--color-text-primary)]">
-                                            {t(`agent.skill.${su.skill}`, su.skill)}
-                                        </span>
-                                        <span className="text-[10px] text-[var(--color-text-tertiary)] tabular-nums">
-                                            {su.count} ({Math.round((su.count / totalSkillUse) * 100)}%)
-                                        </span>
-                                    </div>
-                                    <div className="mt-1 h-1.5 rounded-full bg-[var(--color-surface)] overflow-hidden">
-                                        <div
-                                            className="h-full rounded-full transition-all duration-500"
-                                            style={{
-                                                width: `${(su.count / totalSkillUse) * 100}%`,
-                                                backgroundColor: SKILL_COLORS[su.skill] || '#6366f1',
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                {/* Your Top Topics */}
-                <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                            <BookOpen className="w-3.5 h-3.5 text-blue-500" />
-                        </div>
-                        {t('dashboard.yourTopics')}
-                    </h3>
-                    <div className="space-y-2.5">
-                        {data.reading.top_topics.length === 0 && (
-                            <div className="py-6 text-center">
-                                <BookOpen className="w-8 h-8 text-[var(--color-text-tertiary)]/30 mx-auto mb-2" />
-                                <p className="text-xs text-[var(--color-text-tertiary)]">{t('dashboard.noTopics')}</p>
-                            </div>
-                        )}
-                        {data.reading.top_topics.slice(0, 8).map((tp, i) => (
-                            <div key={i} className="flex items-center gap-2.5 group">
-                                <span className={`text-[10px] font-bold w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${i < 3 ? 'bg-blue-500/10 text-blue-600' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}>
-                                    {i + 1}
-                                </span>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-medium text-[var(--color-text-primary)] truncate group-hover:text-[var(--color-ai-accent)] transition-colors">{t(`topic.${tp.topic}`, tp.topic)}</span>
-                                        <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 tabular-nums">{tp.count} {t('dashboard.read')}</span>
-                                    </div>
-                                    <div className="mt-1 h-1 rounded-full bg-[var(--color-surface)] overflow-hidden">
-                                        <div
-                                            className="h-full rounded-full transition-all duration-500"
-                                            style={{ width: `${Math.min((tp.count / (data.reading.top_topics[0]?.count || 1)) * 100, 100)}%`, background: 'linear-gradient(to right, #3b82f6, #60a5fa)' }}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
                     </div>
                 </div>
             </div>

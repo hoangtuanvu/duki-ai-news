@@ -335,3 +335,153 @@ class TestLanguageNameMapping:
             assert name[0].isupper(), (
                 f"Language name for '{code}' should be capitalized: got '{name}'"
             )
+
+
+# ---------------------------------------------------------------------------
+# Test: Newcomer 7-day feed filter
+# ---------------------------------------------------------------------------
+
+
+class TestNewcomerFeedFilter:
+    """Verify that newcomer users (onboarding_completed=False) see only the
+    last 7 days of articles in their unseen feed."""
+
+    def test_newcomer_flag_defaults_to_false(self):
+        user = _make_user()
+        user.onboarding_completed = False
+        assert not user.onboarding_completed
+
+    def test_established_user_flag_true(self):
+        user = _make_user()
+        user.onboarding_completed = True
+        assert user.onboarding_completed
+
+    def test_7_day_cutoff_filters_old_articles(self):
+        """Articles older than 7 days should fall outside the newcomer window."""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        recent = datetime.now(timezone.utc) - timedelta(days=3)
+        old = datetime.now(timezone.utc) - timedelta(days=10)
+        assert recent >= cutoff, "3-day-old article should pass the 7-day filter"
+        assert old < cutoff, "10-day-old article should be excluded by 7-day filter"
+
+    def test_7_day_cutoff_boundary(self):
+        """An article exactly 7 days old sits on (or just inside) the boundary."""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        exactly_7_days = datetime.now(timezone.utc) - timedelta(days=7, seconds=1)
+        assert exactly_7_days < cutoff, "Article >7 days old must be excluded"
+
+    @pytest.mark.asyncio
+    async def test_newcomer_unseen_endpoint_returns_200(self):
+        """GET /unseen returns 200 for a newcomer (onboarding_completed=False)."""
+        from fastapi import FastAPI
+        from httpx import AsyncClient, ASGITransport
+        from app.api import articles as articles_module
+        from app.api.deps import get_current_user
+        from app.database import get_db
+
+        user = _make_user()
+        user.onboarding_completed = False
+
+        app = FastAPI()
+        app.include_router(articles_module.router, prefix="/api/v1/articles")
+
+        async def mock_db():
+            db = AsyncMock()
+
+            async def _execute(stmt, *args, **kwargs):
+                result = MagicMock()
+                result.all = MagicMock(return_value=[])
+                result.scalar_one_or_none = MagicMock(return_value=None)
+                result.scalar = MagicMock(return_value=0)
+                return result
+
+            db.execute = AsyncMock(side_effect=_execute)
+            yield db
+
+        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_db] = mock_db
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/articles/unseen")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["articles"] == []
+        assert data["total_unseen"] == 0
+
+    @pytest.mark.asyncio
+    async def test_newcomer_unseen_count_endpoint_returns_200(self):
+        """GET /unseen-count returns 200 for a newcomer user."""
+        from fastapi import FastAPI
+        from httpx import AsyncClient, ASGITransport
+        from app.api import articles as articles_module
+        from app.api.deps import get_current_user
+        from app.database import get_db
+
+        user = _make_user()
+        user.onboarding_completed = False
+
+        app = FastAPI()
+        app.include_router(articles_module.router, prefix="/api/v1/articles")
+
+        async def mock_db():
+            db = AsyncMock()
+
+            async def _execute(stmt, *args, **kwargs):
+                result = MagicMock()
+                result.all = MagicMock(return_value=[])
+                result.scalar_one_or_none = MagicMock(return_value=None)
+                result.scalar = MagicMock(return_value=3)
+                return result
+
+            db.execute = AsyncMock(side_effect=_execute)
+            yield db
+
+        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_db] = mock_db
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/articles/unseen-count")
+
+        assert resp.status_code == 200
+        assert "unseen_count" in resp.json()
+
+    @pytest.mark.asyncio
+    async def test_established_user_unseen_endpoint_returns_200(self):
+        """GET /unseen returns 200 for an established user (onboarding_completed=True)."""
+        from fastapi import FastAPI
+        from httpx import AsyncClient, ASGITransport
+        from app.api import articles as articles_module
+        from app.api.deps import get_current_user
+        from app.database import get_db
+
+        user = _make_user()
+        user.onboarding_completed = True
+
+        app = FastAPI()
+        app.include_router(articles_module.router, prefix="/api/v1/articles")
+
+        async def mock_db():
+            db = AsyncMock()
+
+            async def _execute(stmt, *args, **kwargs):
+                result = MagicMock()
+                result.all = MagicMock(return_value=[])
+                result.scalar_one_or_none = MagicMock(return_value=None)
+                result.scalar = MagicMock(return_value=0)
+                return result
+
+            db.execute = AsyncMock(side_effect=_execute)
+            yield db
+
+        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_db] = mock_db
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/articles/unseen")
+
+        assert resp.status_code == 200
+

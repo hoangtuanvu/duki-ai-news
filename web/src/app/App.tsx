@@ -17,6 +17,7 @@ import ContactPage from './pages/ContactPage'
 import AgentChatPage from './pages/AgentChatPage'
 import TrendsPage from './pages/TrendsPage'
 import DashboardPage from './pages/DashboardPage'
+import NewsForgePage from './pages/NewsForgePage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import PrivacyPage from './pages/PrivacyPage'
@@ -90,7 +91,7 @@ function AppRoutes() {
           <Route path="/agent" element={<AgentChatPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/sources" element={<SourcesPage />} />
-          <Route path="/newsforge" element={<Navigate to="/agent" replace />} />
+          <Route path="/newsforge" element={<NewsForgePage />} />
           <Route path="/bookmarks" element={<BookmarksPage />} />
           {/* Profile with sub-paths for each tab */}
           <Route path="/profile" element={<ProfilePage />} />

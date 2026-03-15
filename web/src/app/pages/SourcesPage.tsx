@@ -316,7 +316,8 @@ export default function SourcesPage() {
       : sources
 
   return (
-    <div>
+    <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
       {/* Header */}
       <div className="flex items-start justify-between mb-2">
         <div className="flex-1 min-w-0">
@@ -744,6 +745,7 @@ export default function SourcesPage() {
           ))}
         </div>
       )}
+    </div>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom'
-import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences, getRelatedArticles, getSuggestedQuestions, getPublicArticle } from '../../lib/api'
+import { getArticle, getArticleSummary, getArticleSummaryStream, getArticleAnchors, markSeen, toggleBookmark, askAboutArticle, askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences, getRelatedArticles, getSuggestedQuestions, getPublicArticle, getSummaryCache, setSummaryCache } from '../../lib/api'
 import { trackArticleView, trackSummaryGenerated, trackQAAsked, trackLanguageSwitch, trackBookmark, trackDwell } from '../../lib/analytics'
 import Markdown from 'react-markdown'
 import { useTranslation } from 'react-i18next'
@@ -306,6 +306,13 @@ export default function ArticlePage() {
       setActiveAngle(angle)
       return
     }
+    // Check client-side cache first — populated by Feed analyze panel or prior load
+    const cached = getSummaryCache(id, angle, summaryLang)
+    if (cached) {
+      setSummaries((prev) => ({ ...prev, [angle]: { id: '', angle, text: cached, model: null, confidence: null } as SummaryData }))
+      setActiveAngle(angle)
+      return
+    }
     setSummaryLoading(true)
     setSummaryError(false)
     setActiveAngle(angle)
@@ -317,6 +324,7 @@ export default function ArticlePage() {
           id, angle,
           (chunk) => { accumulated += chunk; setStreamingText(accumulated) },
           () => {
+            setSummaryCache(id, angle, summaryLang, accumulated)
             setSummaries((prev) => ({ ...prev, [angle]: { id: '', angle, text: accumulated, model: null, confidence: null } as SummaryData }))
             setStreamingText('')
           },
@@ -327,6 +335,7 @@ export default function ArticlePage() {
         )
       } else {
         const data = await getArticleSummary(id, angle, summaryLang)
+        if (data?.text) setSummaryCache(id, angle, summaryLang, data.text)
         setSummaries((prev) => ({ ...prev, [angle]: data }))
       }
     } catch (err: any) {
@@ -441,6 +450,7 @@ export default function ArticlePage() {
   }
 
   if (error || !article) {
+    const fallbackUrl = (location.state as any)?.articleUrl
     return (
       <div className="max-w-2xl mx-auto">
         <Link to="/feeds" className="text-sm text-[var(--color-ai-accent)] flex items-center gap-1 mb-6 hover:underline">
@@ -449,6 +459,17 @@ export default function ArticlePage() {
         <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100" role="alert">
           {error || t('article.notFound')}
         </div>
+        {fallbackUrl && (
+          <a
+            href={fallbackUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 mt-3 text-sm text-[var(--color-ai-accent)] hover:underline"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {t('article.viewOriginal')}
+          </a>
+        )}
       </div>
     )
   }
@@ -844,7 +865,7 @@ export default function ArticlePage() {
               <Link
                 key={related.id}
                 to={`/article/${related.id}`}
-                state={{ backgroundLocation: location }}
+                state={{ backgroundLocation: location, articleUrl: related.url || related.canonical_url, articleTitle: related.title }}
                 className="block bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all group"
               >
                 <div className="flex gap-3">

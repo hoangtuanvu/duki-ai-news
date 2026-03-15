@@ -2,9 +2,9 @@ import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useState, useRef, useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
-import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications } from '../lib/api'
+import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications, getUnseenCount } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3 } from 'lucide-react'
+import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool } from 'lucide-react'
 // FeedbackWidget moved to ProfilePage
 
 function notifTimeAgo(dateStr: string) {
@@ -47,6 +47,7 @@ export default function Layout() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [unseenCount, setUnseenCount] = useState(0)
   const [notifications, setNotifications] = useState<any[]>([])
   const [selectedNotif, setSelectedNotif] = useState<any | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -65,13 +66,22 @@ export default function Layout() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  // Poll unread count
+  // Poll unread notification count
   useEffect(() => {
     const load = () => getUnreadNotificationCount().then(setUnreadCount).catch(() => { })
     load()
     const interval = setInterval(load, 60000)
     return () => clearInterval(interval)
   }, [])
+
+  // Poll unseen article count (auth only)
+  useEffect(() => {
+    if (!user) return
+    const load = () => getUnseenCount().then(setUnseenCount).catch(() => { })
+    load()
+    const interval = setInterval(load, 120000)
+    return () => clearInterval(interval)
+  }, [user])
 
   const openNotifications = async () => {
     setNotifOpen(!notifOpen)
@@ -160,17 +170,16 @@ export default function Layout() {
 
   // AI Agent gets a special bordered-chip style to signal it as the hero feature
   const agentNavLink = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 border ${
-      isActive
-        ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/40'
-        : 'text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/25 hover:bg-[var(--color-ai-accent)]/5 hover:border-[var(--color-ai-accent)]/50'
+    `flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all duration-150 border ${isActive
+      ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/40'
+      : 'text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/25 hover:bg-[var(--color-ai-accent)]/5 hover:border-[var(--color-ai-accent)]/50'
     }`
 
   return (
     <div className="min-h-screen bg-[var(--color-surface)]">
       {/* Top nav */}
       <header className="sticky top-0 z-40 bg-[var(--color-surface-card)]/80 backdrop-blur-xl border-b border-[var(--color-border)]/60" style={{ boxShadow: 'var(--shadow-nav)' }}>
-        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+        <div className="px-4 sm:px-6">
           <div className="flex h-14 items-center justify-between">
             {/* Left: Brand + nav */}
             <div className="flex items-center gap-8">
@@ -194,6 +203,11 @@ export default function Layout() {
                     <Bot className="w-4 h-4" /> {t('nav.agent')}
                   </NavLink>
                 )}
+                {user && (
+                  <NavLink to="/newsforge" className={navLink}>
+                    <PenTool className="w-4 h-4" /> {t('nav.newsforge')}
+                  </NavLink>
+                )}
                 {!user && (
                   <NavLink to="/landing" className={navLink}>
                     <Zap className="w-4 h-4" /> About
@@ -204,6 +218,16 @@ export default function Layout() {
 
             {/* Right: controls */}
             <div className="flex items-center gap-1">
+              {/* Unseen count badge — auth only, only outside feed page */}
+              {user && unseenCount > 0 && !location.pathname.startsWith('/feeds') && (
+                <NavLink
+                  to="/feeds"
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 text-xs font-semibold text-[var(--color-ai-accent)] transition-colors mr-1"
+                >
+                  <Zap className="w-3 h-3" />
+                  {unseenCount > 99 ? '99+' : unseenCount} {t('nav.unseen')}
+                </NavLink>
+              )}
               {/* Language toggle */}
               <button
                 onClick={toggleLang}
@@ -395,11 +419,10 @@ export default function Layout() {
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
                           {user?.plan && user.plan !== 'free' && (
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wide shrink-0 ${
-                              user.plan === 'enterprise'
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wide shrink-0 ${user.plan === 'enterprise'
                                 ? 'bg-orange-500/10 text-orange-500'
                                 : 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
-                            }`}>{user.plan}</span>
+                              }`}>{user.plan}</span>
                           )}
                         </div>
                         <p className="text-xs text-[var(--color-text-tertiary)] truncate mt-0.5">{user?.email}</p>
@@ -468,6 +491,19 @@ export default function Layout() {
         </div>
       </header>
 
+      {/* Floating AI Agent button — desktop bottom-right, above mobile nav */}
+      {user && !location.pathname.startsWith('/agent') && (
+        <button
+          onClick={() => navigate('/agent')}
+          className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white flex items-center justify-center shadow-lg hover:opacity-90 hover:scale-105 transition-all duration-200"
+          style={{ boxShadow: '0 4px 20px -4px rgba(37,99,235,0.5)' }}
+          aria-label={t('nav.agent')}
+          title={t('nav.agent')}
+        >
+          <Bot className="w-5 h-5" />
+        </button>
+      )}
+
       {/* Mobile bottom nav */}
       <nav
         className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--color-surface-card)]/95 backdrop-blur-sm border-t border-[var(--color-border)] px-2 pb-safe"
@@ -494,12 +530,10 @@ export default function Layout() {
               end={end}
               className={({ isActive }) =>
                 featured
-                  ? `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] min-h-[52px] rounded-lg transition-all duration-150 ${
-                      isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-ai-accent)]/80'
-                    }`
-                  : `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${
-                      isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
-                    }`
+                  ? `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] min-h-[52px] rounded-lg transition-all duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-ai-accent)]/80'
+                  }`
+                  : `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
+                  }`
               }
               aria-label={label}
             >
@@ -516,23 +550,10 @@ export default function Layout() {
         </div>
       </nav>
 
-      {/* Content area */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 pb-24 sm:pb-8">
+      {/* Content area — full-width, no padding; each page manages its own layout */}
+      <main className="pb-16 sm:pb-0">
         <Outlet />
       </main>
-
-      {/* Floating AI Agent button — auth users, not on /agent page */}
-      {user && !location.pathname.startsWith('/agent') && (
-        <button
-          onClick={() => navigate('/agent')}
-          title={t('layout.openAgent')}
-          className="fixed bottom-20 right-4 sm:bottom-8 sm:right-6 z-50 w-13 h-13 rounded-full bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center"
-          style={{ width: 52, height: 52, boxShadow: '0 4px 20px -4px rgba(37, 99, 235, 0.4)' }}
-          aria-label={t('layout.openAgent')}
-        >
-          <Bot className="w-5 h-5" />
-        </button>
-      )}
 
     </div>
   )

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -8,6 +9,7 @@ import {
   getAgentSessions,
   getAgentSessionMessages,
   deleteAgentSession,
+  getTrends,
 } from '../../lib/api'
 import {
   MessageSquare,
@@ -31,6 +33,7 @@ import {
   Copy,
   Check,
   Newspaper,
+  Flame,
 } from 'lucide-react'
 
 interface ChatMessage {
@@ -86,28 +89,35 @@ const SKILL_COLORS: Record<string, string> = {
 }
 
 const MARKDOWN_CLASSES = [
-  'prose prose-sm max-w-none text-[var(--color-text-primary)]',
+  // Base text colors
+  'text-[var(--color-text-primary)] leading-relaxed',
   // Paragraphs
-  '[&_p]:leading-relaxed [&_p]:my-1.5',
+  '[&_p]:my-1 [&_p]:leading-relaxed',
   // Inline
   '[&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)]',
-  '[&_a]:text-[var(--color-ai-accent)] [&_a]:hover:underline',
-  // Unordered lists
-  '[&_ul:not(.contains-task-list)]:list-none [&_ul:not(.contains-task-list)]:pl-0',
-  '[&_ul:not(.contains-task-list)>li]:flex [&_ul:not(.contains-task-list)>li]:gap-2',
-  '[&_ul:not(.contains-task-list)>li]:before:content-["•"] [&_ul:not(.contains-task-list)>li]:before:text-[var(--color-ai-accent)] [&_ul:not(.contains-task-list)>li]:before:font-bold [&_ul:not(.contains-task-list)>li]:before:shrink-0',
+  '[&_em]:italic',
+  '[&_a]:text-[var(--color-ai-accent)] [&_a]:underline [&_a]:hover:opacity-80',
+  // Unordered lists — standard disc with proper block layout for nested content
+  '[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1 [&_ul]:space-y-0.5',
   // Ordered lists
-  '[&_ol]:list-decimal [&_ol]:pl-4 [&_ol>li]:leading-relaxed',
-  '[&_ul]:space-y-1 [&_ol]:space-y-1',
+  '[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1 [&_ol]:space-y-0.5',
+  // List items (block layout handles nested lists properly)
+  '[&_li]:leading-relaxed [&_li]:pl-0.5',
+  // Nested lists stay indented below parent
+  '[&_li>ul]:mt-0.5 [&_li>ul]:mb-0',
+  '[&_li>ol]:mt-0.5 [&_li>ol]:mb-0',
   // Headings
-  '[&_h1]:text-base [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1',
-  '[&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
-  '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-0.5',
-  // Code
-  '[&_code]:bg-[var(--color-surface)] [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs',
+  '[&_h1]:text-base [&_h1]:font-bold [&_h1]:mt-4 [&_h1]:mb-1.5 [&_h1]:text-[var(--color-text-primary)]',
+  '[&_h2]:text-sm [&_h2]:font-bold [&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:text-[var(--color-text-primary)]',
+  '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2.5 [&_h3]:mb-0.5 [&_h3]:text-[var(--color-text-primary)]',
+  // Inline code
+  '[&_code]:bg-[var(--color-surface)] [&_code]:border [&_code]:border-[var(--color-border)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs [&_code]:font-mono',
+  // Code blocks
+  '[&_pre]:bg-[var(--color-surface)] [&_pre]:border [&_pre]:border-[var(--color-border)] [&_pre]:rounded-lg [&_pre]:p-3 [&_pre]:overflow-x-auto [&_pre]:my-2',
+  '[&_pre>code]:bg-transparent [&_pre>code]:border-0 [&_pre>code]:p-0',
   // Blockquote
-  '[&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)] [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)]',
-  // Tables — wrap in scrollable container, keep table as table display
+  '[&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)] [&_blockquote]:pl-3 [&_blockquote]:py-0.5 [&_blockquote]:my-2 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)]',
+  // Tables
   '[&_table]:w-full [&_table]:border-collapse [&_table]:text-xs [&_table]:my-2',
   '[&_thead]:bg-[var(--color-surface)]',
   '[&_th]:border [&_th]:border-[var(--color-border)] [&_th]:bg-[var(--color-surface)] [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[var(--color-text-secondary)] [&_th]:whitespace-nowrap',
@@ -119,6 +129,7 @@ const MARKDOWN_CLASSES = [
 
 export default function AgentChatPage() {
   const { t, i18n } = useTranslation()
+  const location = useLocation()
   const user = useAuthStore((s) => s.user)
   const updateCredits = useAuthStore((s) => s.updateCredits)
 
@@ -139,6 +150,9 @@ export default function AgentChatPage() {
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
 
+  // Right panel: trending topics
+  const [trendingTopics, setTrendingTopics] = useState<{ id: string; topic: string; score: number; article_count: number }[]>([])
+
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -157,6 +171,13 @@ export default function AgentChatPage() {
   useEffect(() => {
     if (user) loadSessions()
   }, [user])
+
+  // Load trending topics on mount
+  useEffect(() => {
+    getTrends(5).then((data: any) => {
+      setTrendingTopics(data.trends?.slice(0, 5) || [])
+    }).catch(() => { })
+  }, [])
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -344,7 +365,7 @@ export default function AgentChatPage() {
   ]
 
   return (
-    <div className="flex -mx-4 sm:-mx-6 -mt-6 -mb-24 sm:-mb-8 h-[calc(100vh-3.5rem)] overflow-hidden">
+    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
       {/* Sessions sidebar */}
       {sidebarOpen && (
         <aside className="w-64 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] flex flex-col shrink-0">
@@ -511,26 +532,7 @@ export default function AgentChatPage() {
                       {t('agent.openInNewsForge')}
                     </a>
                   )}
-                  {/* References */}
-                  {msg.role === 'assistant' && msg.references && msg.references.length > 0 && (
-                    <div className="mt-2 space-y-1">
-                      <p className="text-[10px] font-medium text-[var(--color-text-tertiary)] uppercase tracking-wider">
-                        {t('agent.sources')}
-                      </p>
-                      {msg.references.slice(0, 5).map((ref, ri) => (
-                        <a
-                          key={ri}
-                          href={ref.url || `/article/${ref.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-1.5 text-xs text-[var(--color-ai-accent)] hover:underline truncate"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{ref.title || 'Source'}</span>
-                        </a>
-                      ))}
-                    </div>
-                  )}
+
                   {/* Follow-up suggestion chips */}
                   {msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && (
                     <div className="mt-3">
@@ -624,6 +626,87 @@ export default function AgentChatPage() {
           </p>
         </div>
       </main>
+
+      {/* RIGHT: Related Articles + Trending Now */}
+      <aside className="w-100 shrink-0 border-l border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden xl:flex flex-col overflow-y-auto">
+        <div className="p-4 space-y-5">
+
+          {/* Related Articles */}
+          {currentRefs.length > 0 && (
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2.5">
+                {t('agent.relatedArticles')}
+              </p>
+              <div className="space-y-2">
+                {currentRefs.slice(0, 5).map((ref: any, i: number) => (
+                  ref.id ? (
+                    <Link key={i} to={`/article/${ref.id}`} state={{ backgroundLocation: location, articleUrl: ref.url, articleTitle: ref.title }}
+                      className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)]/60 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group">
+                      {ref.thumbnail_url && (
+                        <img src={ref.thumbnail_url} alt="" className="w-14 h-11 rounded-lg object-cover shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
+                          {ref.title || 'Article'}
+                        </p>
+                        <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
+                          {ref.source_name}
+                          {ref.published_at && <> · {new Date(ref.published_at).toLocaleDateString()}</>}
+                        </p>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-1" />
+                    </Link>
+                  ) : (
+                    <a key={i} href={ref.url} target="_blank" rel="noopener noreferrer"
+                      className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)]/60 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
+                          {ref.title || 'Article'}
+                        </p>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-1" />
+                    </a>
+                  )
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Trending Now */}
+          {trendingTopics.length > 0 && (
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2.5">
+                {t('agent.trendingNow')}
+              </p>
+              <div className="space-y-1">
+                {trendingTopics.map((trend, idx) => (
+                  <button key={trend.id}
+                    onClick={() => { setInput(`What's happening with ${trend.topic}?`); inputRef.current?.focus() }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[var(--color-surface-card)] transition-colors text-left group">
+                    <span className={`text-[10px] font-bold w-4 shrink-0 ${idx < 3 ? 'text-orange-500' : 'text-[var(--color-text-tertiary)]'}`}>
+                      {idx + 1}
+                    </span>
+                    {idx < 3 && <Flame className="w-3 h-3 text-orange-500 shrink-0" />}
+                    <span className="text-xs text-[var(--color-text-secondary)] group-hover:text-[var(--color-text-primary)] transition-colors truncate flex-1">
+                      {trend.topic}
+                    </span>
+                    <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0">{trend.article_count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Empty state */}
+          {currentRefs.length === 0 && trendingTopics.length === 0 && (
+            <div className="flex flex-col items-center justify-center h-40 gap-2 text-center">
+              <Sparkles className="w-6 h-6 text-[var(--color-text-tertiary)]" />
+              <p className="text-xs text-[var(--color-text-tertiary)]">{t('agent.emptyRelatedArticles')}</p>
+            </div>
+          )}
+
+        </div>
+      </aside>
     </div>
   )
 }

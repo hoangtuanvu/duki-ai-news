@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1270" />
+<title>DukiNews – Intro</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    width: 1270px; height: 760px; overflow: hidden;
+    background: #0C0C0F;
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    color: #fff;
+    display: flex;
+    align-items: stretch;
+  }
+
+  /* ── Left panel ── */
+  .left {
+    width: 580px;
+    flex-shrink: 0;
+    padding: 56px 60px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    z-index: 2;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-icon {
+    width: 40px; height: 40px;
+    background: #2563EB;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-icon svg { width: 20px; height: 20px; color: #fff; }
+  .logo-text { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; }
+  .logo-text span { color: #60A5FA; }
+
+  .hero { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 20px; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(96,165,250,0.12);
+    border: 1px solid rgba(96,165,250,0.25);
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #60A5FA;
+    letter-spacing: 0.02em;
+    width: fit-content;
+  }
+  .eyebrow::before {
+    content: '';
+    width: 7px; height: 7px;
+    background: #60A5FA;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  h1 {
+    font-size: 46px;
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -1.5px;
+    color: #fff;
+  }
+  h1 em { color: #60A5FA; font-style: normal; }
+  .sub {
+    font-size: 16px;
+    color: #9CA3AF;
+    line-height: 1.6;
+    max-width: 420px;
+  }
+
+  .features {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .feature {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .feat-icon {
+    width: 32px; height: 32px;
+    background: rgba(96,165,250,0.1);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid rgba(96,165,250,0.15);
+  }
+  .feat-icon svg { width: 15px; height: 15px; stroke: #60A5FA; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .feat-label { font-size: 13.5px; font-weight: 600; color: #F3F4F6; line-height: 1; margin-bottom: 3px; }
+  .feat-desc  { font-size: 12px; color: #6B7280; line-height: 1.4; }
+
+  .footer-note { font-size: 11px; color: #374151; }
+
+  /* ── Right panel – mockup card ── */
+  .right {
+    flex: 1;
+    padding: 40px 44px 40px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* grid dots background */
+  .right::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, rgba(96,165,250,0.06) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  /* subtle glow top-right */
+  .glow {
+    position: absolute;
+    top: -80px; right: -80px;
+    width: 380px; height: 380px;
+    background: radial-gradient(circle, rgba(37,99,235,0.25) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  /* article card */
+  .card {
+    background: #16161C;
+    border: 1px solid #2A2A35;
+    border-radius: 14px;
+    padding: 18px 20px;
+    position: relative;
+    z-index: 1;
+  }
+  .card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .topic-chip {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    background: rgba(96,165,250,0.15);
+    color: #60A5FA;
+    border-radius: 5px;
+    padding: 3px 7px;
+  }
+  .trust-badge {
+    margin-left: auto;
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(16,185,129,0.12);
+    border: 1px solid rgba(16,185,129,0.25);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #34D399;
+  }
+  .trust-badge::before { content:'🛡'; font-size:10px; }
+  .card-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #F1F5F9;
+    line-height: 1.4;
+    margin-bottom: 8px;
+  }
+  .card-summary {
+    font-size: 12px;
+    color: #6B7280;
+    line-height: 1.55;
+    margin-bottom: 12px;
+  }
+  .angle-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+  .tab {
+    font-size: 10.5px;
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+  .tab-active { background: #2563EB; color: #fff; }
+  .tab-inactive { background: #1E1E26; color: #6B7280; border: 1px solid #2A2A35; }
+  .angle-text {
+    font-size: 11.5px;
+    color: #9CA3AF;
+    line-height: 1.5;
+  }
+  .card-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #1E1E26;
+  }
+  .source-dot {
+    width: 16px; height: 16px;
+    background: #2A2A35;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px;
+  }
+  .source-name { font-size: 10.5px; color: #4B5563; font-weight: 500; }
+  .unseen-badge {
+    margin-left: auto;
+    font-size: 9.5px;
+    color: #60A5FA;
+    font-weight: 600;
+    background: rgba(96,165,250,0.1);
+    border-radius: 4px;
+    padding: 2px 6px;
+  }
+
+  /* second smaller card */
+  .card-sm {
+    background: #16161C;
+    border: 1px solid #2A2A35;
+    border-radius: 14px;
+    padding: 14px 18px;
+    position: relative;
+    z-index: 1;
+    opacity: 0.7;
+  }
+  .card-sm-inner { display: flex; gap: 10px; align-items: center; }
+  .card-sm-body { flex: 1; }
+  .card-sm-title { font-size: 12.5px; font-weight: 600; color: #D1D5DB; line-height: 1.35; margin-bottom: 4px; }
+  .card-sm-meta  { font-size: 10px; color: #4B5563; }
+
+  /* digest card */
+  .digest-card {
+    background: linear-gradient(135deg, #0F1B36 0%, #0C1525 100%);
+    border: 1px solid rgba(96,165,250,0.2);
+    border-radius: 14px;
+    padding: 14px 18px;
+    position: relative;
+    z-index: 1;
+    opacity: 0.85;
+  }
+  .digest-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .digest-icon {
+    width: 24px; height: 24px;
+    background: rgba(96,165,250,0.2);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px;
+  }
+  .digest-title { font-size: 12px; font-weight: 700; color: #60A5FA; }
+  .digest-items { display: flex; flex-direction: column; gap: 5px; }
+  .digest-item { font-size: 11px; color: #9CA3AF; line-height: 1.4; }
+  .digest-item::before { content: '• '; color: #60A5FA; }
+</style>
+</head>
+<body>
+
+<!-- Left panel -->
+<div class="left">
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>
+        <path d="M18 14h-8M15 18h-5M10 6h8v4h-8z"/>
+      </svg>
+    </div>
+    <div class="logo-text">Duki<span>News</span></div>
+  </div>
+
+  <div class="hero">
+    <div class="eyebrow">AI-Powered News OS</div>
+    <h1>Your AI news<br />assistant that<br /><em>knows you.</em></h1>
+    <p class="sub">Unseen-first feed. Multi-angle analysis. AI research assistant. Built for readers who demand signal over noise.</p>
+  </div>
+
+  <div class="features">
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">Unseen-First Feed</div>
+        <div class="feat-desc">Only stories you haven't read, ranked by your real interests</div>
+      </div>
+    </div>
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">Multi-Angle Analysis</div>
+        <div class="feat-desc">4 perspectives on every story — escape the echo chamber</div>
+      </div>
+    </div>
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">AI Research Assistant</div>
+        <div class="feat-desc">Ask anything — get grounded answers from real articles</div>
+      </div>
+    </div>
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">Source Trust Scoring</div>
+        <div class="feat-desc">Every source health-scored and fully transparent</div>
+      </div>
+    </div>
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">NewsForge Composer</div>
+        <div class="feat-desc">Draft AI-assisted articles from multiple sources</div>
+      </div>
+    </div>
+    <div class="feature">
+      <div class="feat-icon">
+        <svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </div>
+      <div>
+        <div class="feat-label">Smart Digest Alerts</div>
+        <div class="feat-desc">Morning briefings personalized to what you care about</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer-note">dukiai-news.com · AI-powered · Unseen-first · Multi-angle</p>
+</div>
+
+<!-- Right panel – mockup -->
+<div class="right">
+  <div class="glow"></div>
+
+  <!-- Article card with multi-angle tabs -->
+  <div class="card">
+    <div class="card-meta">
+      <div class="topic-chip">AI &amp; Tech</div>
+      <div class="topic-chip" style="background:rgba(168,85,247,0.12);color:#C084FC;">Finance</div>
+      <div class="trust-badge">94%</div>
+    </div>
+    <div class="card-title">OpenAI's new model cuts enterprise costs by 40% — analysts say the pricing war is just beginning</div>
+    <div class="card-summary">The latest GPT release signals a fundamental shift in how AI companies compete, moving from capability benchmarks to cost efficiency as the primary battleground.</div>
+    <div class="angle-tabs">
+      <div class="tab tab-active">Summary</div>
+      <div class="tab tab-inactive">Context</div>
+      <div class="tab tab-inactive">Implications</div>
+      <div class="tab tab-inactive">Debate</div>
+    </div>
+    <div class="angle-text">A 40% cost reduction for enterprise API access makes GPT competitive with open-source alternatives at scale, potentially reversing the migration trend to self-hosted models seen in Q4 2025.</div>
+    <div class="card-footer">
+      <div class="source-dot">R</div>
+      <div class="source-name">Reuters · 2h ago</div>
+      <div class="unseen-badge">UNSEEN</div>
+    </div>
+  </div>
+
+  <!-- Smaller card -->
+  <div class="card-sm">
+    <div class="card-sm-inner">
+      <div style="flex:1">
+        <div class="card-meta" style="margin-bottom:6px">
+          <div class="topic-chip">Geopolitics</div>
+          <div class="trust-badge" style="background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.25);color:#FCD34D;">🛡 78%</div>
+        </div>
+        <div class="card-sm-title">EU AI Act enforcement begins — 23 companies face compliance deadlines this quarter</div>
+        <div class="card-sm-meta">FT · 5h ago · 4 perspectives available</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Digest card -->
+  <div class="digest-card">
+    <div class="digest-header">
+      <div class="digest-icon">⚡</div>
+      <div class="digest-title">Your Morning Brief · 47 unseen articles</div>
+    </div>
+    <div class="digest-items">
+      <div class="digest-item">Nvidia Q1 earnings beat by 18% — data center demand surges again</div>
+      <div class="digest-item">Fed holds rates; signals two cuts possible in H2 2026</div>
+      <div class="digest-item">China unveils 3nm chip built without ASML tooling</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

@@ -14,7 +14,8 @@ import {
     getArticle, getPublicArticle, getArticleSummary, getArticleSummaryStream,
     getArticleAnchors, markSeen, toggleBookmark, askAboutArticle,
     askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences,
-    getRelatedArticles, getSuggestedQuestions, checkEmbed
+    getRelatedArticles, getSuggestedQuestions, checkEmbed,
+    getSummaryCache, setSummaryCache,
 } from '../../lib/api'
 import {
     trackArticleView, trackSummaryGenerated, trackQAAsked,
@@ -321,6 +322,13 @@ export default function ArticleModal() {
 
     const loadSummary = async (angle: string) => {
         if (!id || summaries[angle]) { setActiveAngle(angle); return }
+        // Check client-side cache first — populated by Feed analyze panel or prior load
+        const cached = getSummaryCache(id, angle, summaryLangRef.current)
+        if (cached) {
+            setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: cached, model: null, confidence: null } }))
+            setActiveAngle(angle)
+            return
+        }
         const langAtRequest = summaryLangRef.current
         setSummaryLoading(true); setSummaryError(false); setActiveAngle(angle); setStreamingText('')
         try {
@@ -328,12 +336,17 @@ export default function ArticleModal() {
                 let acc = ''
                 await getArticleSummaryStream(id, angle,
                     chunk => { if (summaryLangRef.current !== langAtRequest) return; acc += chunk; setStreamingText(acc) },
-                    () => { if (summaryLangRef.current !== langAtRequest) return; setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } })); setStreamingText('') },
+                    () => {
+                        if (summaryLangRef.current !== langAtRequest) return
+                        setSummaryCache(id, angle, langAtRequest, acc)
+                        setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } })); setStreamingText('')
+                    },
                     err => { if (err.includes('limit') || err.includes('429')) setUsageLimitHit(true) },
                     langAtRequest)
             } else {
                 const data = await getArticleSummary(id, angle, langAtRequest)
                 if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
+                if (data?.text) setSummaryCache(id, angle, langAtRequest, data.text)
                 setSummaries(p => ({ ...p, [angle]: data }))
             }
         } catch (err: any) {
@@ -477,7 +490,22 @@ export default function ArticleModal() {
                     </div>
                 ) : error || !article ? (
                     <div className="flex items-center justify-center flex-1 p-8">
-                        <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100 text-sm">{error || t('article.notFound')}</div>
+                        <div className="text-center max-w-sm">
+                            <div className="text-[var(--color-trust-low)] bg-red-50 p-5 rounded-2xl border border-red-100 text-sm mb-3">
+                                {error || t('article.notFound')}
+                            </div>
+                            {(location.state as any)?.articleUrl && (
+                                <a
+                                    href={(location.state as any).articleUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 text-sm text-[var(--color-ai-accent)] hover:underline"
+                                >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    {t('article.viewOriginal')}
+                                </a>
+                            )}
+                        </div>
                     </div>
                 ) : (
                     <div className={`flex flex-1 overflow-hidden ${isSplit ? 'flex-row' : 'flex-col'}`}>
@@ -939,7 +967,7 @@ export default function ArticleModal() {
                                             </div>
                                             <div className="space-y-2">
                                                 {relatedArticles.map((rel: any) => (
-                                                    <Link key={rel.id} to={`/article/${rel.id}`} state={{ backgroundLocation: location }}
+                                                    <Link key={rel.id} to={`/article/${rel.id}`} state={{ backgroundLocation: location, articleUrl: rel.url || rel.canonical_url, articleTitle: rel.title }}
                                                         className="block bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-3 hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all group">
                                                         <div className="flex gap-2.5">
                                                             {rel.thumbnail_url && <img src={rel.thumbnail_url} alt="" className="w-14 h-14 rounded-lg object-cover shrink-0" loading="lazy" />}

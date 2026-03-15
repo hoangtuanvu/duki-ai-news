@@ -78,6 +78,8 @@ async def init_db():
             "ALTER TABLE feedback ALTER COLUMN user_id DROP NOT NULL",
             # Credits-based pricing columns
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS credits_balance INTEGER DEFAULT 0",
+            # Newcomer onboarding flag (2026-03-15)
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_completed BOOLEAN DEFAULT FALSE",
             # Reading preference columns (2026-03-14)
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS font_size VARCHAR DEFAULT 'medium'",
             "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS content_density VARCHAR DEFAULT 'comfortable'",

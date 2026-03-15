@@ -10,35 +10,168 @@ Skills:
 
 import json
 import logging
+import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional, AsyncIterator
 from collections import Counter
 
 from openai import AsyncOpenAI
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.article import Article, ArticleStatus
 from app.models.chat import ChatSession, ChatMessage, ChatRole
 from app.models.trend import Trend
+from app.models.source import Source
+from app.models.subscription import UserSourceSubscription
+from app.services.ai_service import LANGUAGE_NAMES
 
 logger = logging.getLogger(__name__)
+
+
+def _build_ref(a: Article, source_map: dict | None = None) -> dict:
+    """Build an enriched reference dict for an article."""
+    thumb = None
+    if a.metadata_:
+        thumb = a.metadata_.get("thumbnail_url")
+    ref: dict = {"id": str(a.id), "title": a.title, "url": a.url}
+    if thumb:
+        ref["thumbnail_url"] = thumb
+    if a.published_at:
+        ref["published_at"] = a.published_at.isoformat()
+    if source_map and a.source_id in source_map:
+        ref["source_name"] = source_map[a.source_id]
+    return ref
+
+
+async def _get_source_map(articles: list[Article], db: AsyncSession) -> dict:
+    """Fetch source names for a list of articles."""
+    source_ids = list({a.source_id for a in articles if a.source_id})
+    if not source_ids:
+        return {}
+    result = await db.execute(
+        select(Source.id, Source.name).where(Source.id.in_(source_ids))
+    )
+    return {row.id: row.name for row in result.all()}
+
+
+async def _get_source_filter_for_user(user_id, db: AsyncSession):
+    """Build source-visibility filter for a given user_id.
+
+    Includes: global (user_id=None) + user-owned + subscribed sources.
+    """
+    sub_result = await db.execute(
+        select(UserSourceSubscription.source_id).where(
+            UserSourceSubscription.user_id == user_id
+        )
+    )
+    subscribed_ids = [row[0] for row in sub_result.all()]
+    conditions = [
+        Source.user_id == None,  # global sources
+        Source.user_id == user_id,  # user-owned sources
+    ]
+    if subscribed_ids:
+        conditions.append(Source.id.in_(subscribed_ids))
+    return or_(*conditions)
+
+
+def _keyword_matches_topic(topic: str, article: Article) -> bool:
+    """
+    Return True if the article is likely about the given topic.
+
+    Uses word-boundary regex for short abbreviations (≤4 chars, e.g. "AI", "ML",
+    "UK") to avoid false matches like "email" → "ai", "available" → "ai".
+    For longer terms, simple substring matching is fine.
+    """
+    topic_lower = topic.lower()
+    if len(topic_lower) <= 4:
+        pattern = re.compile(r"\b" + re.escape(topic_lower) + r"\b", re.IGNORECASE)
+        if article.title and pattern.search(article.title):
+            return True
+        if article.topics and any(pattern.search(str(t)) for t in article.topics):
+            return True
+    else:
+        if article.title and topic_lower in article.title.lower():
+            return True
+        if article.topics and any(
+            topic_lower in str(t).lower() for t in article.topics
+        ):
+            return True
+    return False
+
+
+async def _find_relevant_articles_for_topic(
+    topic: str,
+    db: AsyncSession,
+    *,
+    limit: int = 15,
+    days: int = 7,
+    source_filter=None,
+) -> list[Article]:
+    """
+    Find articles related to *topic* ordered by relevance.
+
+    Strategy (in order):
+    1. pgvector cosine-distance semantic search — most accurate, especially for
+       ambiguous short terms like "AI" that break substring matching.
+    2. Improved keyword matching with word-boundary regex (no fallback to
+       unrelated articles when nothing is found).
+
+    ``source_filter`` should be the result of ``_get_source_filter_for_user``.
+    When provided the query is joined against Source to restrict results to
+    sources visible to the requesting user, preventing 404s on navigation.
+    """
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+
+    # 1. Semantic search via pgvector
+    try:
+        from app.services.ai_service import embed
+
+        embedding = await embed(f"news about: {topic}")
+        if embedding is not None:
+            q = (
+                select(Article)
+                .where(
+                    Article.is_deleted == False,
+                    Article.status == ArticleStatus.READY,
+                    Article.ingested_at >= since,
+                    Article.embedding.isnot(None),
+                )
+                .order_by(Article.embedding.cosine_distance(embedding))
+                .limit(limit)
+            )
+            if source_filter is not None:
+                q = q.join(Source, Article.source_id == Source.id).where(source_filter)
+            result = await db.execute(q)
+            articles = list(result.scalars().all())
+            if articles:
+                return articles
+    except Exception as exc:
+        logger.warning("Semantic article search failed for '%s': %s", topic, exc)
+
+    # 2. Keyword fallback — improved matching, no unsafe catch-all fallback
+    q = (
+        select(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(300)
+    )
+    if source_filter is not None:
+        q = q.join(Source, Article.source_id == Source.id).where(source_filter)
+    result = await db.execute(q)
+    all_articles = list(result.scalars().all())
+    matched = [a for a in all_articles if _keyword_matches_topic(topic, a)]
+    return matched[:limit]
+
 
 client = (
     AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
 )
-
-LANGUAGE_NAMES: dict[str, str] = {
-    "en": "English",
-    "vi": "Vietnamese",
-    "zh": "Chinese",
-    "ja": "Japanese",
-    "ko": "Korean",
-    "es": "Spanish",
-    "fr": "French",
-    "de": "German",
-}
 
 SKILL_DESCRIPTIONS = {
     "summarize": "Summarise recent news on a topic",
@@ -102,33 +235,31 @@ async def _route_skill(message: str) -> tuple[str, Optional[str]]:
 
 
 async def _skill_summarize(
-    topic: Optional[str], db: AsyncSession, language: str = "en"
+    topic: Optional[str], db: AsyncSession, language: str = "en", user_id=None
 ) -> tuple[str, list[dict]]:
     """Summarise recent articles matching a topic."""
-    since = datetime.now(timezone.utc) - timedelta(days=7)
-    q = (
-        select(Article)
-        .where(
-            Article.is_deleted == False,
-            Article.status == ArticleStatus.READY,
-            Article.ingested_at >= since,
-        )
-        .order_by(desc(Article.ingested_at))
-        .limit(50)
-    )
-    result = await db.execute(q)
-    articles = result.scalars().all()
-
+    source_filter = await _get_source_filter_for_user(user_id, db) if user_id else None
     if topic:
-        topic_lower = topic.lower()
-        filtered = [
-            a
-            for a in articles
-            if (a.title and topic_lower in a.title.lower())
-            or (a.topics and any(topic_lower in t.lower() for t in a.topics))
-        ]
-        articles = filtered or articles[:10]
-    articles = articles[:15]
+        articles = await _find_relevant_articles_for_topic(
+            topic, db, limit=15, days=7, source_filter=source_filter
+        )
+    else:
+        # No topic — use the 15 most recent articles
+        since = datetime.now(timezone.utc) - timedelta(days=7)
+        q = (
+            select(Article)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= since,
+            )
+            .order_by(desc(Article.ingested_at))
+            .limit(15)
+        )
+        if source_filter is not None:
+            q = q.join(Source, Article.source_id == Source.id).where(source_filter)
+        result = await db.execute(q)
+        articles = list(result.scalars().all())
 
     if not articles:
         return (
@@ -137,12 +268,13 @@ async def _skill_summarize(
         )
 
     # Build context for LLM
+    source_map = await _get_source_map(articles, db)
     refs = []
     context_parts = []
     for a in articles:
         snippet = (a.plaintext or "")[:300]
         context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
-        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+        refs.append(_build_ref(a, source_map))
 
     context = "\n---\n".join(context_parts)
     lang_name = LANGUAGE_NAMES.get(language, language)
@@ -168,7 +300,7 @@ async def _skill_summarize(
                 },
             ],
             temperature=0.3,
-            max_tokens=800,
+            max_tokens=1200,
         )
         return resp.choices[0].message.content or "Could not generate summary.", refs
     except Exception as e:
@@ -177,50 +309,34 @@ async def _skill_summarize(
 
 
 async def _skill_research(
-    question: str, topic: Optional[str], db: AsyncSession, language: str = "en"
+    question: str,
+    topic: Optional[str],
+    db: AsyncSession,
+    language: str = "en",
+    user_id=None,
 ) -> tuple[str, list[dict]]:
     """Answer a factual question using the article knowledge base."""
-    # Search articles by keyword match (title or plaintext)
+    source_filter = await _get_source_filter_for_user(user_id, db) if user_id else None
     search_term = topic or question
-    since = datetime.now(timezone.utc) - timedelta(days=30)
-    q = (
-        select(Article)
-        .where(
-            Article.is_deleted == False,
-            Article.status == ArticleStatus.READY,
-            Article.ingested_at >= since,
-        )
-        .order_by(desc(Article.ingested_at))
-        .limit(100)
+    # Use semantic + improved keyword search (30-day window for research)
+    relevant = await _find_relevant_articles_for_topic(
+        search_term, db, limit=10, days=30, source_filter=source_filter
     )
-    result = await db.execute(q)
-    articles = result.scalars().all()
-
-    # Filter by relevance
-    search_lower = search_term.lower()
-    scored = []
-    for a in articles:
-        score = 0
-        if a.title and search_lower in a.title.lower():
-            score += 3
-        if a.topics and any(search_lower in t.lower() for t in a.topics):
-            score += 2
-        if a.plaintext and search_lower in a.plaintext[:2000].lower():
-            score += 1
-        if score > 0:
-            scored.append((score, a))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    relevant = [a for _, a in scored[:10]]
 
     if not relevant:
-        relevant = articles[:5]
+        return (
+            f"I couldn't find relevant articles in the knowledge base to answer your question about '{search_term}'. "
+            "Try rephrasing or asking about a topic that has been recently covered.",
+            [],
+        )
 
+    source_map = await _get_source_map(relevant, db)
     refs = []
     context_parts = []
     for a in relevant:
         snippet = (a.plaintext or "")[:500]
         context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
-        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+        refs.append(_build_ref(a, source_map))
 
     context = "\n---\n".join(context_parts)
     lang_name = LANGUAGE_NAMES.get(language, language)
@@ -246,7 +362,7 @@ async def _skill_research(
                 },
             ],
             temperature=0.2,
-            max_tokens=800,
+            max_tokens=1200,
         )
         return resp.choices[0].message.content or "Could not find an answer.", refs
     except Exception as e:
@@ -308,7 +424,7 @@ async def _skill_discover(
                 },
             ],
             temperature=0.7,
-            max_tokens=600,
+            max_tokens=1200,
         )
         return resp.choices[0].message.content or "No suggestions available.", []
     except Exception as e:
@@ -317,9 +433,10 @@ async def _skill_discover(
 
 
 async def _skill_trends(
-    db: AsyncSession, language: str = "en"
+    db: AsyncSession, language: str = "en", user_id=None
 ) -> tuple[str, list[dict]]:
     """Detect and present current trending topics."""
+    source_filter = await _get_source_filter_for_user(user_id, db) if user_id else None
     # Compute trends from recent articles
     since = datetime.now(timezone.utc) - timedelta(days=3)
     q = (
@@ -332,6 +449,8 @@ async def _skill_trends(
         .order_by(desc(Article.ingested_at))
         .limit(200)
     )
+    if source_filter is not None:
+        q = q.join(Source, Article.source_id == Source.id).where(source_filter)
     result = await db.execute(q)
     rows = result.all()
 
@@ -385,7 +504,7 @@ async def _skill_trends(
                 },
             ],
             temperature=0.4,
-            max_tokens=800,
+            max_tokens=1200,
         )
         return resp.choices[0].message.content or "\n".join(trend_text_parts), refs
     except Exception as e:
@@ -394,49 +513,44 @@ async def _skill_trends(
 
 
 async def _skill_newsforge(
-    message: str, topic: Optional[str], db: AsyncSession, language: str = "en"
+    message: str,
+    topic: Optional[str],
+    db: AsyncSession,
+    language: str = "en",
+    user_id=None,
 ) -> tuple[str, list[dict]]:
     """Generate a news article draft based on the user's request."""
-    since = datetime.now(timezone.utc) - timedelta(days=14)
+    source_filter = await _get_source_filter_for_user(user_id, db) if user_id else None
     search_term = topic or message
-    q = (
-        select(Article)
-        .where(
-            Article.is_deleted == False,
-            Article.status == ArticleStatus.READY,
-            Article.ingested_at >= since,
-        )
-        .order_by(desc(Article.ingested_at))
-        .limit(80)
+    # Use semantic + keyword search over the last 14 days
+    articles = await _find_relevant_articles_for_topic(
+        search_term, db, limit=8, days=14, source_filter=source_filter
     )
-    result = await db.execute(q)
-    articles = result.scalars().all()
+    if not articles:
+        # Broader fallback: most recent articles when topic has no matches
+        since = datetime.now(timezone.utc) - timedelta(days=14)
+        q = (
+            select(Article)
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= since,
+            )
+            .order_by(desc(Article.ingested_at))
+            .limit(5)
+        )
+        if source_filter is not None:
+            q = q.join(Source, Article.source_id == Source.id).where(source_filter)
+        result = await db.execute(q)
+        articles = list(result.scalars().all())
 
-    # Score by relevance to the requested topic
-    if search_term:
-        search_lower = search_term.lower()
-        scored = []
-        for a in articles:
-            score = 0
-            if a.title and search_lower in a.title.lower():
-                score += 3
-            if a.topics and any(search_lower in t.lower() for t in a.topics):
-                score += 2
-            if a.plaintext and search_lower in a.plaintext[:2000].lower():
-                score += 1
-            if score > 0:
-                scored.append((score, a))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        articles = [a for _, a in scored[:8]] or articles[:5]
-    else:
-        articles = articles[:5]
-
+    source_map = await _get_source_map(articles, db)
     refs = []
     context_parts = []
     for a in articles:
         snippet = (a.plaintext or "")[:400]
         context_parts.append(f"[{a.title}] ({a.url})\n{snippet}")
-        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+        refs.append(_build_ref(a, source_map))
 
     context = "\n---\n".join(context_parts)
     lang_name = LANGUAGE_NAMES.get(language, language)
@@ -482,6 +596,7 @@ async def _skill_briefing(
     from app.models.seen import UserArticleSeen
 
     since = datetime.now(timezone.utc) - timedelta(hours=24)
+    source_filter = await _get_source_filter_for_user(user_id, db)
 
     # Determine preferred topics from recent reading history
     rec_q = (
@@ -502,10 +617,12 @@ async def _skill_briefing(
 
     aq = (
         select(Article)
+        .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
             Article.status == ArticleStatus.READY,
             Article.ingested_at >= since,
+            source_filter,
         )
         .order_by(desc(Article.trust_score), desc(Article.ingested_at))
         .limit(50)
@@ -522,13 +639,14 @@ async def _skill_briefing(
     if not top_arts:
         return "No new articles found in the last 24 hours. Check back later!", []
 
+    source_map = await _get_source_map(top_arts, db)
     refs: list[dict] = []
     context_parts = []
     for a in top_arts:
         snippet = (a.plaintext or "")[:200]
         topics_str = ", ".join(a.topics[:3]) if a.topics else "General"
         context_parts.append(f"[{a.title}] ({a.url}) [{topics_str}]\n{snippet}")
-        refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+        refs.append(_build_ref(a, source_map))
 
     context = "\n---\n".join(context_parts)
     lang_name = LANGUAGE_NAMES.get(language, language)
@@ -555,7 +673,7 @@ async def _skill_briefing(
                 {"role": "user", "content": f"Today's articles:\n{context}"},
             ],
             temperature=0.4,
-            max_tokens=1000,
+            max_tokens=1200,
         )
         return resp.choices[0].message.content or "Could not generate briefing.", refs
     except Exception as e:
@@ -594,7 +712,7 @@ async def _skill_general(
             model=settings.OPENAI_MODEL,
             messages=messages,
             temperature=0.5,
-            max_tokens=500,
+            max_tokens=1200,
         )
         return resp.choices[
             0
@@ -663,15 +781,21 @@ async def chat(
     # Execute skill
     refs: list[dict] = []
     if skill == "summarize":
-        response_text, refs = await _skill_summarize(topic, db, language)
+        response_text, refs = await _skill_summarize(
+            topic, db, language, user_id=user_id
+        )
     elif skill == "research":
-        response_text, refs = await _skill_research(message, topic, db, language)
+        response_text, refs = await _skill_research(
+            message, topic, db, language, user_id=user_id
+        )
     elif skill == "discover":
         response_text, refs = await _skill_discover(user_id, db, language)
     elif skill == "trends":
-        response_text, refs = await _skill_trends(db, language)
+        response_text, refs = await _skill_trends(db, language, user_id=user_id)
     elif skill == "newsforge":
-        response_text, refs = await _skill_newsforge(message, topic, db, language)
+        response_text, refs = await _skill_newsforge(
+            message, topic, db, language, user_id=user_id
+        )
     elif skill == "briefing":
         response_text, refs = await _skill_briefing(user_id, db, language)
     else:
@@ -761,90 +885,80 @@ async def chat_stream(
         None  # set for general skill to pass full conv history
     )
 
-    if skill == "summarize":
-        since = datetime.now(timezone.utc) - timedelta(days=7)
-        q = (
-            select(Article)
-            .where(
-                Article.is_deleted == False,
-                Article.status == ArticleStatus.READY,
-                Article.ingested_at >= since,
-            )
-            .order_by(desc(Article.ingested_at))
-            .limit(50)
-        )
-        result = await db.execute(q)
-        articles = result.scalars().all()
+    # Build source filter once for all skills that need it
+    source_filter = await _get_source_filter_for_user(user_id, db)
 
+    if skill == "summarize":
         if topic:
-            topic_lower = topic.lower()
-            filtered = [
-                a
-                for a in articles
-                if (a.title and topic_lower in a.title.lower())
-                or (a.topics and any(topic_lower in t.lower() for t in a.topics))
-            ]
-            articles = filtered or articles[:10]
-        articles = articles[:15]
+            articles = await _find_relevant_articles_for_topic(
+                topic, db, limit=15, days=7, source_filter=source_filter
+            )
+        else:
+            since = datetime.now(timezone.utc) - timedelta(days=7)
+            result = await db.execute(
+                select(Article)
+                .join(Source, Article.source_id == Source.id)
+                .where(
+                    Article.is_deleted == False,
+                    Article.status == ArticleStatus.READY,
+                    Article.ingested_at >= since,
+                    source_filter,
+                )
+                .order_by(desc(Article.ingested_at))
+                .limit(15)
+            )
+            articles = list(result.scalars().all())
+
+        source_map = await _get_source_map(articles, db)
 
         context_parts = []
         for a in articles:
             context_parts.append(f"[{a.title}] ({a.url})\n{(a.plaintext or '')[:300]}")
-            refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+            refs.append(_build_ref(a, source_map))
 
-        system_prompt = f"You are a news summarisation assistant. Summarise the key developments. Group related stories. Use **bold** for key facts. Use bullet points. Avoid Markdown tables. Respond in {lang_name}."
-        user_prompt = (
-            f"Topic: {topic or 'Latest news'}\n\nARTICLES:\n"
-            + "\n---\n".join(context_parts)
-        )
+        if not articles:
+            system_prompt = (
+                f"You are a news summarisation assistant. Respond in {lang_name}."
+            )
+            user_prompt = f"No recent articles found for topic: {topic or 'latest news'}. Inform the user politely."
+        else:
+            system_prompt = f"You are a news summarisation assistant. Summarise the key developments. Group related stories. Use **bold** for key facts. Use bullet points. Avoid Markdown tables. Respond in {lang_name}."
+            user_prompt = (
+                f"Topic: {topic or 'Latest news'}\n\nARTICLES:\n"
+                + "\n---\n".join(context_parts)
+            )
 
     elif skill == "research":
-        since = datetime.now(timezone.utc) - timedelta(days=30)
-        q = (
-            select(Article)
-            .where(
-                Article.is_deleted == False,
-                Article.status == ArticleStatus.READY,
-                Article.ingested_at >= since,
-            )
-            .order_by(desc(Article.ingested_at))
-            .limit(100)
+        search_term = topic or message
+        relevant = await _find_relevant_articles_for_topic(
+            search_term, db, limit=10, days=30, source_filter=source_filter
         )
-        result = await db.execute(q)
-        articles = result.scalars().all()
-        search_lower = (topic or message).lower()
-        scored = []
-        for a in articles:
-            score = 0
-            if a.title and search_lower in a.title.lower():
-                score += 3
-            if a.topics and any(search_lower in t.lower() for t in a.topics):
-                score += 2
-            if a.plaintext and search_lower in a.plaintext[:2000].lower():
-                score += 1
-            if score > 0:
-                scored.append((score, a))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        relevant = [a for _, a in scored[:10]] or articles[:5]
 
+        source_map = await _get_source_map(relevant, db)
         context_parts = []
         for a in relevant:
             context_parts.append(f"[{a.title}] ({a.url})\n{(a.plaintext or '')[:500]}")
-            refs.append({"id": str(a.id), "title": a.title, "url": a.url})
+            refs.append(_build_ref(a, source_map))
 
-        system_prompt = f"You are a research assistant. Answer based ONLY on the articles provided. Cite sources. Use **bold** for key facts. Use bullet lists for structure. Avoid Markdown tables. Respond in {lang_name}."
-        user_prompt = f"QUESTION: {message}\n\nARTICLES:\n" + "\n---\n".join(
-            context_parts
-        )
+        if not relevant:
+            system_prompt = f"You are a research assistant for a news platform. Respond in {lang_name}."
+            user_prompt = f"QUESTION: {message}\n\nNo relevant articles were found in the knowledge base. Inform the user politely and suggest they rephrase or ask about a recently covered topic."
+        else:
+            system_prompt = f"You are a research assistant. Answer based ONLY on the articles provided. Cite sources. Use **bold** for key facts. Use bullet lists for structure. Avoid Markdown tables. Respond in {lang_name}."
+            user_prompt = f"QUESTION: {message}\n\nARTICLES:\n" + "\n---\n".join(
+                context_parts
+            )
 
     elif skill == "trends":
         since = datetime.now(timezone.utc) - timedelta(days=3)
         q = (
             select(Article.topics, Article.title, Article.id, Article.url)
+            .join(Source, Article.source_id == Source.id)
             .where(
                 Article.is_deleted == False,
                 Article.status == ArticleStatus.READY,
                 Article.ingested_at >= since,
+                source_filter,
             )
             .order_by(desc(Article.ingested_at))
             .limit(200)
@@ -901,7 +1015,9 @@ async def chat_stream(
 
     elif skill == "newsforge":
         # NewsForge generates long drafts — call skill directly and yield full content
-        draft_text, draft_refs = await _skill_newsforge(message, topic, db, language)
+        draft_text, draft_refs = await _skill_newsforge(
+            message, topic, db, language, user_id=user_id
+        )
         if draft_refs:
             yield f"data: {json.dumps({'type': 'references', 'references': draft_refs[:10]})}\n\n"
         yield f"data: {json.dumps({'type': 'content', 'content': draft_text})}\n\n"
@@ -994,7 +1110,7 @@ async def chat_stream(
             model=settings.OPENAI_MODEL,
             messages=llm_msgs,
             temperature=0.3,
-            max_tokens=900,
+            max_tokens=1200,
             stream=True,
         )
         async for chunk in stream:

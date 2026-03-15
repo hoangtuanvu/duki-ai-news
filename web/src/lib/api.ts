@@ -26,6 +26,20 @@ export function clearTokens() {
   _onLogout?.()
 }
 
+// ── Client-side summary cache ─────────────────────────────────────────────
+// Keyed by `${articleId}:${angle}:${language}`.
+// Shared across Feed analyze panel, ArticleModal, and ArticlePage so that a
+// summary generated in any view is instantly available in the others.
+const _summaryCache = new Map<string, string>()
+
+export function getSummaryCache(articleId: string, angle: string, language: string): string | null {
+  return _summaryCache.get(`${articleId}:${angle}:${language}`) ?? null
+}
+
+export function setSummaryCache(articleId: string, angle: string, language: string, text: string) {
+  if (text) _summaryCache.set(`${articleId}:${angle}:${language}`, text)
+}
+
 export function getStoredUser() {
   const raw = localStorage.getItem('user')
   return raw ? JSON.parse(raw) : null
@@ -223,10 +237,11 @@ export async function getArticleSummaryStream(
   onDone: () => void,
   onError: (error: string) => void,
   language = 'en',
+  force = false,
 ) {
   const headers: Record<string, string> = {}
   if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`
-  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/summary-stream?angle=${angle}&language=${language}`, {
+  const res = await fetch(`${API_BASE}/api/v1/articles/${encodeURIComponent(articleId)}/summary-stream?angle=${angle}&language=${language}${force ? '&force=1' : ''}`, {
     headers,
   })
   if (!res.ok) {
