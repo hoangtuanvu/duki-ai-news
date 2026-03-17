@@ -19,7 +19,9 @@ class GenerationJob(Base):
     __tablename__ = "generation_jobs"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
     prompt = Column(Text)
     draft = Column(Text)
     status = Column(Enum(JobStatus), default=JobStatus.PENDING, index=True)

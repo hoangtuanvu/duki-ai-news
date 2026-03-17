@@ -29,6 +29,7 @@ from tests.conftest import _make_user, _make_article
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 class _FakeArticle:
     """Stand-in for Article that avoids SQLAlchemy instrumentation."""
 
@@ -108,11 +109,15 @@ def _mock_db_with_articles(articles: list[_FakeArticle], source_names: dict = No
     async def _execute(stmt, *a, **kw):
         result = MagicMock()
         # Check if the query is for sources (returns id, name tuples)
-        stmt_str = str(stmt) if hasattr(stmt, '__str__') else ""
-        result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=articles)))
-        result.all = MagicMock(return_value=[
-            MagicMock(id=sid, name=sname) for sid, sname in source_names.items()
-        ])
+        stmt_str = str(stmt) if hasattr(stmt, "__str__") else ""
+        result.scalars = MagicMock(
+            return_value=MagicMock(all=MagicMock(return_value=articles))
+        )
+        result.all = MagicMock(
+            return_value=[
+                MagicMock(id=sid, name=sname) for sid, sname in source_names.items()
+            ]
+        )
         result.scalar_one_or_none = MagicMock(return_value=None)
         return result
 
@@ -127,6 +132,7 @@ def _mock_db_with_articles(articles: list[_FakeArticle], source_names: dict = No
 #  1. Skill Routing Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestSkillRouting:
     """Verify _route_skill classifies user intent correctly."""
 
@@ -137,7 +143,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "summarize", "topic": "AI"})
+                return_value=_mock_openai_json_response(
+                    {"skill": "summarize", "topic": "AI"}
+                )
             )
             skill, topic = await _route_skill("What happened with AI this week?")
             assert skill == "summarize"
@@ -150,9 +158,13 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "summarize", "topic": "công nghệ"})
+                return_value=_mock_openai_json_response(
+                    {"skill": "summarize", "topic": "công nghệ"}
+                )
             )
-            skill, topic = await _route_skill("Điều gì đã xảy ra với công nghệ tuần này?")
+            skill, topic = await _route_skill(
+                "Điều gì đã xảy ra với công nghệ tuần này?"
+            )
             assert skill == "summarize"
             assert topic == "công nghệ"
 
@@ -162,7 +174,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "research", "topic": "Nvidia"})
+                return_value=_mock_openai_json_response(
+                    {"skill": "research", "topic": "Nvidia"}
+                )
             )
             skill, topic = await _route_skill("Why is Nvidia stock rising?")
             assert skill == "research"
@@ -174,7 +188,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "discover", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "discover", "topic": None}
+                )
             )
             skill, topic = await _route_skill("Suggest new topics for me")
             assert skill == "discover"
@@ -185,7 +201,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "trends", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "trends", "topic": None}
+                )
             )
             skill, topic = await _route_skill("What's trending right now?")
             assert skill == "trends"
@@ -196,7 +214,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "newsforge", "topic": "AI regulation"})
+                return_value=_mock_openai_json_response(
+                    {"skill": "newsforge", "topic": "AI regulation"}
+                )
             )
             skill, topic = await _route_skill("Write an article about AI regulation")
             assert skill == "newsforge"
@@ -207,9 +227,13 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "briefing", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "briefing", "topic": None}
+                )
             )
-            skill, topic = await _route_skill("Give me a briefing of today's top stories")
+            skill, topic = await _route_skill(
+                "Give me a briefing of today's top stories"
+            )
             assert skill == "briefing"
 
     @pytest.mark.asyncio
@@ -218,7 +242,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "briefing", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "briefing", "topic": None}
+                )
             )
             skill, topic = await _route_skill("Điểm tin buổi sáng")
             assert skill == "briefing"
@@ -229,7 +255,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "general", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "general", "topic": None}
+                )
             )
             skill, topic = await _route_skill("Hello, who are you?")
             assert skill == "general"
@@ -251,7 +279,9 @@ class TestSkillRouting:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_json_response({"skill": "unknown_skill", "topic": None})
+                return_value=_mock_openai_json_response(
+                    {"skill": "unknown_skill", "topic": None}
+                )
             )
             skill, topic = await _route_skill("Do something unusual")
             assert skill == "general"
@@ -274,6 +304,7 @@ class TestSkillRouting:
 #  2. Skill Implementation Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestSkillSummarize:
     """Test the summarize skill."""
 
@@ -287,11 +318,16 @@ class TestSkillSummarize:
         ]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
-                    return_value=_mock_openai_response("**AI Developments:**\n- AI breakthrough\n- EU regulations")
+                    return_value=_mock_openai_response(
+                        "**AI Developments:**\n- AI breakthrough\n- EU regulations"
+                    )
                 )
                 text, refs = await _skill_summarize("AI", db, "en")
                 assert "AI" in text
@@ -303,7 +339,10 @@ class TestSkillSummarize:
 
         db = _mock_db_with_articles([])
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = []
             text, refs = await _skill_summarize("quantum computing", db, "en")
             assert "No recent articles" in text or "quantum computing" in text
@@ -332,7 +371,10 @@ class TestSkillSummarize:
         articles = [_FakeArticle()]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client", None):
                 text, refs = await _skill_summarize("AI", db, "en")
@@ -346,7 +388,10 @@ class TestSkillSummarize:
         articles = [_FakeArticle(title="Tin tức AI mới")]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
@@ -371,13 +416,20 @@ class TestSkillResearch:
         ]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
-                    return_value=_mock_openai_response("Nvidia stock is rising because...")
+                    return_value=_mock_openai_response(
+                        "Nvidia stock is rising because..."
+                    )
                 )
-                text, refs = await _skill_research("Why is Nvidia stock rising?", "Nvidia", db, "en")
+                text, refs = await _skill_research(
+                    "Why is Nvidia stock rising?", "Nvidia", db, "en"
+                )
                 assert "Nvidia" in text
                 assert len(refs) == 1
 
@@ -387,9 +439,14 @@ class TestSkillResearch:
 
         db = _mock_db_with_articles([])
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = []
-            text, refs = await _skill_research("What is dark matter?", "dark matter", db, "en")
+            text, refs = await _skill_research(
+                "What is dark matter?", "dark matter", db, "en"
+            )
             assert "couldn't find" in text.lower() or "knowledge base" in text.lower()
             assert refs == []
 
@@ -400,7 +457,10 @@ class TestSkillResearch:
 
         db = _mock_db_with_articles([])
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = []
             await _skill_research("Test question", "test", db, "en")
             # Verify days=30 was passed
@@ -422,18 +482,22 @@ class TestSkillDiscover:
         topics_result = MagicMock()
         topics_result.scalars = MagicMock(
             return_value=MagicMock(
-                all=MagicMock(return_value=[
-                    ["AI", "Technology"],
-                    ["AI", "Startups"],
-                    ["Finance", "Technology"],
-                ])
+                all=MagicMock(
+                    return_value=[
+                        ["AI", "Technology"],
+                        ["AI", "Startups"],
+                        ["Finance", "Technology"],
+                    ]
+                )
             )
         )
         db.execute = AsyncMock(return_value=topics_result)
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_response("Based on your interests in AI and Technology, try: Robotics, Quantum Computing...")
+                return_value=_mock_openai_response(
+                    "Based on your interests in AI and Technology, try: Robotics, Quantum Computing..."
+                )
             )
             text, refs = await _skill_discover(user_id, db, "en")
             assert "AI" in text or "Technology" in text or "Robotics" in text
@@ -451,7 +515,9 @@ class TestSkillDiscover:
         db.execute = AsyncMock(return_value=topics_result)
 
         text, refs = await _skill_discover(user_id, db, "en")
-        assert "enough reading history" in text.lower() or "few articles" in text.lower()
+        assert (
+            "enough reading history" in text.lower() or "few articles" in text.lower()
+        )
         assert refs == []
 
     @pytest.mark.asyncio
@@ -482,7 +548,12 @@ class TestSkillTrends:
         db = AsyncMock()
         # Mock article rows: (topics, title, id, url)
         rows = [
-            (["AI", "Technology"], "AI breakthrough", uuid.uuid4(), "https://example.com/1"),
+            (
+                ["AI", "Technology"],
+                "AI breakthrough",
+                uuid.uuid4(),
+                "https://example.com/1",
+            ),
             (["AI"], "AI regulation update", uuid.uuid4(), "https://example.com/2"),
             (["Finance"], "Market update", uuid.uuid4(), "https://example.com/3"),
             (["AI", "Finance"], "AI in banking", uuid.uuid4(), "https://example.com/4"),
@@ -493,7 +564,9 @@ class TestSkillTrends:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_response("**Trending Topics:**\n- **AI** — 3 articles\n- **Finance** — 2 articles")
+                return_value=_mock_openai_response(
+                    "**Trending Topics:**\n- **AI** — 3 articles\n- **Finance** — 2 articles"
+                )
             )
             text, refs = await _skill_trends(db, "en")
             assert "AI" in text or "Trending" in text
@@ -544,13 +617,20 @@ class TestSkillNewsforge:
         ]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
-                    return_value=_mock_openai_response("# EU AI Act: What You Need to Know\n\nThe European Union has passed...")
+                    return_value=_mock_openai_response(
+                        "# EU AI Act: What You Need to Know\n\nThe European Union has passed..."
+                    )
                 )
-                text, refs = await _skill_newsforge("Write about EU AI Act", "EU AI Act", db, "en")
+                text, refs = await _skill_newsforge(
+                    "Write about EU AI Act", "EU AI Act", db, "en"
+                )
                 assert "#" in text or "EU" in text
                 assert len(refs) == 1
 
@@ -561,10 +641,15 @@ class TestSkillNewsforge:
         articles = [_FakeArticle()]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client", None):
-                text, refs = await _skill_newsforge("Write something", "topic", db, "en")
+                text, refs = await _skill_newsforge(
+                    "Write something", "topic", db, "en"
+                )
                 assert "unavailable" in text.lower()
 
 
@@ -615,7 +700,9 @@ class TestSkillBriefing:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_response("**Today's Overview**\nBusy day in AI and Finance...")
+                return_value=_mock_openai_response(
+                    "**Today's Overview**\nBusy day in AI and Finance..."
+                )
             )
             text, refs = await _skill_briefing(user_id, db, "en")
             assert "Overview" in text or "Today" in text
@@ -652,7 +739,9 @@ class TestSkillGeneral:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_response("Hello! I'm DukiNews AI Assistant. How can I help you today?")
+                return_value=_mock_openai_response(
+                    "Hello! I'm DukiNews AI Assistant. How can I help you today?"
+                )
             )
             text, refs = await _skill_general("Hello!", [], "en")
             assert "Hello" in text or "DukiNews" in text
@@ -693,7 +782,9 @@ class TestSkillGeneral:
 
         with patch("app.services.agent_service.client") as mock_client:
             mock_client.chat.completions.create = AsyncMock(
-                return_value=_mock_openai_response("Xin chào! Tôi là trợ lý AI DukiNews.")
+                return_value=_mock_openai_response(
+                    "Xin chào! Tôi là trợ lý AI DukiNews."
+                )
             )
             text, refs = await _skill_general("Xin chào", [], "vi")
             call_args = mock_client.chat.completions.create.call_args
@@ -705,8 +796,9 @@ class TestSkillGeneral:
 #  3. Main Chat Handler Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestChatHandler:
-    """Test the main chat() function."""
+    """Test the main chat() function with OpenAI tool-calling."""
 
     @pytest.mark.asyncio
     async def test_chat_creates_new_session(self):
@@ -730,25 +822,31 @@ class TestChatHandler:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("general", None)
-            with patch("app.services.agent_service._skill_general", new_callable=AsyncMock) as mock_general:
-                mock_general.return_value = ("Hello! How can I help?", [])
-                result = await chat(
-                    session_id=None,
-                    user_id=user_id,
-                    message="Hello",
-                    db=db,
-                    language="en",
-                )
-                assert "session_id" in result
-                assert result["content"] == "Hello! How can I help?"
-                assert result["skill_used"] == "general"
-                assert "session_title" in result
+        with patch("app.services.agent_service.client") as mock_client:
+            # Mock a simple response (no tool calls)
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = "Hello! How can I help?"
+            mock_choice.message.tool_calls = None
+            mock_response = MagicMock()
+            mock_response.choices = [mock_choice]
+            mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
+
+            result = await chat(
+                session_id=None,
+                user_id=user_id,
+                message="Hello",
+                db=db,
+                language="en",
+            )
+            assert "session_id" in result
+            assert result["content"] == "Hello! How can I help?"
+            assert result["skill_used"] == "general"
+            assert "session_title" in result
 
     @pytest.mark.asyncio
-    async def test_chat_returns_correct_skill(self):
-        """Routing to summarize returns skill_used = summarize."""
+    async def test_chat_with_tool_call(self):
+        """Tool call from OpenAI should execute and return results."""
         from app.services.agent_service import chat
 
         user_id = uuid.uuid4()
@@ -766,10 +864,53 @@ class TestChatHandler:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("summarize", "AI")
-            with patch("app.services.agent_service._skill_summarize", new_callable=AsyncMock) as mock_summ:
-                mock_summ.return_value = ("AI summary here", [{"id": "1", "title": "Article"}])
+        with patch("app.services.agent_service.client") as mock_client:
+            # First call: tool_calls response
+            tool_call = MagicMock()
+            tool_call.id = "call_123"
+            tool_call.function.name = "search_articles"
+            tool_call.function.arguments = json.dumps({"query": "AI"})
+            first_choice = MagicMock()
+            first_choice.finish_reason = "tool_calls"
+            first_choice.message.tool_calls = [tool_call]
+            first_choice.message.content = None
+            first_choice.message.model_dump = MagicMock(
+                return_value={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_123",
+                            "type": "function",
+                            "function": {
+                                "name": "search_articles",
+                                "arguments": '{"query":"AI"}',
+                            },
+                        }
+                    ],
+                }
+            )
+            first_response = MagicMock()
+            first_response.choices = [first_choice]
+
+            # Second call: final text response
+            final_choice = MagicMock()
+            final_choice.message.content = "Here is a summary of AI news."
+            final_response = MagicMock()
+            final_response.choices = [final_choice]
+
+            mock_client.chat.completions.create = AsyncMock(
+                side_effect=[first_response, final_response]
+            )
+
+            with patch(
+                "app.services.agent_service._execute_tool_call", new_callable=AsyncMock
+            ) as mock_exec:
+                mock_exec.return_value = (
+                    "Found 3 articles about AI",
+                    [{"id": "1", "title": "AI Article"}],
+                    "search",
+                )
                 result = await chat(
                     session_id=None,
                     user_id=user_id,
@@ -777,8 +918,7 @@ class TestChatHandler:
                     db=db,
                     language="en",
                 )
-                assert result["skill_used"] == "summarize"
-                assert "summary" in result["content"].lower()
+                assert result["content"] == "Here is a summary of AI news."
                 assert len(result["references"]) == 1
 
     @pytest.mark.asyncio
@@ -811,19 +951,24 @@ class TestChatHandler:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("general", None)
-            with patch("app.services.agent_service._skill_general", new_callable=AsyncMock) as mock_general:
-                mock_general.return_value = ("Sure!", [])
-                result = await chat(
-                    session_id=session.id,
-                    user_id=user_id,
-                    message="Continue our chat",
-                    db=db,
-                    language="en",
-                )
-                assert result["session_id"] == str(session.id)
-                assert result["session_title"] == "Previous chat"
+        with patch("app.services.agent_service.client") as mock_client:
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = "Sure!"
+            mock_choice.message.tool_calls = None
+            mock_response = MagicMock()
+            mock_response.choices = [mock_choice]
+            mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
+
+            result = await chat(
+                session_id=session.id,
+                user_id=user_id,
+                message="Continue our chat",
+                db=db,
+                language="en",
+            )
+            assert result["session_id"] == str(session.id)
+            assert result["session_title"] == "Previous chat"
 
     @pytest.mark.asyncio
     async def test_chat_session_not_found_raises(self):
@@ -845,13 +990,14 @@ class TestChatHandler:
             )
 
     @pytest.mark.asyncio
-    async def test_chat_all_skills_routed(self):
-        """Verify all 7 skills are handled in the chat handler."""
-        from app.services.agent_service import chat, SKILL_DESCRIPTIONS
+    async def test_chat_all_tools_callable(self):
+        """Verify all defined AGENT_TOOLS can be invoked via chat."""
+        from app.services.agent_service import chat, AGENT_TOOLS
 
         user_id = uuid.uuid4()
 
-        for skill_name in SKILL_DESCRIPTIONS:
+        for tool in AGENT_TOOLS:
+            tool_name = tool["function"]["name"]
             db = AsyncMock()
 
             async def _execute(stmt, *a, **kw):
@@ -866,29 +1012,64 @@ class TestChatHandler:
             db.add = MagicMock()
             db.flush = AsyncMock()
 
-            with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-                mock_route.return_value = (skill_name, "test topic")
+            with patch("app.services.agent_service.client") as mock_client:
+                tc = MagicMock()
+                tc.id = f"call_{tool_name}"
+                tc.function.name = tool_name
+                tc.function.arguments = "{}"
+                first_choice = MagicMock()
+                first_choice.finish_reason = "tool_calls"
+                first_choice.message.tool_calls = [tc]
+                first_choice.message.content = None
+                first_choice.message.model_dump = MagicMock(
+                    return_value={
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": f"call_{tool_name}",
+                                "type": "function",
+                                "function": {"name": tool_name, "arguments": "{}"},
+                            }
+                        ],
+                    }
+                )
+                first_response = MagicMock()
+                first_response.choices = [first_choice]
 
-                # Patch the specific skill function
-                skill_func_name = f"_skill_{skill_name}"
-                with patch(f"app.services.agent_service.{skill_func_name}", new_callable=AsyncMock) as mock_skill:
-                    mock_skill.return_value = (f"Response from {skill_name}", [])
+                final_choice = MagicMock()
+                final_choice.message.content = f"Response for {tool_name}"
+                final_response = MagicMock()
+                final_response.choices = [final_choice]
+
+                mock_client.chat.completions.create = AsyncMock(
+                    side_effect=[first_response, final_response]
+                )
+
+                with patch(
+                    "app.services.agent_service._execute_tool_call",
+                    new_callable=AsyncMock,
+                ) as mock_exec:
+                    mock_exec.return_value = (f"Data from {tool_name}", [], "search")
                     result = await chat(
                         session_id=None,
                         user_id=user_id,
-                        message=f"Test {skill_name}",
+                        message=f"Test {tool_name}",
                         db=db,
                         language="en",
                     )
-                    assert result["skill_used"] == skill_name, f"Skill {skill_name} not properly routed"
+                    assert result["content"] == f"Response for {tool_name}", (
+                        f"Tool {tool_name} failed"
+                    )
 
 
 # ═══════════════════════════════════════════════════════════════════════
 #  4. Chat Stream Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestChatStream:
-    """Test the chat_stream() SSE generator."""
+    """Test the chat_stream() SSE generator with OpenAI tool-calling."""
 
     @pytest.mark.asyncio
     async def test_stream_sends_skill_info(self):
@@ -910,29 +1091,25 @@ class TestChatStream:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("general", None)
-            with patch("app.services.agent_service.client") as mock_client:
-                # Mock streaming response
-                async def _fake_stream():
-                    chunk = MagicMock()
-                    chunk.choices = [MagicMock()]
-                    chunk.choices[0].delta.content = "Hello!"
-                    yield chunk
+        with patch("app.services.agent_service.client") as mock_client:
+            # Mock a direct response (no tool calls)
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = "Hello!"
+            mock_choice.message.tool_calls = None
+            mock_response = MagicMock()
+            mock_response.choices = [mock_choice]
+            mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
 
-                mock_client.chat.completions.create = AsyncMock(
-                    return_value=_fake_stream()
-                )
+            chunks = []
+            async for chunk in chat_stream(None, user_id, "Hello", db, "en"):
+                chunks.append(chunk)
 
-                chunks = []
-                async for chunk in chat_stream(None, user_id, "Hello", db, "en"):
-                    chunks.append(chunk)
-
-                # First chunk should be skill info
-                assert len(chunks) >= 1
-                first_data = json.loads(chunks[0].replace("data: ", "").strip())
-                assert first_data["type"] == "skill"
-                assert first_data["skill"] == "general"
+            # First chunk should be skill info
+            assert len(chunks) >= 1
+            first_data = json.loads(chunks[0].replace("data: ", "").strip())
+            assert first_data["type"] == "skill"
+            assert first_data["skill"] == "general"
 
     @pytest.mark.asyncio
     async def test_stream_ends_with_done(self):
@@ -954,31 +1131,27 @@ class TestChatStream:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("general", None)
-            with patch("app.services.agent_service.client") as mock_client:
-                async def _fake_stream():
-                    chunk = MagicMock()
-                    chunk.choices = [MagicMock()]
-                    chunk.choices[0].delta.content = "Response text"
-                    yield chunk
+        with patch("app.services.agent_service.client") as mock_client:
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = "Response text"
+            mock_choice.message.tool_calls = None
+            mock_response = MagicMock()
+            mock_response.choices = [mock_choice]
+            mock_client.chat.completions.create = AsyncMock(return_value=mock_response)
 
-                mock_client.chat.completions.create = AsyncMock(
-                    return_value=_fake_stream()
-                )
+            chunks = []
+            async for chunk in chat_stream(None, user_id, "Test", db, "en"):
+                chunks.append(chunk)
 
-                chunks = []
-                async for chunk in chat_stream(None, user_id, "Test", db, "en"):
-                    chunks.append(chunk)
-
-                # Last chunk should be done
-                last_data = json.loads(chunks[-1].replace("data: ", "").strip())
-                assert last_data["type"] == "done"
-                assert "session_id" in last_data
+            # Last chunk should be done
+            last_data = json.loads(chunks[-1].replace("data: ", "").strip())
+            assert last_data["type"] == "done"
+            assert "session_id" in last_data
 
     @pytest.mark.asyncio
-    async def test_stream_newsforge_yields_content_directly(self):
-        """NewsForge skill should yield the full draft directly (not stream)."""
+    async def test_stream_with_tool_calls(self):
+        """Tool calls should yield skill, references, streamed content, and done."""
         from app.services.agent_service import chat_stream
 
         user_id = uuid.uuid4()
@@ -996,21 +1169,65 @@ class TestChatStream:
         db.add = MagicMock()
         db.flush = AsyncMock()
 
-        with patch("app.services.agent_service._route_skill", new_callable=AsyncMock) as mock_route:
-            mock_route.return_value = ("newsforge", "AI")
-            with patch("app.services.agent_service._skill_newsforge", new_callable=AsyncMock) as mock_nf:
-                mock_nf.return_value = ("# AI Draft\nContent here...", [{"id": "1", "title": "Source"}])
+        with patch("app.services.agent_service.client") as mock_client:
+            # First call: tool_calls
+            tc = MagicMock()
+            tc.id = "call_abc"
+            tc.function.name = "search_articles"
+            tc.function.arguments = '{"query": "AI"}'
+            first_choice = MagicMock()
+            first_choice.finish_reason = "tool_calls"
+            first_choice.message.tool_calls = [tc]
+            first_choice.message.content = None
+            first_choice.message.model_dump = MagicMock(
+                return_value={
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_abc",
+                            "type": "function",
+                            "function": {
+                                "name": "search_articles",
+                                "arguments": '{"query":"AI"}',
+                            },
+                        }
+                    ],
+                }
+            )
+            first_response = MagicMock()
+            first_response.choices = [first_choice]
+
+            # Second call: streaming final response
+            async def _fake_stream():
+                chunk = MagicMock()
+                chunk.choices = [MagicMock()]
+                chunk.choices[0].delta.content = "Here is a summary."
+                yield chunk
+
+            mock_client.chat.completions.create = AsyncMock(
+                side_effect=[first_response, _fake_stream()]
+            )
+
+            with patch(
+                "app.services.agent_service._execute_tool_call", new_callable=AsyncMock
+            ) as mock_exec:
+                mock_exec.return_value = (
+                    "Found articles about AI",
+                    [{"id": "1", "title": "Source"}],
+                    "search",
+                )
 
                 chunks = []
-                async for chunk in chat_stream(None, user_id, "Write about AI", db, "en"):
+                async for chunk in chat_stream(None, user_id, "Summarize AI", db, "en"):
                     chunks.append(chunk)
 
-                # Should have: skill, references, content, done
                 types = []
                 for c in chunks:
                     data = json.loads(c.replace("data: ", "").strip())
                     types.append(data["type"])
                 assert "skill" in types
+                assert "references" in types
                 assert "content" in types
                 assert "done" in types
 
@@ -1018,6 +1235,7 @@ class TestChatStream:
 # ═══════════════════════════════════════════════════════════════════════
 #  5. Session Management Tests
 # ═══════════════════════════════════════════════════════════════════════
+
 
 class TestSessionManagement:
     """Test session CRUD operations."""
@@ -1053,7 +1271,9 @@ class TestSessionManagement:
         session = _FakeChatSession(user_id=user_id)
         messages = [
             _FakeChatMessage(role="user", content="What's trending?"),
-            _FakeChatMessage(role="assistant", content="Here are trends...", skill_used="trends"),
+            _FakeChatMessage(
+                role="assistant", content="Here are trends...", skill_used="trends"
+            ),
         ]
 
         db = AsyncMock()
@@ -1126,6 +1346,7 @@ class TestSessionManagement:
 #  6. Compute Trends Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestComputeTrends:
     """Test the background trend computation."""
 
@@ -1135,10 +1356,34 @@ class TestComputeTrends:
 
         db = AsyncMock()
         rows = [
-            (["AI", "Technology"], "AI news", uuid.uuid4(), "https://ex.com/1", datetime.now(timezone.utc)),
-            (["AI"], "More AI", uuid.uuid4(), "https://ex.com/2", datetime.now(timezone.utc)),
-            (["Finance"], "Markets", uuid.uuid4(), "https://ex.com/3", datetime.now(timezone.utc)),
-            (["Finance", "AI"], "AI finance", uuid.uuid4(), "https://ex.com/4", datetime.now(timezone.utc)),
+            (
+                ["AI", "Technology"],
+                "AI news",
+                uuid.uuid4(),
+                "https://ex.com/1",
+                datetime.now(timezone.utc),
+            ),
+            (
+                ["AI"],
+                "More AI",
+                uuid.uuid4(),
+                "https://ex.com/2",
+                datetime.now(timezone.utc),
+            ),
+            (
+                ["Finance"],
+                "Markets",
+                uuid.uuid4(),
+                "https://ex.com/3",
+                datetime.now(timezone.utc),
+            ),
+            (
+                ["Finance", "AI"],
+                "AI finance",
+                uuid.uuid4(),
+                "https://ex.com/4",
+                datetime.now(timezone.utc),
+            ),
         ]
 
         call_count = {"n": 0}
@@ -1169,7 +1414,13 @@ class TestComputeTrends:
 
         db = AsyncMock()
         rows = [
-            (["Rare Topic"], "Single article", uuid.uuid4(), "https://ex.com/1", datetime.now(timezone.utc)),
+            (
+                ["Rare Topic"],
+                "Single article",
+                uuid.uuid4(),
+                "https://ex.com/1",
+                datetime.now(timezone.utc),
+            ),
         ]
 
         async def _execute(stmt, *a, **kw):
@@ -1189,6 +1440,7 @@ class TestComputeTrends:
 #  7. Language Support Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestLanguageSupport:
     """Verify language handling in agent service."""
 
@@ -1196,14 +1448,17 @@ class TestLanguageSupport:
         """Agent service should use the same LANGUAGE_NAMES as ai_service."""
         from app.services.agent_service import LANGUAGE_NAMES as agent_langs
         from app.services.ai_service import LANGUAGE_NAMES as ai_langs
+
         assert agent_langs is ai_langs
 
     def test_all_20_languages_supported(self):
         from app.services.agent_service import LANGUAGE_NAMES
+
         assert len(LANGUAGE_NAMES) == 20
 
     def test_en_and_vi_present(self):
         from app.services.agent_service import LANGUAGE_NAMES
+
         assert "en" in LANGUAGE_NAMES
         assert "vi" in LANGUAGE_NAMES
         assert LANGUAGE_NAMES["en"] == "English"
@@ -1212,6 +1467,7 @@ class TestLanguageSupport:
     def test_unknown_language_fallback(self):
         """Unknown language code should fall back to the code itself."""
         from app.services.agent_service import LANGUAGE_NAMES
+
         assert LANGUAGE_NAMES.get("xx", "xx") == "xx"
 
 
@@ -1219,16 +1475,28 @@ class TestLanguageSupport:
 #  8. Skill Descriptions & API Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestSkillDescriptions:
     """Verify SKILL_DESCRIPTIONS covers all implemented skills."""
 
     def test_all_seven_skills_described(self):
         from app.services.agent_service import SKILL_DESCRIPTIONS
-        expected = {"summarize", "research", "discover", "trends", "newsforge", "briefing", "general"}
+
+        expected = {
+            "summarize",
+            "research",
+            "discover",
+            "trends",
+            "newsforge",
+            "briefing",
+            "deep_analysis",
+            "general",
+        }
         assert set(SKILL_DESCRIPTIONS.keys()) == expected
 
     def test_descriptions_are_non_empty_strings(self):
         from app.services.agent_service import SKILL_DESCRIPTIONS
+
         for skill, desc in SKILL_DESCRIPTIONS.items():
             assert isinstance(desc, str), f"Skill {skill} description is not a string"
             assert len(desc) > 5, f"Skill {skill} has too short description"
@@ -1238,11 +1506,13 @@ class TestSkillDescriptions:
 #  9. Reference Building Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestBuildRef:
     """Test the _build_ref helper."""
 
     def test_build_ref_basic(self):
         from app.services.agent_service import _build_ref
+
         article = _FakeArticle(title="Test", url="https://example.com")
         ref = _build_ref(article)
         assert ref["id"] == str(article.id)
@@ -1251,6 +1521,7 @@ class TestBuildRef:
 
     def test_build_ref_with_source_map(self):
         from app.services.agent_service import _build_ref
+
         article = _FakeArticle(title="Test")
         source_map = {article.source_id: "Reuters"}
         ref = _build_ref(article, source_map)
@@ -1258,6 +1529,7 @@ class TestBuildRef:
 
     def test_build_ref_with_thumbnail(self):
         from app.services.agent_service import _build_ref
+
         article = _FakeArticle(
             title="Test",
             metadata_={"thumbnail_url": "https://img.example.com/thumb.jpg"},
@@ -1267,6 +1539,7 @@ class TestBuildRef:
 
     def test_build_ref_with_published_date(self):
         from app.services.agent_service import _build_ref
+
         dt = datetime(2026, 3, 15, 10, 0, 0, tzinfo=timezone.utc)
         article = _FakeArticle(title="Test", published_at=dt)
         ref = _build_ref(article)
@@ -1277,6 +1550,7 @@ class TestBuildRef:
 # ═══════════════════════════════════════════════════════════════════════
 #  10. Edge Cases & Error Handling
 # ═══════════════════════════════════════════════════════════════════════
+
 
 class TestEdgeCases:
     """Test error paths and edge cases."""
@@ -1289,7 +1563,10 @@ class TestEdgeCases:
         articles = [_FakeArticle()]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
@@ -1305,7 +1582,10 @@ class TestEdgeCases:
         articles = [_FakeArticle()]
         db = _mock_db_with_articles(articles)
 
-        with patch("app.services.agent_service._find_relevant_articles_for_topic", new_callable=AsyncMock) as mock_find:
+        with patch(
+            "app.services.agent_service._find_relevant_articles_for_topic",
+            new_callable=AsyncMock,
+        ) as mock_find:
             mock_find.return_value = articles
             with patch("app.services.agent_service.client") as mock_client:
                 mock_client.chat.completions.create = AsyncMock(
@@ -1403,19 +1683,34 @@ class TestEdgeCases:
 #  11. Router System Prompt Tests
 # ═══════════════════════════════════════════════════════════════════════
 
+
 class TestRouterSystemPrompt:
     """Verify the router system prompt contains all skill definitions."""
 
     def test_router_prompt_mentions_all_skills(self):
         from app.services.agent_service import ROUTER_SYSTEM
-        for skill in ["summarize", "research", "discover", "trends", "newsforge", "briefing", "general"]:
+
+        for skill in [
+            "summarize",
+            "research",
+            "discover",
+            "trends",
+            "newsforge",
+            "briefing",
+            "general",
+        ]:
             assert skill in ROUTER_SYSTEM, f"Skill '{skill}' not in router prompt"
 
     def test_router_prompt_has_vietnamese_examples(self):
         """Router should handle Vietnamese input."""
         from app.services.agent_service import ROUTER_SYSTEM
+
         assert "Điều gì" in ROUTER_SYSTEM or "tuần này" in ROUTER_SYSTEM
 
     def test_router_prompt_has_classification_rules(self):
         from app.services.agent_service import ROUTER_SYSTEM
-        assert "CLASSIFICATION RULES" in ROUTER_SYSTEM.upper() or "IMPORTANT" in ROUTER_SYSTEM
+
+        assert (
+            "CLASSIFICATION RULES" in ROUTER_SYSTEM.upper()
+            or "IMPORTANT" in ROUTER_SYSTEM
+        )

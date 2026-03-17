@@ -14,10 +14,10 @@ import ProfilePage from './pages/ProfilePage'
 import OnboardingPage from './pages/OnboardingPage'
 import AdminPage from './pages/AdminPage'
 import ContactPage from './pages/ContactPage'
-import AgentChatPage from './pages/AgentChatPage'
 import TrendsPage from './pages/TrendsPage'
 import DashboardPage from './pages/DashboardPage'
 import NewsForgePage from './pages/NewsForgePage'
+import DeepAnalysisPage from './pages/DeepAnalysisPage'
 import GoogleCallbackPage from './pages/GoogleCallbackPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import PrivacyPage from './pages/PrivacyPage'
@@ -75,6 +75,9 @@ function AppRoutes() {
           <Route path="/feeds" element={<FeedPage />} />
           <Route path="/article/:id" element={<ArticlePage />} />
           <Route path="/trends" element={<TrendsPage />} />
+          {/* AI-powered tools — public routes but gated inside for guests */}
+          <Route path="/newsforge" element={<NewsForgePage />} />
+          <Route path="/deep-analysis" element={<DeepAnalysisPage />} />
           {/* Pricing hidden — contact us page for business inquiries */}
           <Route path="/pricing" element={<ContactPage />} />
           <Route path="/contact" element={<ContactPage />} />
@@ -88,10 +91,8 @@ function AppRoutes() {
             </AuthOnlyRoute>
           }
         >
-          <Route path="/agent" element={<AgentChatPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/sources" element={<SourcesPage />} />
-          <Route path="/newsforge" element={<NewsForgePage />} />
           <Route path="/bookmarks" element={<BookmarksPage />} />
           {/* Profile with sub-paths for each tab */}
           <Route path="/profile" element={<ProfilePage />} />

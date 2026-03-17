@@ -27,15 +27,24 @@ interface Article {
   is_bookmarked: boolean
 }
 
-function timeAgo(dateStr: string) {
+function timeAgo(dateStr: string, t?: (key: string, options?: any) => string) {
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
+  if (t) {
+    if (mins < 1) return t('common.justNow')
+    if (mins < 60) return t('common.minsAgo', { count: mins })
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return t('common.hoursAgo', { count: hours })
+    const days = Math.floor(hours / 24)
+    if (days < 7) return t('common.daysAgo', { count: days })
+  } else {
+    if (mins < 1) return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return `${hours}h ago`
+    const days = Math.floor(hours / 24)
+    if (days < 7) return `${days}d ago`
+  }
   return new Date(dateStr).toLocaleDateString()
 }
 
@@ -167,7 +176,7 @@ export default function BookmarksPage() {
                     <div className="flex items-center gap-2 mb-1.5 flex-wrap text-xs">
                       <span className="font-semibold text-[var(--color-ai-accent)]">{article.source_name || t('common.unknown')}</span>
                       <span className="text-[var(--color-border-hover)]">·</span>
-                      <span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><Clock className="w-3 h-3" />{article.published_at ? timeAgo(article.published_at) : timeAgo(article.ingested_at)}</span>
+                      <span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><Clock className="w-3 h-3" />{article.published_at ? timeAgo(article.published_at, t) : timeAgo(article.ingested_at, t)}</span>
                       {article.reading_time_minutes != null && (
                         <><span className="text-[var(--color-border-hover)]">·</span><span className="text-[var(--color-text-tertiary)] flex items-center gap-1"><BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}</span></>
                       )}

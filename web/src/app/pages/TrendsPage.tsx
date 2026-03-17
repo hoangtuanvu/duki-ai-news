@@ -6,8 +6,10 @@ import {
   getUnseenArticles, getTopicSummary, getTopicSummaryStream, getPreferences,
 } from '../../lib/api'
 import {
-  TrendingUp, Loader2, ArrowRight, Flame, BarChart3, Sparkles,
+  TrendingUp, ArrowRight, Flame, BarChart3, Sparkles,
   FileText, ExternalLink, Lock, Zap, AlertTriangle, RefreshCw,
+  ChevronLeft, ChevronRight, Brain, Radio, Newspaper, Activity,
+  ArrowUpRight,
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -50,14 +52,14 @@ interface ArticlePreview {
 
 function TrendSkeleton() {
   return (
-    <div className="space-y-2">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="rounded-xl p-4 border border-[var(--color-border)] bg-[var(--color-surface-card)] animate-pulse">
+        <div key={i} className="rounded-2xl p-4 border border-[var(--color-border)] bg-[var(--color-surface-card)] animate-pulse">
           <div className="flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg bg-[var(--color-border)]" />
-            <div className="flex-1 space-y-2">
-              <div className="h-4 bg-[var(--color-border)] rounded w-3/4" />
-              <div className="h-3 bg-[var(--color-border)] rounded w-1/2" />
+            <div className="w-9 h-9 rounded-xl bg-[var(--color-border)]" />
+            <div className="flex-1 space-y-2.5">
+              <div className="h-4 bg-[var(--color-border)] rounded-lg w-3/4" />
+              <div className="h-3 bg-[var(--color-border)] rounded-lg w-1/2" />
               <div className="h-1.5 bg-[var(--color-border)] rounded-full w-full" />
             </div>
           </div>
@@ -70,9 +72,10 @@ function TrendSkeleton() {
 function SummarySkeleton() {
   return (
     <div className="space-y-2.5 animate-pulse">
-      <div className="h-4 bg-[var(--color-border)] rounded w-full" />
-      <div className="h-4 bg-[var(--color-border)] rounded w-5/6" />
-      <div className="h-4 bg-[var(--color-border)] rounded w-4/6" />
+      <div className="h-3.5 bg-[var(--color-border)] rounded-lg w-full" />
+      <div className="h-3.5 bg-[var(--color-border)] rounded-lg w-5/6" />
+      <div className="h-3.5 bg-[var(--color-border)] rounded-lg w-4/6" />
+      <div className="h-3.5 bg-[var(--color-border)] rounded-lg w-5/6" />
     </div>
   )
 }
@@ -330,7 +333,7 @@ export default function TrendsPage() {
 
   const maxScore = trends.length > 0 ? Math.max(...trends.map((t) => t.score)) : 1
 
-  const SUMMARY_MD_CLASSES = 'prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_li]:leading-relaxed [&_ul]:space-y-1 [&_ol]:space-y-1 [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-["•"] [&_li]:before:text-orange-500 [&_li]:before:font-bold [&_li]:before:shrink-0 [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold'
+  const SUMMARY_MD_CLASSES = 'prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_li]:leading-relaxed [&_ul]:space-y-1 [&_ol]:space-y-1 [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-["•"] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0 [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold'
 
   // ── Language toggle pill ───────────────────────────────────────────────
   const LanguagePill = ({ size = 'sm' }: { size?: 'sm' | 'md' }) => (
@@ -339,8 +342,10 @@ export default function TrendsPage() {
         <button
           key={lang}
           onClick={() => handleLanguageChange(lang)}
-          className={`${size === 'md' ? 'px-3 py-1.5 text-xs' : 'px-2 py-1 text-[10px]'} rounded-md font-semibold transition-all ${summaryLanguage === lang
-            ? 'bg-orange-500 text-white shadow-sm'
+          aria-label={`Switch analysis language to ${lang.toUpperCase()}`}
+          aria-pressed={summaryLanguage === lang}
+          className={`${size === 'md' ? 'px-3 py-1.5 !text-xs' : 'px-2 py-1 !text-[10px]'} rounded-md font-semibold transition-all ${summaryLanguage === lang
+            ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
             : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
             }`}
         >
@@ -350,331 +355,640 @@ export default function TrendsPage() {
     </div>
   )
 
+  // ── Heat gradient class by rank
+  const heatClass = (idx: number) => {
+    if (idx === 0) return 'from-orange-500 to-rose-500'
+    if (idx <= 2) return 'from-[var(--color-ai-accent)] to-violet-500'
+    if (idx <= 6) return 'from-[var(--color-ai-accent)] to-[var(--color-ai-accent)]/60'
+    return 'from-[var(--color-ai-accent)]/60 to-[var(--color-ai-accent)]/30'
+  }
+
+  const rankBgClass = (idx: number) => {
+    if (idx === 0) return 'bg-gradient-to-br from-orange-500/20 to-rose-500/20 text-orange-500'
+    if (idx <= 2) return 'bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]'
+    return 'bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)]'
+  }
+
   return (
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
 
-      {/* LEFT: Trend list sidebar */}
-      <aside className="w-64 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden">
+      {/* ── LEFT: compact trend sidebar (desktop only) ─────────────────── */}
+      <aside className="w-72 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden" aria-label="Trending topics list">
         {/* Sidebar header */}
-        <div className="px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0 space-y-2">
+        <div className="px-3 py-3 border-b border-[var(--color-border)]/60 shrink-0 space-y-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-orange-500" />
-              <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('trends.title')}</span>
-            </div>
-            {user && (
-              <button onClick={handleRefresh} disabled={refreshing} className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors disabled:opacity-50" title={t('trends.refresh')}>
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              </button>
-            )}
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] text-[var(--color-text-tertiary)]">
-              {lastUpdated && `${t('trends.lastUpdated')} ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-            </span>
-            <LanguagePill />
-          </div>
-        </div>
-
-        {/* Trend list — scrollable */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-          {loading ? (
-            <div className="p-2 space-y-1.5">
-              {Array.from({ length: 10 }).map((_, i) => (
-                <div key={i} className="rounded-lg p-2.5 border border-[var(--color-border)] bg-[var(--color-surface-card)] animate-pulse">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded bg-[var(--color-border)] shrink-0" />
-                    <div className="flex-1 space-y-1">
-                      <div className="h-3 bg-[var(--color-border)] rounded w-3/4" />
-                      <div className="h-2 bg-[var(--color-border)] rounded w-1/2" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : trends.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3 p-6 text-center">
-              <BarChart3 className="w-8 h-8 text-[var(--color-text-tertiary)]" />
-              <p className="text-sm text-[var(--color-text-tertiary)]">{t('trends.empty')}</p>
-            </div>
-          ) : trends.map((trend, idx) => {
-            const isSelected = selectedTrend?.id === trend.id
-            const barWidth = Math.max(10, (trend.score / maxScore) * 100)
-            const isHot = idx < 3
-            return (
-              <button
-                key={trend.id}
-                onClick={() => selectTrend(trend)}
-                className={`w-full text-left rounded-lg px-3 py-2.5 transition-all group ${isSelected
-                  ? 'bg-orange-500/8 border border-orange-500/30 text-[var(--color-text-primary)]'
-                  : 'hover:bg-[var(--color-surface-card)] text-[var(--color-text-secondary)]'
-                  }`}
-              >
-                <div className="flex items-start gap-2">
-                  <div className={`flex items-center justify-center w-6 h-6 rounded text-[10px] font-bold shrink-0 mt-0.5 ${isHot
-                    ? isSelected ? 'bg-orange-500 text-white' : 'bg-orange-500/15 text-orange-500'
-                    : isSelected ? 'bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]' : 'bg-[var(--color-border)] text-[var(--color-text-tertiary)]'
-                    }`}>
-                    {isHot ? <Flame className="w-3 h-3" /> : idx + 1}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-sm font-medium truncate ${isSelected ? 'text-[var(--color-text-primary)]' : ''}`}>
-                      {translateTopic(trend.topic)}
-                    </p>
-                    <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">
-                      {trend.article_count} {t('trends.articles')}
-                    </p>
-                    <div className="mt-1.5 h-1 rounded-full bg-[var(--color-border)] overflow-hidden">
-                      <div className={`h-full rounded-full transition-all duration-700 ${isHot ? 'bg-gradient-to-r from-orange-500 to-red-500' : 'bg-[var(--color-ai-accent)]/50'}`} style={{ width: `${barWidth}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-        {/* Credits */}
-        {user && (
-          <div className="px-4 py-2 border-t border-[var(--color-border)]/60 flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] shrink-0">
-            <Zap className="w-3 h-3" /> {creditsRemaining} credits
-          </div>
-        )}
-      </aside>
-
-      {/* CENTER: AI summary + related articles (or empty state) */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        {/* Mobile header (lg: sidebar handles it) */}
-        <div className="lg:hidden px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-orange-500" />
-              <h1 className="text-sm font-bold text-[var(--color-text-primary)]">{t('trends.title')}</h1>
-            </div>
-            <div className="flex items-center gap-2">
-              {user && <button onClick={handleRefresh} disabled={refreshing} className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] disabled:opacity-50" title={t('trends.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /></button>}
-              <LanguagePill size="md" />
-            </div>
-          </div>
-        </div>
-
-        <div className="px-5 py-5 flex-1">
-          {/* Insufficient credits banner */}
-          {insufficientCredits && (
-            <div className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('trends.insufficientCredits')}</p>
-                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">{t('agent.insufficientCreditsDesc')}</p>
+            <div className="flex items-center gap-1.5">
+              <div className="w-5 h-5 rounded-md bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center">
+                <Radio className="w-2.5 h-2.5 text-white" />
               </div>
-              <a href="/settings/billing" className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-500 text-white hover:bg-amber-600 transition-colors">{t('agent.upgradeForCredits')}</a>
-            </div>
-          )}
-
-          {/* AI Trending Summary */}
-          {user ? (
-            !insufficientCredits && (summary || summaryLoading || summaryStreaming) && (
-              <div className="mb-5 rounded-2xl border border-orange-500/20 bg-orange-500/[0.03] p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Sparkles className="w-4 h-4 text-orange-500" />
-                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">{t('trends.summaryTitle')}</h2>
-                  {summaryStreaming && (
-                    <span className="inline-flex items-center gap-1 text-xs text-orange-500 ml-auto">
-                      <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-                      {t('trends.streamingAnalysis')}
-                    </span>
-                  )}
-                </div>
-                {summaryLoading ? <SummarySkeleton /> : (
-                  <div className={SUMMARY_MD_CLASSES}>
-                    <Markdown remarkPlugins={[remarkGfm]}>{summary}</Markdown>
-                    {summaryStreaming && <span className="inline-block w-0.5 h-4 bg-orange-500 ml-0.5 animate-pulse align-text-bottom" />}
-                  </div>
-                )}
-              </div>
-            )
-          ) : (
-            <div className="mb-5 rounded-2xl border border-orange-500/20 bg-orange-500/[0.03] p-4 relative overflow-hidden">
-              <div className="flex items-center gap-2 mb-3">
-                <Sparkles className="w-4 h-4 text-orange-500" />
-                <h2 className="text-sm font-bold text-[var(--color-text-primary)]">{t('trends.summaryTitle')}</h2>
-              </div>
-              <div className="blur-sm select-none pointer-events-none text-sm text-[var(--color-text-secondary)] leading-relaxed line-clamp-3 mb-4">
-                AI is analyzing 20+ trending topics across your sources…
-              </div>
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[var(--color-surface)]/70 backdrop-blur-[2px] rounded-2xl gap-3 p-4">
-                <Lock className="w-5 h-5 text-orange-500" />
-                <div className="text-center">
-                  <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('trends.loginRequired')}</p>
-                  <p className="text-xs text-[var(--color-text-tertiary)] mt-1 max-w-xs">{t('trends.loginRequiredDesc')}</p>
-                </div>
-                <button onClick={() => navigate('/login')} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
-                  {t('trends.signInToUnlock')} <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Selected trend: info */}
-          {selectedTrend ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-4 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center">
-                <Flame className="w-6 h-6 text-orange-500" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-[var(--color-text-primary)]">{translateTopic(selectedTrend.topic)}</p>
-                <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{selectedTrend.article_count} {t('trends.articles')}</p>
-              </div>
-              <p className="text-xs text-[var(--color-text-tertiary)] max-w-xs">{t('trends.viewAnalysisHint', { defaultValue: 'View the AI analysis and related articles in the right panel' })}</p>
-            </div>
-          ) : (
-            /* No trend selected: empty state */
-            !loading && (
-              <div className="flex flex-col items-center justify-center py-20 gap-4 text-center">
-                <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-card)] border border-[var(--color-border)] flex items-center justify-center">
-                  <TrendingUp className="w-6 h-6 text-[var(--color-text-tertiary)]" />
-                </div>
-                <p className="text-sm font-medium text-[var(--color-text-secondary)]">{t('trends.selectTrend')}</p>
-                <p className="text-xs text-[var(--color-text-tertiary)]">{trends.length} {t('trends.topTrends').toLowerCase()} {t('trends.articles')}</p>
-              </div>
-            )
-          )}
-        </div>
-      </main>
-
-      {/* RIGHT: AI Topic analysis panel */}
-      <aside className="w-100 shrink-0 border-l border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden xl:flex flex-col overflow-y-auto">
-        {selectedTrend ? (
-          <div className="p-4">
-            {/* Trend header */}
-            <div className="flex items-start gap-3 mb-4 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
-              <div className="w-9 h-9 rounded-xl bg-orange-500/10 flex items-center justify-center shrink-0">
-                <Flame className="w-4.5 h-4.5 text-orange-500" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-bold text-[var(--color-text-primary)] truncate">
-                  {translateTopic(selectedTrend.topic)}
-                </h2>
-                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">
-                  {selectedTrend.article_count} {t('trends.articles')}
-                  {selectedTrend.source_names && selectedTrend.source_names.length > 0 && (
-                    <> · {selectedTrend.source_names.length} {t('trends.sources')}</>
-                  )}
-                </p>
-              </div>
-              <span className="text-xs font-bold text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded-full shrink-0">
-                #{trends.findIndex(t => t.id === selectedTrend.id) + 1}
-              </span>
-            </div>
-
-            {selectedTrend.description && (
-              <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed mb-4">{selectedTrend.description}</p>
-            )}
-
-            {/* AI Topic Summary */}
-            {user ? (
-              (topicSummary || topicSummaryLoading || topicSummaryStreaming) && (
-                <div className="p-3 rounded-xl bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/15 mb-4">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                    <h4 className="text-xs font-semibold text-[var(--color-ai-accent)] uppercase tracking-wider">{t('trends.aiSummary')}</h4>
-                    {topicSummaryStreaming && <span className="ml-auto inline-flex items-center gap-1 text-xs text-[var(--color-ai-accent)]"><span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] animate-pulse" /></span>}
-                  </div>
-                  {topicSummaryLoading ? <SummarySkeleton /> : (
-                    <div className={SUMMARY_MD_CLASSES}>
-                      <Markdown remarkPlugins={[remarkGfm]}>{topicSummary}</Markdown>
-                      {topicSummaryStreaming && <span className="inline-block w-0.5 h-4 bg-[var(--color-ai-accent)] ml-0.5 animate-pulse align-text-bottom" />}
-                    </div>
-                  )}
-                </div>
-              )
-            ) : (
-              <div className="p-3 rounded-xl bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/15 flex items-center gap-3 mb-4">
-                <Lock className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold text-[var(--color-text-primary)]">{t('trends.aiSummary')}</p>
-                  <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('trends.loginRequired')}</p>
-                </div>
-                <button onClick={() => navigate('/login')} className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors">
-                  {t('trends.signInToUnlock')}
-                </button>
-              </div>
-            )}
-
-            {/* Evidence */}
-            {selectedTrend.evidence_articles && selectedTrend.evidence_articles.length > 0 && (
-              <div>
-                <h4 className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <FileText className="w-3 h-3" /> {t('trends.evidence')}
-                </h4>
-                <div className="rounded-lg border border-orange-500/10 bg-orange-500/[0.03] p-3 space-y-2">
-                  {selectedTrend.evidence_articles.map((ea, i) => (
-                    <div key={i} className="flex items-start gap-2 text-xs">
-                      <span className="text-orange-500 font-bold mt-0.5 shrink-0">•</span>
-                      <span className="text-[var(--color-text-secondary)] leading-relaxed">
-                        {ea.title}
-                        {ea.source_name && <span className="text-[var(--color-text-tertiary)]"> — {ea.source_name}</span>}
-                      </span>
-                    </div>
-                  ))}
-                  {selectedTrend.source_names && selectedTrend.source_names.length > 0 && (
-                    <p className="text-[10px] text-[var(--color-text-tertiary)] pt-1 border-t border-orange-500/10">
-                      {t('trends.coveredBy')}: {selectedTrend.source_names.join(', ')}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Related Articles */}
-            <div className="mt-4">
-              <h4 className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider mb-2.5">
-                {t('trends.relatedArticles')} · {translateTopic(selectedTrend.topic)}
-              </h4>
-              {articlesLoading ? (
-                <div className="space-y-2">
-                  {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-16 rounded-xl bg-[var(--color-border)] animate-pulse" />)}
-                </div>
-              ) : trendArticles.length === 0 ? (
-                <p className="text-sm text-[var(--color-text-tertiary)] py-4">{t('trends.noArticles')}</p>
-              ) : (
-                <div className="space-y-2">
-                  {trendArticles.map((article) => (
-                    <Link
-                      key={article.id}
-                      to={`/article/${article.id}`}
-                      state={{ backgroundLocation: location }}
-                      className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group"
-                    >
-                      {article.thumbnail_url && (
-                        <img src={article.thumbnail_url} alt="" className="w-14 h-11 rounded-lg object-cover shrink-0" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <h4 className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
-                          {article.title}
-                        </h4>
-                        <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
-                          {article.source_name}
-                          {article.published_at && <> · {new Date(article.published_at).toLocaleDateString()}</>}
-                        </p>
-                      </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-1" />
-                    </Link>
-                  ))}
-                </div>
+              <span className="text-xs font-bold text-[var(--color-text-primary)]">{t('trends.title')}</span>
+              {trends.length > 0 && (
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]">
+                  {trends.length}
+                </span>
               )}
             </div>
           </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full gap-3 p-6 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--color-surface-card)] border border-dashed border-[var(--color-border)] flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-[var(--color-text-tertiary)]" />
+          {lastUpdated && (
+            <p className="text-[9px] text-[var(--color-text-tertiary)] tabular-nums">
+              {t('trends.lastUpdated')} {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </p>
+          )}
+        </div>
+
+        {/* Trend list */}
+        <div className="flex-1 overflow-y-auto py-1" role="list">
+          {loading ? (
+            <div className="p-2 space-y-1">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="h-9 rounded-xl bg-[var(--color-border)]/50 animate-pulse" style={{ animationDelay: `${i * 40}ms` }} />
+              ))}
             </div>
-            <p className="text-sm font-medium text-[var(--color-text-secondary)]">{t('trends.selectTrend')}</p>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{t('trends.aiSummary')} {t('common.available', { defaultValue: 'available' })}</p>
+          ) : trends.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full gap-2 p-4 text-center">
+              <BarChart3 className="w-6 h-6 text-[var(--color-text-tertiary)]" />
+              <p className="text-xs text-[var(--color-text-tertiary)]">{t('trends.empty')}</p>
+            </div>
+          ) : trends.map((trend, idx) => {
+            const isSelected = selectedTrend?.id === trend.id
+            const barWidth = Math.max(8, (trend.score / maxScore) * 100)
+            const isHot = idx < 3
+            return (
+              <div
+                key={trend.id}
+                role="listitem"
+                className={`group/trendrow flex items-center border-l-2 transition-all duration-150 ${isSelected
+                  ? 'bg-[var(--color-ai-accent)]/8 border-l-[var(--color-ai-accent)]'
+                  : 'hover:bg-[var(--color-surface-card)] border-l-transparent'
+                  }`}
+              >
+                <button
+                  onClick={() => selectTrend(trend)}
+                  className="flex-1 min-w-0 text-left px-2.5 py-2 flex items-center gap-2"
+                  aria-pressed={isSelected}
+                  title={translateTopic(trend.topic)}
+                >
+                  <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 !text-[12px] font-bold transition-all ${isHot
+                    ? idx === 0 ? 'bg-gradient-to-br from-orange-500/20 to-rose-500/20 text-orange-500'
+                      : 'bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]'
+                    : 'text-[var(--color-text-tertiary)]'
+                    }`}>
+                    {isHot ? <Flame className="w-3 h-3" /> : idx + 1}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className={`!text-[11px] font-medium truncate leading-tight ${isSelected ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)] group-hover/trendrow:text-[var(--color-text-primary)]'} transition-colors`}>
+                      {translateTopic(trend.topic)}
+                    </p>
+                    <div className="mt-1 h-0.5 rounded-full bg-[var(--color-border)] overflow-hidden">
+                      <div className={`h-full rounded-full bg-gradient-to-r ${heatClass(idx)} transition-all duration-700`} style={{ width: `${barWidth}%` }} />
+                    </div>
+                  </div>
+                  <span className="!text-[9px] text-[var(--color-text-tertiary)] shrink-0 tabular-nums group-hover/trendrow:opacity-0 transition-opacity">
+                    {trend.article_count}
+                  </span>
+                </button>
+                <button
+                  onClick={() => navigate('/deep-analysis', { state: { analysisTopic: trend.topic } })}
+                  aria-label={`${t('trends.deepAnalyze')}: ${translateTopic(trend.topic)}`}
+                  className="opacity-0 group-hover/trendrow:opacity-100 shrink-0 mr-1.5 p-1 rounded-md hover:bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)] transition-all duration-150"
+                >
+                  <Brain className="w-3 h-3" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+
+        {user && (
+          <div className="px-3 py-2.5 border-t border-[var(--color-border)]/60 flex items-center gap-1.5 shrink-0">
+            <Zap className="w-3 h-3 text-[var(--color-ai-accent)]" />
+            <span className="text-[10px] text-[var(--color-text-tertiary)]">{creditsRemaining} {t('nav.credits', { defaultValue: 'credits' })}</span>
           </div>
         )}
       </aside>
 
+      {/* ── MAIN content ──────────────────────────────────────────────── */}
+      <main className="flex-1 min-w-0 overflow-y-auto">
+
+        {/* Mobile sticky header */}
+        <div className="lg:hidden sticky top-0 z-10 px-4 py-2.5 border-b border-[var(--color-border)]/60 bg-[var(--color-surface)]/95 backdrop-blur-sm flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            {selectedTrend && (
+              <button
+                onClick={() => setSelectedTrend(null)}
+                aria-label="Back to all trends"
+                className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            )}
+            <div className="w-5 h-5 rounded-md bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center">
+              <Radio className="w-2.5 h-2.5 text-white" />
+            </div>
+            <span className="text-sm font-bold text-[var(--color-text-primary)]">
+              {selectedTrend ? translateTopic(selectedTrend.topic) : t('trends.title')}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {user && !selectedTrend && (
+              <button
+                onClick={handleRefresh}
+                disabled={refreshing}
+                aria-label={t('trends.refresh')}
+                className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] disabled:opacity-40 transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <LanguagePill size="md" />
+          </div>
+        </div>
+
+        <div className="max-w-3xl mx-auto px-4 py-5 pb-12">
+
+          {/* ── Insufficient credits banner ─────────────────────────── */}
+          {insufficientCredits && (
+            <div role="alert" className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-500/8 p-4 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('trends.insufficientCredits')}</p>
+                <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">{t('agent.insufficientCreditsDesc')}</p>
+              </div>
+              <a
+                href="/settings/billing"
+                className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition-colors focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2"
+              >
+                {t('agent.upgradeForCredits')}
+              </a>
+            </div>
+          )}
+
+          {/* ═══════════════════════════════════════════════════════════
+              MODE A: Overview (no trend selected)
+          ═══════════════════════════════════════════════════════════ */}
+          {!selectedTrend ? (
+            <>
+              {/* Desktop page header */}
+              <div className="hidden lg:flex items-start justify-between mb-6">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display">
+                      {t('trends.title')}
+                    </h1>
+                    {!loading && trends.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-orange-500/15 to-rose-500/15 text-orange-500 border border-orange-500/20">
+                        <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
+                        {t('trends.trendingNow', { defaultValue: 'Live' })}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-[var(--color-text-secondary)]">{t('trends.subtitle')}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 ml-4">
+                  {user && (
+                    <button
+                      onClick={handleRefresh}
+                      disabled={refreshing}
+                      aria-label={t('trends.refresh')}
+                      className="flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-card)] transition-all disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                      {refreshing ? t('trends.refreshing') : t('trends.refresh')}
+                    </button>
+                  )}
+                  <LanguagePill size="md" />
+                </div>
+              </div>
+
+              {/* ── AI Overall trend summary ────────────────────────────── */}
+              {user ? (
+                !insufficientCredits && (summary || summaryLoading || summaryStreaming) && (
+                  <div className="mb-6 rounded-2xl border border-[var(--color-ai-accent)]/20 bg-gradient-to-br from-[var(--color-ai-accent)]/[0.04] to-[var(--color-surface-elevated)] overflow-hidden">
+                    {/* Card header */}
+                    <div className="px-4 pt-4 pb-3 flex items-center gap-2.5 border-b border-[var(--color-ai-accent)]/10">
+                      <div className="w-7 h-7 rounded-xl bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0">
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h2 className="text-sm font-bold text-[var(--color-text-primary)]">{t('trends.summaryTitle')}</h2>
+                        <p className="text-[10px] text-[var(--color-text-tertiary)]">{t('trends.analysisLanguage')}: {summaryLanguage.toUpperCase()}</p>
+                      </div>
+                      {summaryStreaming && (
+                        <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-semibold bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] animate-pulse" />
+                          {t('trends.streamingAnalysis')}
+                        </span>
+                      )}
+                    </div>
+                    {/* Card body */}
+                    <div className="px-4 py-3.5">
+                      {summaryLoading ? (
+                        <SummarySkeleton />
+                      ) : (
+                        <div className={SUMMARY_MD_CLASSES}>
+                          <Markdown remarkPlugins={[remarkGfm]}>{summary}</Markdown>
+                          {summaryStreaming && (
+                            <span className="inline-block w-0.5 h-4 bg-[var(--color-ai-accent)] ml-0.5 animate-pulse align-text-bottom" />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              ) : (
+                /* Locked summary for guests */
+                <div className="mb-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] overflow-hidden">
+                  <div className="px-4 pt-4 pb-3 flex items-center gap-2.5 border-b border-[var(--color-border)]">
+                    <div className="w-7 h-7 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" aria-hidden="true" />
+                    </div>
+                    <h2 className="text-sm font-bold text-[var(--color-text-primary)] flex-1">{t('trends.summaryTitle')}</h2>
+                  </div>
+                  <div className="relative px-4 py-4">
+                    <div className="blur-sm select-none pointer-events-none text-sm text-[var(--color-text-secondary)] leading-relaxed line-clamp-3 mb-16">
+                      AI is analyzing trending topics across your sources and identifying signals that matter most to your reading patterns…
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 flex flex-col items-center justify-center bg-gradient-to-t from-[var(--color-surface-card)] via-[var(--color-surface-card)]/90 to-transparent h-28 gap-3 px-4 pb-5">
+                      <Lock className="w-4 h-4 text-[var(--color-ai-accent)]" aria-hidden="true" />
+                      <p className="text-xs text-center text-[var(--color-text-secondary)]">{t('trends.loginRequiredDesc')}</p>
+                      <button
+                        onClick={() => navigate('/login')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:ring-offset-2"
+                      >
+                        {t('trends.signInToUnlock')} <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Section header: Trending Now ────────────────────────── */}
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-[var(--color-ai-accent)]" aria-hidden="true" />
+                  <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
+                    {t('trends.trendingNow', { defaultValue: 'Trending Now' })}
+                  </h2>
+                  {!loading && trends.length > 0 && (
+                    <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">· {trends.length}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* ── Trend grid ──────────────────────────────────────────── */}
+              {loading ? (
+                <TrendSkeleton />
+              ) : trends.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-[var(--color-surface-elevated)] flex items-center justify-center">
+                    <BarChart3 className="w-6 h-6 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('trends.empty')}</p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-1 max-w-xs">{t('trends.emptyDescription')}</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="list">
+                  {trends.map((trend, idx) => {
+                    const barWidth = Math.max(12, (trend.score / maxScore) * 100)
+                    const isHot = idx < 3
+                    const isTop = idx === 0
+                    return (
+                      <button
+                        key={trend.id}
+                        role="listitem"
+                        onClick={() => selectTrend(trend)}
+                        aria-label={`${translateTopic(trend.topic)}, ${trend.article_count} ${t('trends.articles')}`}
+                        className={`group text-left rounded-2xl p-4 border transition-all duration-200 hover:shadow-[var(--shadow-card-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 ${isTop
+                          ? 'border-orange-500/25 bg-gradient-to-br from-orange-500/[0.04] to-rose-500/[0.02] hover:border-orange-500/40'
+                          : isHot
+                            ? 'border-[var(--color-ai-accent)]/20 bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/40 hover:bg-[var(--color-ai-accent)]/[0.03]'
+                            : 'border-[var(--color-border)] bg-[var(--color-surface-card)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-surface-elevated)]'
+                          }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {/* Rank badge */}
+                          <div className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center text-sm font-bold transition-transform duration-200 group-hover:scale-110 ${rankBgClass(idx)}`}>
+                            {isTop ? (
+                              <Flame className="w-4 h-4" aria-label="Top trending" />
+                            ) : isHot ? (
+                              <Flame className="w-3.5 h-3.5" aria-label="Hot" />
+                            ) : (
+                              <span className="text-xs">{idx + 1}</span>
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            {/* Topic name */}
+                            <p className={`text-sm font-semibold leading-tight transition-colors ${isTop
+                              ? 'text-[var(--color-text-primary)] group-hover:text-orange-500'
+                              : 'text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)]'
+                              }`}>
+                              {translateTopic(trend.topic)}
+                            </p>
+
+                            {/* Stats row */}
+                            <div className="flex items-center gap-1.5 mt-1.5">
+                              <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${isTop
+                                ? 'bg-orange-500/15 text-orange-500'
+                                : isHot
+                                  ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                                  : 'bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)]'
+                                }`}>
+                                <Newspaper className="w-2.5 h-2.5" aria-hidden="true" />
+                                {trend.article_count} {t('trends.articles')}
+                              </span>
+                              {trend.source_names && trend.source_names.length > 0 && (
+                                <span className="text-[10px] text-[var(--color-text-tertiary)]">
+                                  · {trend.source_names.length} {t('trends.sources')}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Momentum bar */}
+                            <div className="mt-2.5 h-1 rounded-full bg-[var(--color-border)] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full bg-gradient-to-r ${heatClass(idx)} transition-all duration-700 group-hover:opacity-90`}
+                                style={{ width: `${barWidth}%` }}
+                                role="meter"
+                                aria-valuenow={barWidth}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-label="Trend momentum"
+                              />
+                            </div>
+                          </div>
+
+                          <ChevronRight className="w-4 h-4 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-0.5" aria-hidden="true" />
+                        </div>
+
+                        {/* Source names */}
+                        {trend.source_names && trend.source_names.length > 0 && (
+                          <p className="text-[10px] text-[var(--color-text-tertiary)] mt-2.5 pl-12 truncate">
+                            {trend.source_names.slice(0, 3).join(' · ')}
+                            {trend.source_names.length > 3 && <> +{trend.source_names.length - 3}</>}
+                          </p>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            /* ═══════════════════════════════════════════════════════════
+               MODE B: Trend detail
+            ═══════════════════════════════════════════════════════════ */
+            <>
+              {/* Back button (desktop) */}
+              <button
+                onClick={() => setSelectedTrend(null)}
+                aria-label={t('trends.allTrends')}
+                className="hidden lg:inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors mb-5 group"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
+                {t('trends.allTrends')}
+              </button>
+
+              {/* ── Trend hero card ──────────────────────────────────── */}
+              <div className={`rounded-2xl border overflow-hidden mb-5 ${trends.findIndex(t => t.id === selectedTrend.id) === 0
+                ? 'border-orange-500/25 bg-gradient-to-br from-orange-500/[0.05] to-rose-500/[0.02]'
+                : trends.findIndex(t => t.id === selectedTrend.id) <= 2
+                  ? 'border-[var(--color-ai-accent)]/20 bg-gradient-to-br from-[var(--color-ai-accent)]/[0.04] to-[var(--color-surface-card)]'
+                  : 'border-[var(--color-border)] bg-[var(--color-surface-card)]'
+                }`}>
+                <div className="p-4">
+                  <div className="flex items-start gap-3">
+                    {/* Rank + flame */}
+                    <div className={`w-11 h-11 rounded-xl shrink-0 flex items-center justify-center font-bold ${rankBgClass(trends.findIndex(t => t.id === selectedTrend.id))}`}>
+                      {trends.findIndex(t => t.id === selectedTrend.id) < 3
+                        ? <Flame className="w-5 h-5" aria-hidden="true" />
+                        : <span>#{trends.findIndex(t => t.id === selectedTrend.id) + 1}</span>
+                      }
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <h1 className="text-base font-bold text-[var(--color-text-primary)] font-display leading-tight">
+                        {translateTopic(selectedTrend.topic)}
+                      </h1>
+                      {/* Metrics chips */}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--color-surface-elevated)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                          <span className="font-bold text-[var(--color-ai-accent)">#{trends.findIndex(t => t.id === selectedTrend.id) + 1}</span>
+                          {t('trends.rank')}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--color-surface-elevated)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                          <Newspaper className="w-2.5 h-2.5" aria-hidden="true" />
+                          {selectedTrend.article_count} {t('trends.articles')}
+                        </span>
+                        {selectedTrend.source_names && selectedTrend.source_names.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--color-surface-elevated)] text-[var(--color-text-secondary)] border border-[var(--color-border)]">
+                            {selectedTrend.source_names.length} {t('trends.sources')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* CTA buttons */}
+                  <div className="flex flex-wrap gap-2 mt-4">
+                    <button
+                      onClick={() => navigate('/feeds', { state: { topicFilter: selectedTrend.topic } })}
+                      className="flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:ring-offset-2"
+                    >
+                      <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                      {t('trends.browseInFeed')}
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                    <button
+                      onClick={() => navigate('/deep-analysis', { state: { analysisTopic: selectedTrend.topic } })}
+                      className="flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold rounded-xl border border-[var(--color-ai-accent)]/30 bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/15 transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:ring-offset-2"
+                    >
+                      <Brain className="w-3.5 h-3.5" aria-hidden="true" />
+                      {t('trends.deepAnalyze')}
+                      <ArrowUpRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Momentum bar at bottom of hero */}
+                <div className="h-1 bg-[var(--color-border)]">
+                  <div
+                    className={`h-full bg-gradient-to-r ${heatClass(trends.findIndex(t => t.id === selectedTrend.id))} transition-all duration-700`}
+                    style={{ width: `${Math.max(12, (selectedTrend.score / maxScore) * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* ── AI topic summary ──────────────────────────────────── */}
+              {user ? (
+                (topicSummary || topicSummaryLoading || topicSummaryStreaming) && (
+                  <div className="rounded-2xl border border-[var(--color-ai-accent)]/20 bg-gradient-to-br from-[var(--color-ai-accent)]/[0.04] to-[var(--color-surface-elevated)] overflow-hidden mb-4">
+                    <div className="px-4 pt-3.5 pb-3 flex items-center gap-2 border-b border-[var(--color-ai-accent)]/10">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-bold text-[var(--color-ai-accent)] uppercase tracking-wider flex-1">{t('trends.aiSummary')}</span>
+                      {topicSummaryStreaming && (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-[var(--color-ai-accent)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] animate-pulse" />
+                          {t('trends.streamingAnalysis')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="px-4 py-3.5">
+                      {topicSummaryLoading ? (
+                        <SummarySkeleton />
+                      ) : (
+                        <div className={SUMMARY_MD_CLASSES}>
+                          <Markdown remarkPlugins={[remarkGfm]}>{topicSummary}</Markdown>
+                          {topicSummaryStreaming && (
+                            <span className="inline-block w-0.5 h-4 bg-[var(--color-ai-accent)] ml-0.5 animate-pulse align-text-bottom" />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] flex items-start gap-3 p-4 mb-4">
+                  <Lock className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('trends.aiSummary')}</p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('trends.loginRequired')}</p>
+                  </div>
+                  <button
+                    onClick={() => navigate('/login')}
+                    className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:ring-offset-2"
+                  >
+                    {t('trends.signInToUnlock')}
+                  </button>
+                </div>
+              )}
+
+              {/* ── Evidence: Why it's trending ───────────────────────── */}
+              {selectedTrend.evidence_articles && selectedTrend.evidence_articles.length > 0 && (
+                <div className="mb-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] overflow-hidden">
+                  <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center gap-2">
+                    <Flame className="w-3.5 h-3.5 text-orange-500 shrink-0" aria-hidden="true" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-tertiary)]">{t('trends.evidence')}</h3>
+                    <span className="ml-auto text-[10px] text-[var(--color-text-tertiary)]">{selectedTrend.evidence_articles.length}</span>
+                  </div>
+                  <div className="divide-y divide-[var(--color-border)]">
+                    {selectedTrend.evidence_articles.map((ea, i) => (
+                      <div key={i} className="px-4 py-2.5 flex items-start gap-2.5 group/ev">
+                        <span className="shrink-0 w-4 h-4 mt-0.5 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] text-[9px] font-bold flex items-center justify-center tabular-nums">
+                          {i + 1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
+                            {ea.title}
+                          </p>
+                          {ea.source_name && (
+                            <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{ea.source_name}</p>
+                          )}
+                        </div>
+                        {ea.url && (
+                          <a
+                            href={ea.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open source article: ${ea.title}`}
+                            className="shrink-0 opacity-0 group-hover/ev:opacity-100 p-1 rounded-md hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-all"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {selectedTrend.source_names && selectedTrend.source_names.length > 0 && (
+                    <div className="px-4 py-2.5 border-t border-[var(--color-border)] bg-[var(--color-surface-elevated)]">
+                      <p className="text-[10px] text-[var(--color-text-tertiary)]">
+                        <span className="font-semibold">{t('trends.coveredBy')}:</span>{' '}
+                        {selectedTrend.source_names.join(', ')}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── Related articles ──────────────────────────────────── */}
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <FileText className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-tertiary)]">
+                    {t('trends.relatedArticles')}
+                  </h3>
+                  {!articlesLoading && trendArticles.length > 0 && (
+                    <span className="text-[10px] text-[var(--color-text-tertiary)] tabular-nums">· {trendArticles.length}</span>
+                  )}
+                </div>
+
+                {articlesLoading ? (
+                  <div className="space-y-2.5">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <div key={i} className="h-[76px] rounded-2xl bg-[var(--color-border)]/50 animate-pulse" style={{ animationDelay: `${i * 60}ms` }} />
+                    ))}
+                  </div>
+                ) : trendArticles.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-10 gap-2 text-center rounded-2xl border border-dashed border-[var(--color-border)]">
+                    <Newspaper className="w-6 h-6 text-[var(--color-text-tertiary)]" aria-hidden="true" />
+                    <p className="text-sm text-[var(--color-text-tertiary)]">{t('trends.noArticles')}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {trendArticles.map((article) => (
+                      <Link
+                        key={article.id}
+                        to={`/article/${article.id}`}
+                        state={{ backgroundLocation: location }}
+                        aria-label={article.title}
+                        className="flex items-start gap-3 p-3.5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/30 hover:shadow-[var(--shadow-card-hover)] transition-all duration-200 group"
+                      >
+                        {article.thumbnail_url && (
+                          <img
+                            src={article.thumbnail_url}
+                            alt=""
+                            width={64}
+                            height={48}
+                            loading="lazy"
+                            className="w-16 h-12 rounded-xl object-cover shrink-0"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <h4 className="text-sm font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
+                            {article.title}
+                          </h4>
+                          <p className="text-[11px] text-[var(--color-text-tertiary)] mt-1 tabular-nums">
+                            {article.source_name}
+                            {article.published_at && (
+                              <> · {new Date(article.published_at).toLocaleDateString()}</>
+                            )}
+                          </p>
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-1" aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* View all in feed */}
+              {trendArticles.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-[var(--color-border)]/60">
+                  <button
+                    onClick={() => navigate('/feeds', { state: { topicFilter: selectedTrend.topic } })}
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border border-dashed border-[var(--color-ai-accent)]/30 !text-sm font-medium text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/5 transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/40"
+                  >
+                    {t('trends.viewAllInFeed')}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </main>
     </div>
   )
 }

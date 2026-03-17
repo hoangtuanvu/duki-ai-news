@@ -50,15 +50,24 @@ interface SourceOption {
   url: string
 }
 
-function timeAgo(dateStr: string) {
+function timeAgo(dateStr: string, t?: (key: string, options?: any) => string) {
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
+  if (t) {
+    if (mins < 1) return t('common.justNow')
+    if (mins < 60) return t('common.minsAgo', { count: mins })
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return t('common.hoursAgo', { count: hours })
+    const days = Math.floor(hours / 24)
+    if (days < 7) return t('common.daysAgo', { count: days })
+  } else {
+    if (mins < 1) return 'just now'
+    if (mins < 60) return `${mins}m ago`
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return `${hours}h ago`
+    const days = Math.floor(hours / 24)
+    if (days < 7) return `${days}d ago`
+  }
   return new Date(dateStr).toLocaleDateString()
 }
 
@@ -133,7 +142,9 @@ export default function FeedPage() {
 
   // Topic filter bar
   const [topicList, setTopicList] = useState<{ name: string; article_count: number }[]>([])
-  const [selectedTopic, setSelectedTopic] = useState<string | null>(null)
+  const [selectedTopic, setSelectedTopic] = useState<string | null>(() => {
+    return (location.state as any)?.topicFilter ?? null
+  })
 
   // Sort & filter (use persisted prefs for anon)
   const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>(() =>
@@ -707,25 +718,25 @@ export default function FeedPage() {
               </button>
               <button
                 onClick={() => { handleFeedback(openMenuArticle, 'more_like_this'); closeMenu() }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-green-500/8 hover:text-green-600 transition-colors group"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-trust-high)]/8 hover:text-[var(--color-trust-high)] transition-colors group"
               >
-                <ThumbsUp className={`w-3.5 h-3.5 shrink-0 ${likedArticleIds.has(openMenuArticle.id) ? 'text-green-500' : 'group-hover:text-green-500'}`} />
+                <ThumbsUp className={`w-3.5 h-3.5 shrink-0 ${likedArticleIds.has(openMenuArticle.id) ? 'text-[var(--color-trust-high)]' : 'group-hover:text-[var(--color-trust-high)]'}`} />
                 {t('feed.moreLikeThis')}
               </button>
               <button
                 onClick={() => { handleFeedback(openMenuArticle, 'less_like_this'); closeMenu() }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-amber-500/8 hover:text-amber-600 transition-colors group"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-trust-low)]/8 hover:text-[var(--color-trust-low)] transition-colors group"
               >
-                <ThumbsDown className="w-3.5 h-3.5 shrink-0 group-hover:text-amber-500" />
+                <ThumbsDown className="w-3.5 h-3.5 shrink-0 group-hover:text-[var(--color-trust-low)]" />
                 {t('feed.lessLikeThis')}
               </button>
             </div>
             <div className="px-2 pb-2 pt-1 border-t border-[var(--color-border)]/60 space-y-0.5">
               <button
                 onClick={() => { handleFeedback(openMenuArticle, 'hide_source'); closeMenu() }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-red-500/8 hover:text-red-500 transition-colors group"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-trust-low)]/8 hover:text-[var(--color-trust-low)] transition-colors group"
               >
-                <Ban className="w-3.5 h-3.5 shrink-0 group-hover:text-red-500" />
+                <Ban className="w-3.5 h-3.5 shrink-0 group-hover:text-[var(--color-trust-low)]" />
                 {t('feed.hideSource')}
               </button>
               <button
@@ -754,10 +765,10 @@ export default function FeedPage() {
       )}
 
       {/* Three-column layout: topics | feed | extras */}
-      <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
+      <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-[var(--color-surface)]">
 
         {/* LEFT: Topics + Filters sidebar — desktop only */}
-        <aside className="w-64 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden">
+        <aside className="w-72 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden">
           {/* My Topics header */}
           <div className="px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)]">
@@ -770,7 +781,7 @@ export default function FeedPage() {
             {/* All topics */}
             <button
               onClick={() => setSelectedTopic(null)}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] transition-all ${!selectedTopic
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${!selectedTopic
                 ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
                 : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
                 }`}
@@ -797,7 +808,7 @@ export default function FeedPage() {
                 <button
                   key={topic.name}
                   onClick={() => setSelectedTopic(selectedTopic === topic.name ? null : topic.name)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] transition-all ${selectedTopic === topic.name
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${selectedTopic === topic.name
                     ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
                     : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
                     }`}
@@ -807,7 +818,7 @@ export default function FeedPage() {
                     <span className="truncate">{t(`topic.${topic.name}`, { defaultValue: topic.name })}</span>
                   </div>
                   {topic.article_count > 0 && (
-                    <span className="text-[10px] font-bold tabular-nums bg-[var(--color-surface-card)] px-1.5 py-0.5 rounded-md shrink-0 ml-2">{topic.article_count}</span>
+                    <span className="!text-[10px] font-bold tabular-nums bg-[var(--color-surface-card)] px-1.5 py-0.5 rounded-md shrink-0 ml-2">{topic.article_count}</span>
                   )}
                 </button>
               )
@@ -850,7 +861,7 @@ export default function FeedPage() {
                 </p>
                 <button
                   onClick={(e) => { e.stopPropagation(); clearAnalyzedHistory() }}
-                  className="p-0.5 rounded text-[var(--color-text-tertiary)] hover:text-red-400 transition-colors shrink-0"
+                  className="p-0.5 rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors shrink-0"
                   title={t('feed.clearHistory')}
                 >
                   <Trash2 className="w-3 h-3" />
@@ -881,7 +892,7 @@ export default function FeedPage() {
                       <Columns3 className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                       <button
                         onClick={(e) => { e.stopPropagation(); removeFromAnalyzedHistory(entry.id) }}
-                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:text-red-400 transition-all shrink-0"
+                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:text-[var(--color-trust-low)] transition-all shrink-0"
                         title={t('feed.removeFromHistory')}
                       >
                         <X className="w-3 h-3" />
@@ -894,7 +905,7 @@ export default function FeedPage() {
           )}
 
           {/* Filters footer */}
-          <div className="px-4 py-3 border-t border-[var(--color-border)]/60 space-y-1.5 shrink-0">
+          {/* <div className="px-4 py-3 border-t border-[var(--color-border)]/60 space-y-1.5 shrink-0">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2">
               {t('feed.filters')}
             </p>
@@ -916,7 +927,7 @@ export default function FeedPage() {
               />
               <span className="text-xs text-[var(--color-text-secondary)]">{t('feed.highTrustOnly')}</span>
             </label>
-          </div>
+          </div> */}
         </aside>
 
         {/* RIGHT: Multi-angle analysis (when topic selected) OR Smart Digest + Daily Goal */}
@@ -970,7 +981,7 @@ export default function FeedPage() {
                   </h3>
                   <p className="text-[11px] text-[var(--color-text-secondary)]">
                     {angleArticle.source_name}
-                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at)}</>}
+                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
                   </p>
                   {angleArticle.trust_score != null && (
                     <div className="mt-2">
@@ -1005,7 +1016,7 @@ export default function FeedPage() {
                           setSelectedAngle(angle)
                           loadAngleSummary(angleArticle.id, angle)
                         }}
-                        className={`flex-1 py-1.5 rounded-md text-[9.5px] font-semibold transition-all min-w-0 truncate ${selectedAngle === angle
+                        className={`flex-1 py-1.5 rounded-md !text-[12px] font-semibold transition-all min-w-0 truncate ${selectedAngle === angle
                           ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
                           : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
                           }`}
@@ -1081,7 +1092,7 @@ export default function FeedPage() {
                               </p>
                               <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
                                 {ra.source_name}
-                                {ra.published_at && <> · {timeAgo(ra.published_at)}</>}
+                                {ra.published_at && <> · {timeAgo(ra.published_at, t)}</>}
                               </p>
                             </div>
                             <ExternalLink className="w-3 h-3 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] shrink-0 mt-0.5 transition-colors" />
@@ -1114,7 +1125,7 @@ export default function FeedPage() {
                   </h3>
                   <p className="text-[11px] text-[var(--color-text-secondary)]">
                     {angleArticle.source_name}
-                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at)}</>}
+                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
                   </p>
                 </div>
                 {/* How-to prompt */}
@@ -1127,10 +1138,10 @@ export default function FeedPage() {
                     <p className="text-xs text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[180px] mx-auto">{t('feed.analyzeFeatureDesc')}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-1 w-full text-left">
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-blue-400 bg-blue-500/8 border border-blue-500/15">{t('feed.angle.summary')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-emerald-400 bg-emerald-500/8 border border-emerald-500/15">{t('feed.angle.context')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-amber-400 bg-amber-500/8 border border-amber-500/15">{t('feed.angle.implications')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-purple-400 bg-purple-500/8 border border-purple-500/15">{t('feed.angle.counterpoint')}</div>
+                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.summary')}</div>
+                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.context')}</div>
+                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.implications')}</div>
+                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.counterpoint')}</div>
                   </div>
                   {user ? (
                     <button
@@ -1166,29 +1177,29 @@ export default function FeedPage() {
                     <p className="text-xs text-[var(--color-text-secondary)] mt-1 max-w-[200px] leading-relaxed">{t('feed.analyzeFeatureDesc')}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 mb-3">
-                    <div className="p-2.5 rounded-xl border bg-blue-500/10 border-blue-500/20">
-                      <div className="flex items-center gap-1.5 mb-1 text-blue-500">
+                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
                         <BookOpen className="w-3.5 h-3.5" />
                         <span className="text-[10px] font-bold">{t('feed.angle.summary')}</span>
                       </div>
                       <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.summary.desc')}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl border bg-emerald-500/10 border-emerald-500/20">
-                      <div className="flex items-center gap-1.5 mb-1 text-emerald-500">
+                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
                         <Newspaper className="w-3.5 h-3.5" />
                         <span className="text-[10px] font-bold">{t('feed.angle.context')}</span>
                       </div>
                       <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.context.desc')}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl border bg-amber-500/10 border-amber-500/20">
-                      <div className="flex items-center gap-1.5 mb-1 text-amber-500">
+                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
                         <TrendingUp className="w-3.5 h-3.5" />
                         <span className="text-[10px] font-bold">{t('feed.angle.implications')}</span>
                       </div>
                       <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.implications.desc')}</p>
                     </div>
-                    <div className="p-2.5 rounded-xl border bg-purple-500/10 border-purple-500/20">
-                      <div className="flex items-center gap-1.5 mb-1 text-purple-500">
+                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
                         <Shield className="w-3.5 h-3.5" />
                         <span className="text-[10px] font-bold">{t('feed.angle.counterpoint')}</span>
                       </div>
@@ -1375,7 +1386,7 @@ export default function FeedPage() {
                           if (isAnon) setLocalSortPref(key, sortOrder)
                         }
                       }}
-                      className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${isActive
+                      className={`inline-flex items-center gap-1 !text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${isActive
                         ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
                         : 'bg-transparent border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
                         }`}
@@ -1395,7 +1406,7 @@ export default function FeedPage() {
                     <select
                       value={filterSource}
                       onChange={(e) => setFilterSource(e.target.value)}
-                      className={`text-xs pl-2.5 pr-6 py-1 rounded-lg border appearance-none cursor-pointer transition-all ${filterSource
+                      className={`!text-xs pl-2.5 pr-6 py-1 rounded-lg border appearance-none cursor-pointer transition-all ${filterSource
                         ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
                         : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface-card)] hover:text-[var(--color-text-secondary)]'
                         }`}
@@ -1418,7 +1429,7 @@ export default function FeedPage() {
                       setSortOrder('desc')
                       if (isAnon) setLocalSortPref('date', 'desc')
                     }}
-                    className="ml-auto text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
+                    className="ml-auto !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
                   >
                     {t('feed.clearFilters')}
                   </button>
@@ -1466,21 +1477,26 @@ export default function FeedPage() {
             )}
 
             {error && (
-              <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
+              <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 border border-[var(--color-trust-low)]/20 p-4 rounded-xl mb-6" role="alert">
                 <AlertTriangle className="w-4 h-4 shrink-0" /> {error}
               </div>
             )}
 
             {loading && articles.length === 0 ? (
-              <div className="space-y-3" aria-busy="true">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
-                    <div className="flex gap-4">
-                      <div className="w-28 h-20 bg-[var(--color-border)] rounded-xl shrink-0 hidden sm:block" />
-                      <div className="flex-1 space-y-2">
-                        <div className="h-3 bg-[var(--color-border)] rounded w-24" />
-                        <div className="h-5 bg-[var(--color-border)] rounded w-3/4" />
-                        <div className="h-4 bg-[var(--color-surface)] rounded w-full" />
+              <div className="space-y-3" aria-busy="true" aria-label="Loading articles">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)]/60 p-4 sm:p-5">
+                    <div className="flex gap-3.5">
+                      <div className="skeleton w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl shrink-0 hidden sm:block" />
+                      <div className="flex-1 space-y-2.5">
+                        <div className="skeleton h-3 rounded w-28" />
+                        <div className="skeleton h-5 rounded w-5/6" />
+                        <div className="skeleton h-3.5 rounded w-full" />
+                        <div className="skeleton h-3.5 rounded w-4/5" />
+                        <div className="flex gap-1.5 mt-1">
+                          <div className="skeleton h-5 w-14 rounded-full" />
+                          <div className="skeleton h-5 w-16 rounded-full" />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1524,7 +1540,7 @@ export default function FeedPage() {
                       data-article-id={article.id}
                       className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-lg' : 'rounded-2xl'} border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
                         ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                        : 'border-[var(--color-border)]/60 hover:border-[var(--color-border-hover)] hover:-translate-y-0.5'
+                        : 'border-[var(--color-border)]/60 hover:border-[var(--color-ai-accent)]/40 hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)]'
                         }`}
                       onClick={selectMode ? () => toggleSelect(article.id) : undefined}
                       style={{
@@ -1605,7 +1621,7 @@ export default function FeedPage() {
                               <span className="text-[var(--color-border-hover)] text-xs">·</span>
                               <span className="text-[10px] text-[var(--color-text-tertiary)] flex items-center gap-0.5">
                                 <Clock className="w-3 h-3" />
-                                {article.published_at ? timeAgo(article.published_at) : timeAgo(article.ingested_at)}
+                                {article.published_at ? timeAgo(article.published_at, t) : timeAgo(article.ingested_at, t)}
                               </span>
                               {article.reading_time_minutes != null && (
                                 <>
@@ -1682,7 +1698,7 @@ export default function FeedPage() {
                                   markAnalyzeUsed()
                                   addToAnalyzedHistory(article)
                                 }}
-                                className="hidden xl:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/12 to-indigo-500/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/25 shadow-sm hover:border-[var(--color-ai-accent)]/45 hover:from-[var(--color-ai-accent)]/20 hover:to-indigo-500/14 hover:shadow-md transition-all duration-200 tracking-wide group"
+                                className="hidden xl:inline-flex items-center gap-1.5 !text-xs font-semibold px-3 py-1.5 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/12 to-indigo-500/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/25 shadow-sm hover:border-[var(--color-ai-accent)]/45 hover:from-[var(--color-ai-accent)]/20 hover:to-indigo-500/14 hover:shadow-md transition-all duration-200 tracking-wide group"
                                 title={t('feed.analyzeArticle')}
                               >
                                 <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />

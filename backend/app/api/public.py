@@ -2,7 +2,8 @@
 
 from typing import Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, cast, literal
 from sqlalchemy.dialects.postgresql import JSONB
@@ -266,6 +267,132 @@ async def get_trending(
         )
 
     return {"articles": articles}
+
+
+@router.get("/articles/{article_id}/summary")
+async def get_public_article_summary(
+    request: Request,
+    article_id: UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the AI summary (summary angle) for a public article.
+
+    Used by the guest trial feature — no authentication required.
+    Only the 'summary' angle is served; all other angles require login.
+
+    - Returns a stored summary immediately if available.
+    - If not stored, generates one on-demand using the article plaintext.
+    - IP-based rate limit: 10 generations per day per IP (backend backstop
+      on top of the client-side 3/day localStorage limit).
+    """
+    from app.services.seen_service import get_redis
+    from app.services import ai_service
+
+    # Verify article exists and belongs to a global (non-user-owned) source
+    article_result = await db.execute(
+        select(Article)
+        .join(Source, Article.source_id == Source.id)
+        .where(
+            Article.id == article_id,
+            Article.is_deleted == False,
+            Source.user_id == None,
+        )
+    )
+    article = article_result.scalar_one_or_none()
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    # Try to return a stored summary first (fast path)
+    summary_result = await db.execute(
+        select(Summary.text, Summary.model, Summary.confidence).where(
+            Summary.article_id == article_id,
+            Summary.angle == SummaryAngle.SUMMARY,
+        )
+    )
+    row = summary_result.one_or_none()
+    if row:
+        text, model, confidence = row
+        return {
+            "article_id": str(article_id),
+            "angle": "summary",
+            "text": text,
+            "model": model,
+            "confidence": confidence,
+            "cached": True,
+        }
+
+    # No stored summary — generate on-demand with IP rate limiting
+    if not article.plaintext or len(article.plaintext.strip()) < 100:
+        raise HTTPException(
+            status_code=404,
+            detail="Article content not yet available for summarization",
+        )
+
+    # ── IP rate limit ──────────────────────────────────────────────────────
+    # 10 on-demand generations per day per IP (backend backstop).
+    # The client-side localStorage limit is 3/day, but this prevents API abuse.
+    client_ip = (
+        request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        or request.headers.get("X-Real-IP", "")
+        or (request.client.host if request.client else "unknown")
+    )
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rate_key = f"guest_summary_gen:{client_ip}:{today}"
+    DAILY_LIMIT = 10
+
+    try:
+        r = await get_redis()
+        current = await r.incr(rate_key)
+        if current == 1:
+            # New key — set 25-hour TTL to guarantee it expires by next day
+            await r.expire(rate_key, 90000)
+        if current > DAILY_LIMIT:
+            raise HTTPException(
+                status_code=429,
+                detail="Daily guest summary limit reached. Sign up for unlimited access.",
+                headers={"Retry-After": "86400"},
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        # Redis unavailable — allow the request rather than blocking users
+        pass
+
+    # ── Generate summary ───────────────────────────────────────────────────
+    result = await ai_service.multi_angle_summary(
+        article.plaintext, SummaryAngle.SUMMARY, language="en"
+    )
+    if not result:
+        raise HTTPException(
+            status_code=503, detail="AI summary temporarily unavailable"
+        )
+
+    summary_text, _ = result
+
+    # Persist so subsequent requests hit the fast path
+    new_summary = Summary(
+        article_id=article_id,
+        angle=SummaryAngle.SUMMARY,
+        language="en",
+        text=summary_text,
+        model="on-demand",
+        confidence=None,
+    )
+    db.add(new_summary)
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        # Non-fatal — still return the generated text
+
+    return {
+        "article_id": str(article_id),
+        "angle": "summary",
+        "text": summary_text,
+        "model": "on-demand",
+        "confidence": None,
+        "cached": False,
+    }
 
 
 @router.get("/sources")

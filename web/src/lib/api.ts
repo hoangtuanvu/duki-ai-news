@@ -665,7 +665,9 @@ async function publicApi(path: string): Promise<any> {
   })
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail || `API error: ${res.status}`)
+    const err: any = new Error(body.detail || `API error: ${res.status}`)
+    err.status = res.status
+    throw err
   }
   return res.json()
 }
@@ -694,6 +696,15 @@ export async function getPublicTrending(limit = 10) {
 
 export async function getPublicSources() {
   return publicApi('/api/v1/public/sources')
+}
+
+/**
+ * Fetch the stored AI summary (summary angle) for a public article.
+ * Used by the guest trial feature — no authentication required.
+ * Returns 404 if no stored summary exists yet.
+ */
+export async function getPublicArticleSummary(articleId: string) {
+  return publicApi(`/api/v1/public/articles/${encodeURIComponent(articleId)}/summary`)
 }
 
 export async function checkEmbed(url: string): Promise<{ allowed: boolean }> {
@@ -901,4 +912,42 @@ export async function getTopicSummaryStream(
 
 export async function getDashboardStats() {
   return api('/api/v1/dashboard/stats')
+}
+
+// ── Reasoning Agent ──────────────────────────────────────────────────
+
+export async function createAnalysisJob(
+  urls: string[], articleIds: string[], prompt?: string, language = 'en',
+  topic?: string, template?: string,
+) {
+  return api('/api/v1/reasoning/analyze', {
+    method: 'POST',
+    body: JSON.stringify({ urls, article_ids: articleIds, prompt, language, topic, template }),
+  })
+}
+
+export async function getAnalysisJobs(limit = 20, offset = 0, status?: string) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (status) params.set('status', status)
+  return api(`/api/v1/reasoning/jobs?${params}`)
+}
+
+export async function getAnalysisJob(jobId: string) {
+  return api(`/api/v1/reasoning/jobs/${jobId}`)
+}
+
+export async function retryAnalysisJob(jobId: string) {
+  return api(`/api/v1/reasoning/jobs/${jobId}/retry`, { method: 'POST' })
+}
+
+export async function exportAnalysisJob(jobId: string) {
+  return api(`/api/v1/reasoning/jobs/${jobId}/export`)
+}
+
+export async function deleteAnalysisJob(jobId: string) {
+  return api(`/api/v1/reasoning/jobs/${jobId}`, { method: 'DELETE' })
+}
+
+export async function getAnalysisTemplates() {
+  return api('/api/v1/reasoning/templates')
 }

@@ -1,11 +1,14 @@
-import { useState, useEffect, useRef, FormEvent } from 'react'
+import { useState, useEffect, useRef, FormEvent, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, Link } from 'react-router-dom'
 import { generateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob } from '../../lib/api'
+import { useAuthStore } from '../../store/authStore'
 import Markdown from 'react-markdown'
 import {
   Sparkles, Loader2, PenTool,
   AlertCircle, ChevronDown, ChevronUp, Newspaper, TrendingUp,
-  Globe, Lightbulb, History, Edit3, Eye, Copy, Check, Search, X, Bookmark, Trash2
+  Globe, Lightbulb, History, Edit3, Eye, Copy, Check, Search, X, Bookmark, Trash2,
+  Download, RotateCcw, Clock, FileText, PanelLeftClose, PanelLeftOpen, Zap, ArrowRight, ShieldCheck, FileEdit, Link as LinkIcon
 } from 'lucide-react'
 
 interface GenerationJob {
@@ -22,20 +25,33 @@ interface GenerationJob {
 }
 
 const PROMPT_TEMPLATES = [
-  { icon: Newspaper, labelKey: 'newsforge.tplBreaking', promptDescKey: 'newsforge.tplBreakingDesc', promptTextKey: 'newsforge.tplBreakingPrompt' },
-  { icon: TrendingUp, labelKey: 'newsforge.tplAnalysis', promptDescKey: 'newsforge.tplAnalysisDesc', promptTextKey: 'newsforge.tplAnalysisPrompt' },
-  { icon: Globe, labelKey: 'newsforge.tplRoundup', promptDescKey: 'newsforge.tplRoundupDesc', promptTextKey: 'newsforge.tplRoundupPrompt' },
-  { icon: Lightbulb, labelKey: 'newsforge.tplOpinion', promptDescKey: 'newsforge.tplOpinionDesc', promptTextKey: 'newsforge.tplOpinionPrompt' },
+  { icon: Newspaper, color: 'text-sky-500', bg: 'bg-sky-500/10 group-hover:bg-sky-500/18', labelKey: 'newsforge.tplBreaking', promptDescKey: 'newsforge.tplBreakingDesc', promptTextKey: 'newsforge.tplBreakingPrompt' },
+  { icon: TrendingUp, color: 'text-violet-500', bg: 'bg-violet-500/10 group-hover:bg-violet-500/18', labelKey: 'newsforge.tplAnalysis', promptDescKey: 'newsforge.tplAnalysisDesc', promptTextKey: 'newsforge.tplAnalysisPrompt' },
+  { icon: Globe, color: 'text-emerald-500', bg: 'bg-emerald-500/10 group-hover:bg-emerald-500/18', labelKey: 'newsforge.tplRoundup', promptDescKey: 'newsforge.tplRoundupDesc', promptTextKey: 'newsforge.tplRoundupPrompt' },
+  { icon: Lightbulb, color: 'text-amber-500', bg: 'bg-amber-500/10 group-hover:bg-amber-500/18', labelKey: 'newsforge.tplOpinion', promptDescKey: 'newsforge.tplOpinionDesc', promptTextKey: 'newsforge.tplOpinionPrompt' },
 ]
+
+function countWords(text: string): number {
+  return text.trim() ? text.trim().split(/\s+/).length : 0
+}
+
+function estimateReadTime(text: string): number {
+  return Math.max(1, Math.ceil(countWords(text) / 200))
+}
 
 export default function NewsForgePage() {
   const { t } = useTranslation()
-  const [prompt, setPrompt] = useState('')
+  const location = useLocation()
+  const user = useAuthStore((s) => s.user)
+  const [prompt, setPrompt] = useState(() => {
+    const ins = (location.state as any)?.fromInsights
+    if (!ins?.summary) return ''
+    const topicPart = ins.topic ? `"${ins.topic}" — ` : ''
+    return `${topicPart}${ins.summary}`.slice(0, 800)
+  })
   const [selectedArticles, setSelectedArticles] = useState<{ id: string; title: string; source_name?: string }[]>([])
   const [articleSearch, setArticleSearch] = useState('')
-  const [showResults, setShowResults] = useState(false)
   const [allBookmarks, setAllBookmarks] = useState<{ id: string; title: string; source_name?: string }[]>([])
-  const searchRef = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(false)
   const [job, setJob] = useState<GenerationJob | null>(null)
   const [error, setError] = useState('')
@@ -58,7 +74,7 @@ export default function NewsForgePage() {
       .then((data: any) => setAllBookmarks(
         (data.articles || []).map((a: any) => ({ id: a.id, title: a.title, source_name: a.source_name }))
       ))
-      .catch(() => {})
+      .catch(() => { })
   }, [])
 
   const handleGenerate = async (e: FormEvent) => {
@@ -72,8 +88,7 @@ export default function NewsForgePage() {
       const result = await generateDraft(prompt, ids.length > 0 ? ids : undefined)
       setJob(result)
       setPolling(true)
-      // Refresh history
-      listGenerationJobs(10).then(setHistory).catch(() => { })
+      listGenerationJobs(20).then(setHistory).catch(() => { })
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -99,24 +114,14 @@ export default function NewsForgePage() {
     return () => clearInterval(timer)
   }, [polling, job])
 
-  // Close search results on click outside
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) setShowResults(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [])
-
-  const addArticle = (article: { id: string; title: string; source_name?: string }) => {
+  const addArticle = useCallback((article: { id: string; title: string; source_name?: string }) => {
     setSelectedArticles((prev) => [...prev, article])
     setArticleSearch('')
-    setShowResults(false)
-  }
+  }, [])
 
-  const removeArticle = (id: string) => {
+  const removeArticle = useCallback((id: string) => {
     setSelectedArticles((prev) => prev.filter((a) => a.id !== id))
-  }
+  }, [])
 
   const handleNewDraft = () => {
     setJob(null)
@@ -134,22 +139,33 @@ export default function NewsForgePage() {
     }).catch(() => { })
   }
 
+  const handleDownloadDraft = () => {
+    const text = editMode ? editedDraft : (job?.draft || '')
+    const blob = new Blob([text], { type: 'text/markdown' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `newsforge-draft-${Date.now()}.md`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   const handleDeleteJob = async (jobId: string, e: React.MouseEvent) => {
     e.stopPropagation()
     try {
       await deleteGenerationJob(jobId)
       setHistory((prev) => prev.filter((h) => h.id !== jobId))
       if (job?.id === jobId) setJob(null)
-    } catch {}
+    } catch { }
   }
 
   const statusConfig: Record<string, { labelKey: string; color: string }> = {
-    pending:   { labelKey: 'newsforge.statusPending',  color: 'text-[var(--color-trust-mid)] bg-[var(--color-trust-mid)]/8' },
-    generated: { labelKey: 'newsforge.statusDraft',    color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8' },
-    in_review: { labelKey: 'newsforge.statusDraft',    color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8' },
-    approved:  { labelKey: 'newsforge.statusDraft',    color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8' },
-    published: { labelKey: 'newsforge.statusDraft',    color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8' },
-    rejected:  { labelKey: 'newsforge.statusDiscarded', color: 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]' },
+    pending: { labelKey: 'newsforge.statusPending', color: 'text-[var(--color-trust-mid)] bg-[var(--color-trust-mid)]/10' },
+    generated: { labelKey: 'newsforge.statusDraft', color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/10' },
+    in_review: { labelKey: 'newsforge.statusInReview', color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/10' },
+    approved: { labelKey: 'newsforge.statusApproved', color: 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10' },
+    published: { labelKey: 'newsforge.statusPublished', 'color': 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10' },
+    rejected: { labelKey: 'newsforge.statusDiscarded', color: 'text-[var(--color-text-tertiary)] bg-[var(--color-surface-dark)]' },
   }
 
   const formatDate = (dateStr: string) => {
@@ -164,312 +180,623 @@ export default function NewsForgePage() {
     return d.toLocaleDateString()
   }
 
-  // Bookmarks filtered by search query (instant, client-side)
   const pickerItems = allBookmarks.filter(
     (b) =>
       !selectedArticles.some((s) => s.id === b.id) &&
       (!articleSearch.trim() || b.title.toLowerCase().includes(articleSearch.trim().toLowerCase()))
   )
 
-  return (
-    <div className="max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="mb-8">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('newsforge.title')}</h1>
-            <p className="text-sm text-[var(--color-text-tertiary)] mt-1">
-              {t('newsforge.subtitle')}
+  const draftText = editMode ? editedDraft : (job?.draft || '')
+  const draftWords = countWords(draftText)
+  const draftReadTime = estimateReadTime(draftText)
+  const promptCharCount = prompt.length
+  const hasOutput = !!(job && (job.status !== 'pending' || loading))
+
+  // ── Guest gate ─────────────────────────────────────────────
+  if (!user) {
+    const FEATURES = [
+      { icon: <Zap className="w-4 h-4" />, label: t('guestGate.newsforge.f1') },
+      { icon: <LinkIcon className="w-4 h-4" />, label: t('guestGate.newsforge.f2') },
+      { icon: <ShieldCheck className="w-4 h-4" />, label: t('guestGate.newsforge.f3') },
+      { icon: <FileEdit className="w-4 h-4" />, label: t('guestGate.newsforge.f4') },
+    ]
+    const TEMPLATES_PREVIEW = [
+      { icon: Newspaper, label: t('newsforge.tplBreaking'), color: 'text-sky-500', bg: 'bg-sky-500/10' },
+      { icon: TrendingUp, label: t('newsforge.tplAnalysis'), color: 'text-violet-500', bg: 'bg-violet-500/10' },
+      { icon: Globe, label: t('newsforge.tplRoundup'), color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
+    ]
+    return (
+      <div className="min-h-screen">
+        {/* Page header */}
+        <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)]">
+          <div className="max-w-screen-xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center shrink-0">
+              <PenTool className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{t('nav.newsforge')}</h1>
+              <p className="text-[11px] text-[var(--color-text-tertiary)]">{t('guestGate.newsforge.badge')}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Gate content */}
+        <div className="max-w-2xl mx-auto px-4 py-12 sm:py-20">
+          <div className="text-center mb-10">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center mx-auto mb-4 shadow-xl" style={{ boxShadow: '0 8px 32px -8px rgba(124,58,237,0.45)' }}>
+              <PenTool className="w-8 h-8 text-white" />
+            </div>
+            <h2 className="text-2xl font-bold text-[var(--color-text-primary)] mb-3" style={{ fontFamily: 'var(--font-display)' }}>
+              {t('guestGate.newsforge.title')}
+            </h2>
+            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-md mx-auto">
+              {t('guestGate.newsforge.desc')}
             </p>
           </div>
-          {history.length > 0 && (
-            <button
-              onClick={() => setShowHistory(!showHistory)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl hover:bg-[var(--color-surface-card)] transition-colors"
-            >
-              <History className="w-3.5 h-3.5" />
-              {t('newsforge.history')} ({history.length})
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Quick-start templates */}
-      {!job && !loading && (
-        <div className="grid grid-cols-2 gap-3 mb-6">
-          {PROMPT_TEMPLATES.map((tpl, i) => (
-            <button
-              key={i}
-              onClick={() => setPrompt(t(tpl.promptTextKey))}
-              className="flex items-start gap-3 p-4 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.02] transition-all text-left group"
-            >
-              <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)]/8 flex items-center justify-center shrink-0 group-hover:bg-[var(--color-ai-accent)]/15 transition-colors">
-                <tpl.icon className="w-4 h-4 text-[var(--color-ai-accent)]" />
+          {/* Blurred compose-form preview */}
+          <div className="relative mb-8 rounded-2xl overflow-hidden border border-[var(--color-border)] select-none pointer-events-none">
+            <div className="absolute inset-0 z-10 flex items-center justify-center backdrop-blur-sm bg-[var(--color-surface)]/60 rounded-2xl">
+              <div className="flex items-center gap-2 px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full shadow-md">
+                <Sparkles className="w-4 h-4 text-violet-500" />
+                <span className="text-sm font-medium text-[var(--color-text-secondary)]">{t('guestGate.previewLocked')}</span>
               </div>
-              <div>
-                <span className="text-sm font-medium text-[var(--color-text-primary)]">{t(tpl.labelKey)}</span>
-                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 line-clamp-1">{t(tpl.promptDescKey)}</p>
+            </div>
+            <div className="p-5 space-y-3 bg-[var(--color-surface-card)]">
+              <div className="h-20 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] opacity-60" />
+              <div className="flex gap-2 flex-wrap">
+                {TEMPLATES_PREVIEW.map((tpl, i) => {
+                  const Icon = tpl.icon
+                  return (
+                    <div key={i} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium opacity-50 ${tpl.bg} ${tpl.color}`}>
+                      <Icon className="w-3.5 h-3.5" />
+                      {tpl.label}
+                    </div>
+                  )
+                })}
               </div>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Compose form */}
-      <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
-        <div className="flex items-center gap-2 mb-5">
-          <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)] flex items-center justify-center">
-            <span className="text-xs font-bold text-white">1</span>
+              <div className="h-9 rounded-xl bg-gradient-to-r from-violet-500/40 to-purple-600/40 opacity-60" />
+            </div>
           </div>
-          <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('newsforge.define')}</span>
-        </div>
-        <form onSubmit={handleGenerate} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('newsforge.promptLabel')}</label>
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              required
-              rows={3}
-              className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent resize-none transition-shadow"
-              placeholder={t('newsforge.promptPlaceholder')}
-              style={{ lineHeight: '1.6' }}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
-              {t('newsforge.sourceIds')}
-            </label>
-            {/* Selected articles chips */}
-            {selectedArticles.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {selectedArticles.map((a) => (
-                  <span key={a.id} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 rounded-lg max-w-[280px]">
-                    <span className="truncate">{a.title}</span>
-                    <button onClick={() => removeArticle(a.id)} className="shrink-0 hover:text-[var(--color-trust-low)] transition-colors" aria-label="Remove">
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            {/* Bookmark picker: instant client-side filter */}
-            <div className="relative" ref={searchRef}>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
-                <input
-                  type="text"
-                  value={articleSearch}
-                  onChange={(e) => { setArticleSearch(e.target.value); setShowResults(true) }}
-                  onFocus={() => setShowResults(true)}
-                  className="w-full pl-8 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                  placeholder={t('newsforge.searchBookmarks')}
-                />
-              </div>
 
-              {showResults && (
-                <div className="absolute z-50 left-0 right-0 top-full mt-1 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl shadow-lg max-h-[280px] overflow-y-auto">
-                  {allBookmarks.length === 0 ? (
-                    <p className="px-3.5 py-4 text-xs text-[var(--color-text-tertiary)] text-center">{t('newsforge.noBookmarks')}</p>
-                  ) : pickerItems.length > 0 ? (
-                    <>
-                      <div className="flex items-center gap-1.5 px-3.5 pt-2.5 pb-1">
-                        <Bookmark className="w-3 h-3 text-[var(--color-ai-accent)]" />
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">{t('newsforge.sectionBookmarks')}</span>
-                      </div>
-                      {pickerItems.map((b) => (
-                        <button
-                          key={b.id}
-                          onMouseDown={(e) => { e.preventDefault(); addArticle(b) }}
-                          className="w-full text-left px-3.5 py-2.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors border-t border-[var(--color-border)] first:border-t-0"
-                        >
-                          <span className="line-clamp-1">{b.title}</span>
-                          {b.source_name && <span className="block text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{b.source_name}</span>}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
-                    <p className="px-3.5 py-3 text-xs text-[var(--color-text-tertiary)] text-center">{t('newsforge.noResults')}</p>
-                  )}
+          {/* Feature grid */}
+          <div className="grid grid-cols-2 gap-3 mb-8">
+            {FEATURES.map((feat, i) => (
+              <div key={i} className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
+                <div className="w-8 h-8 rounded-lg bg-violet-500/10 text-violet-500 flex items-center justify-center shrink-0">
+                  {feat.icon}
                 </div>
-              )}
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={loading || !prompt.trim()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {loading ? t('newsforge.generating') : t('newsforge.generate')}
-          </button>
-        </form>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 dark:bg-red-950/20 border border-red-100 dark:border-red-900/30 p-4 rounded-xl mb-6" role="alert">
-          <AlertCircle className="w-4 h-4 shrink-0" /> {error}
-        </div>
-      )}
-
-      {/* Result card */}
-      {job && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)] flex items-center justify-center">
-                <span className="text-xs font-bold text-white">2</span>
-              </div>
-              <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('newsforge.review')}</span>
-            </div>
-            <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusConfig[job.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'}`}>
-              {t(statusConfig[job.status]?.labelKey || job.status)}
-            </span>
-          </div>
-
-          {job.status === 'pending' && (
-            <div className="flex flex-col items-center gap-3 py-12">
-              <Loader2 className="w-6 h-6 text-[var(--color-ai-accent)] animate-spin" />
-              <p className="text-sm text-[var(--color-text-tertiary)]">{t('newsforge.generating')}</p>
-            </div>
-          )}
-
-          {job.draft && (
-            <div className="mb-5">
-              {/* Draft toolbar */}
-              <div className="flex items-center justify-end gap-1.5 mb-3">
-                <button
-                  onClick={() => {
-                    if (!editMode) setEditedDraft(job.draft || '')
-                    setEditMode(!editMode)
-                  }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg transition-colors ${editMode ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]'}`}
-                >
-                  {editMode ? <Eye className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
-                  {editMode ? t('newsforge.preview') : t('newsforge.edit')}
-                </button>
-                <button
-                  onClick={handleCopyDraft}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
-                >
-                  {copied ? <Check className="w-3 h-3 text-[var(--color-trust-high)]" /> : <Copy className="w-3 h-3" />}
-                  {copied ? t('article.copied') : t('article.copy')}
-                </button>
-              </div>
-
-              {editMode ? (
-                <textarea
-                  value={editedDraft}
-                  onChange={(e) => setEditedDraft(e.target.value)}
-                  rows={16}
-                  className="w-full px-4 py-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent resize-y transition-shadow"
-                  style={{ lineHeight: '1.7', fontFamily: 'var(--font-mono, monospace)' }}
-                />
-              ) : (
-                <div
-                  className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_p]:leading-[1.7] [&_li]:leading-[1.7] [&_a]:text-[var(--color-ai-accent)] [&_blockquote]:border-l-[var(--color-ai-accent)] [&_blockquote]:text-[var(--color-text-secondary)]"
-                  style={{ fontFamily: 'var(--font-sans)' }}
-                >
-                  <Markdown>{job.draft}</Markdown>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* AI watermark */}
-          {job.ai_watermark && (
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 px-3 py-1.5 rounded-lg mb-4" aria-label="AI-generated content">
-              <Sparkles className="w-3.5 h-3.5" /> {t('newsforge.watermark')}
-            </div>
-          )}
-
-          {/* Provenance panel */}
-          {(job.model || job.temperature != null) && (
-            <div className="mb-4">
-              <button
-                onClick={() => setShowProvenance(!showProvenance)}
-                className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors min-h-[36px]"
-                aria-expanded={showProvenance}
-              >
-                {t('newsforge.provenance')}
-                {showProvenance ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              </button>
-              {showProvenance && (
-                <div className="mt-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4 space-y-1.5">
-                  {job.model && <p className="text-xs text-[var(--color-text-secondary)]"><strong>{t('newsforge.model')}:</strong> {job.model}</p>}
-                  {job.temperature != null && <p className="text-xs text-[var(--color-text-secondary)]"><strong>{t('newsforge.temperature')}:</strong> {job.temperature}</p>}
-                  {job.source_article_ids && job.source_article_ids.length > 0 && (
-                    <p className="text-xs text-[var(--color-text-secondary)]"><strong>{t('newsforge.sourceArticles')}:</strong> {job.source_article_ids.length}</p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex items-center gap-2 pt-5 border-t border-[var(--color-surface)]">
-            {job.draft && (
-              <button
-                onClick={handleNewDraft}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl hover:bg-[var(--color-surface-card)] transition-colors duration-150 min-h-[44px]"
-              >
-                <Sparkles className="w-4 h-4" /> {t('newsforge.newDraft')}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* History panel */}
-      {showHistory && history.length > 0 && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 mb-6">
-          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4 flex items-center gap-2">
-            <History className="w-4 h-4 text-[var(--color-text-tertiary)]" />
-            {t('newsforge.myDrafts')}
-          </h3>
-          <div className="space-y-2">
-            {history.map((h) => (
-              <div
-                key={h.id}
-                className={`flex items-center justify-between p-3 rounded-xl transition-colors ${job?.id === h.id ? 'bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20' : 'hover:bg-[var(--color-surface)] border border-transparent'}`}
-              >
-                <button
-                  onClick={() => { setJob(h); setShowHistory(false); setEditMode(false) }}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <p className="text-sm text-[var(--color-text-primary)] truncate">{h.prompt}</p>
-                  <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{formatDate(h.created_at)}</p>
-                </button>
-                <div className="flex items-center gap-1.5 shrink-0 ml-3">
-                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${statusConfig[h.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'}`}>
-                    {t(statusConfig[h.status]?.labelKey || h.status)}
-                  </span>
-                  <button
-                    onClick={(e) => handleDeleteJob(h.id, e)}
-                    className="p-1 rounded-md text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
-                    title={t('common.delete')}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed pt-0.5">{feat.label}</p>
               </div>
             ))}
           </div>
-        </div>
-      )}
 
-      {/* Empty state */}
-      {!job && !loading && (
-        <div className="text-center py-16">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
-            <PenTool className="w-8 h-8 text-[var(--color-ai-accent)]" />
+          {/* CTA */}
+          <div className="space-y-3 text-center">
+            <Link
+              to="/login"
+              state={{ mode: 'register' }}
+              className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 text-white text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-lg"
+              style={{ boxShadow: '0 4px 20px -4px rgba(124,58,237,0.45)' }}
+            >
+              {t('guestTrial.signUpFree')}
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <p className="text-xs text-[var(--color-text-tertiary)]">{t('guestGate.noCard')}</p>
+            <p className="text-xs text-[var(--color-text-tertiary)]">
+              {t('guestTrial.alreadyHave')}{' '}
+              <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline font-medium cursor-pointer">
+                {t('nav.signin')}
+              </Link>
+            </p>
           </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('newsforge.noActive')}</h3>
-          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto">
-            {t('newsforge.noActiveDesc')}
-          </p>
         </div>
-      )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen">
+      {/* ── Page Header ───────────────────────────────────────── */}
+      <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)] sticky top-0 z-20">
+        <div className="max-w-screen-xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Icon badge */}
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+              style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.18) 0%, rgba(67,56,202,0.10) 100%)', boxShadow: '0 2px 10px -3px rgba(99,102,241,0.25)' }}
+            >
+              <PenTool className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{t('newsforge.title')}</h1>
+              <p className="text-[11px] text-[var(--color-text-tertiary)] hidden sm:block truncate">{t('newsforge.subtitle')}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* History toggle */}
+            <button
+              onClick={() => setShowHistory(!showHistory)}
+              aria-label={t('newsforge.history')}
+              aria-pressed={showHistory}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-all duration-150 min-h-[36px] cursor-pointer ${showHistory
+                  ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border-[var(--color-ai-accent)]/25'
+                  : 'text-[var(--color-text-secondary)] bg-[var(--color-surface)] border-[var(--color-border)] hover:bg-[var(--color-surface-dark)] hover:border-[var(--color-border-hover)]'
+                }`}
+            >
+              {showHistory ? <PanelLeftClose className="w-3.5 h-3.5" /> : <PanelLeftOpen className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{t('newsforge.history')}</span>
+              {!historyLoading && history.length > 0 && (
+                <span className="inline-flex items-center justify-center w-4 h-4 text-[10px] font-bold rounded-full bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]">
+                  {history.length > 9 ? '9+' : history.length}
+                </span>
+              )}
+            </button>
+
+            {/* New draft button (visible when a job is active) */}
+            {job && (
+              <button
+                onClick={handleNewDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-surface-dark)] transition-colors min-h-[36px] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t('newsforge.newDraft')}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Main Layout ───────────────────────────────────────── */}
+      <div className="max-w-screen-xl mx-auto">
+        <div className="flex min-h-[calc(100vh-3.5rem)]">
+
+          {/* ── History Sidebar ──────────────────────────────── */}
+          {showHistory && (
+            <aside
+              className="w-64 xl:w-72 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] flex flex-col overflow-hidden"
+              style={{ position: 'sticky', top: '3.5rem', height: 'calc(100vh - 3.5rem)' }}
+            >
+              <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <History className="w-3.5 h-3.5 text-[var(--color-text-tertiary)]" />
+                  <span className="text-xs font-semibold text-[var(--color-text-primary)]">{t('newsforge.myDrafts')}</span>
+                </div>
+                <span className="text-[10px] text-[var(--color-text-tertiary)]">{history.length}</span>
+              </div>
+              <div className="flex-1 overflow-y-auto py-1">
+                {historyLoading ? (
+                  <div className="flex items-center justify-center py-8">
+                    <Loader2 className="w-4 h-4 text-[var(--color-ai-accent)] animate-spin" />
+                  </div>
+                ) : history.length === 0 ? (
+                  <div className="px-4 py-8 text-center">
+                    <FileText className="w-6 h-6 text-[var(--color-text-tertiary)] mx-auto mb-2 opacity-50" />
+                    <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noActive')}</p>
+                  </div>
+                ) : (
+                  history.map((h) => (
+                    <div
+                      key={h.id}
+                      className={`group mx-2 my-0.5 rounded-lg transition-colors ${job?.id === h.id
+                          ? 'bg-[var(--color-ai-accent)]/8 ring-1 ring-[var(--color-ai-accent)]/20'
+                          : 'hover:bg-[var(--color-surface)]'
+                        }`}
+                    >
+                      <div className="flex items-start gap-1 px-2 py-2.5">
+                        <button
+                          onClick={() => { setJob(h); setEditMode(false) }}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 leading-snug">{h.prompt}</p>
+                          <div className="flex items-center gap-1.5 mt-1.5">
+                            <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${statusConfig[h.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface-dark)]'}`}>
+                              {t(statusConfig[h.status]?.labelKey || h.status)}
+                            </span>
+                            <span className="text-[10px] text-[var(--color-text-tertiary)]">{formatDate(h.created_at)}</span>
+                          </div>
+                        </button>
+                        <button
+                          onClick={(e) => handleDeleteJob(h.id, e)}
+                          className="shrink-0 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 cursor-pointer"
+                          title={t('common.delete')}
+                          aria-label={t('common.delete')}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </aside>
+          )}
+
+          {/* ── Center: Compose + Output ─────────────────────── */}
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row">
+
+            {/* Compose panel */}
+            <div className={`lg:border-r border-[var(--color-border)] ${hasOutput ? 'lg:w-[44%]' : 'w-full max-w-2xl mx-auto'} px-4 sm:px-6 py-6 flex flex-col gap-5`}>
+
+              {/* Templates */}
+              {!job && !loading && (
+                <section>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-3">{t('newsforge.quickStart')}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {PROMPT_TEMPLATES.map((tpl, i) => (
+                      <button
+                        key={i}
+                        onClick={() => setPrompt(t(tpl.promptTextKey))}
+                        className="group flex items-start gap-2.5 p-3 bg-[var(--color-surface)] border border-[var(--color-border)]/70 rounded-xl hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/[0.03] transition-all duration-150 text-left cursor-pointer"
+                      >
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 transition-colors ${tpl.bg}`}>
+                          <tpl.icon className={`w-3.5 h-3.5 ${tpl.color}`} />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-[var(--color-text-primary)] block leading-snug">{t(tpl.labelKey)}</span>
+                          <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5 line-clamp-2 leading-snug">{t(tpl.promptDescKey)}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Compose form */}
+              <section className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
+                {/* Section label */}
+                <div className="px-5 py-3.5 border-b border-[var(--color-border)] flex items-center gap-2">
+                  <div className="w-5 h-5 rounded-full bg-[var(--color-ai-accent)] flex items-center justify-center shrink-0">
+                    <span className="text-[10px] font-bold text-white leading-none">1</span>
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--color-text-primary)]">{t('newsforge.define')}</span>
+                </div>
+
+                <form onSubmit={handleGenerate} className="p-5 space-y-4">
+                  {/* Prompt textarea */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-xs font-medium text-[var(--color-text-secondary)]">{t('newsforge.promptLabel')}</label>
+                      <span
+                        className={`text-[10px] tabular-nums transition-colors ${promptCharCount > 700 ? 'text-[var(--color-trust-mid)]' : 'text-[var(--color-text-tertiary)]'}`}
+                        aria-live="polite"
+                      >
+                        {promptCharCount} / 800
+                      </span>
+                    </div>
+                    <textarea
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value.slice(0, 800))}
+                      required
+                      rows={4}
+                      className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 focus:border-[var(--color-ai-accent)]/50 resize-none transition-shadow"
+                      placeholder={t('newsforge.promptPlaceholder')}
+                      style={{ lineHeight: '1.65' }}
+                    />
+                  </div>
+
+                  {/* Source bookmarks picker */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Bookmark className="w-3 h-3 text-[var(--color-text-tertiary)]" />
+                        <label className="text-xs font-medium text-[var(--color-text-secondary)]">{t('newsforge.sourceIds')}</label>
+                      </div>
+                      {allBookmarks.length > 0 && (
+                        <span className="text-[10px] text-[var(--color-text-tertiary)]">
+                          {t('newsforge.bookmarkCount', { count: allBookmarks.length })}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Selected chips */}
+                    {selectedArticles.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {selectedArticles.map((a) => (
+                          <span
+                            key={a.id}
+                            className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 text-[11px] font-medium bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 rounded-lg max-w-[240px]"
+                          >
+                            <span className="truncate">{a.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeArticle(a.id)}
+                              className="shrink-0 w-4 h-4 flex items-center justify-center rounded hover:bg-[var(--color-trust-low)]/15 hover:text-[var(--color-trust-low)] transition-colors cursor-pointer"
+                              aria-label={t('common.remove')}
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Inline bookmarks panel */}
+                    {allBookmarks.length === 0 ? (
+                      <div className="flex items-center gap-2 px-3.5 py-3.5 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-surface)]">
+                        <Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)] opacity-40 shrink-0" />
+                        <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noBookmarks')}</p>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[var(--color-border)] overflow-hidden">
+                        {/* Search inside panel */}
+                        <div className="relative border-b border-[var(--color-border)]">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-tertiary)] pointer-events-none" />
+                          <input
+                            type="text"
+                            value={articleSearch}
+                            onChange={(e) => setArticleSearch(e.target.value)}
+                            className="w-full pl-8 pr-8 py-2.5 bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--color-ai-accent)]/30"
+                            placeholder={t('newsforge.searchBookmarks')}
+                          />
+                          {articleSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setArticleSearch('')}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] cursor-pointer"
+                              aria-label={t('common.remove')}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        {/* Scrollable list — always visible, no dropdown */}
+                        <div className="max-h-60 overflow-y-auto bg-[var(--color-surface-card)] divide-y divide-[var(--color-border)]/50">
+                          {pickerItems.length > 0 ? (
+                            pickerItems.map((b) => (
+                              <button
+                                type="button"
+                                key={b.id}
+                                onClick={() => addArticle(b)}
+                                className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+                              >
+                                <span className="text-sm text-[var(--color-text-primary)] line-clamp-1 leading-snug">{b.title}</span>
+                                {b.source_name && <span className="block text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{b.source_name}</span>}
+                              </button>
+                            ))
+                          ) : (
+                            <div className="px-3.5 py-5 text-center">
+                              <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noResults')}</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Error */}
+                  {error && (
+                    <div className="flex items-center gap-2 text-xs text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 border border-[var(--color-trust-low)]/20 px-3 py-2.5 rounded-xl" role="alert">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {error}
+                    </div>
+                  )}
+
+                  {/* Generate button */}
+                  <button
+                    type="submit"
+                    disabled={loading || !prompt.trim()}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white rounded-xl transition-all duration-150 min-h-[46px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 focus:ring-offset-2"
+                    style={{
+                      background: loading || !prompt.trim()
+                        ? undefined
+                        : 'linear-gradient(135deg, var(--color-ai-accent) 0%, var(--color-ai-accent-dark) 100%)',
+                      backgroundColor: loading || !prompt.trim() ? 'var(--color-ai-accent)' : undefined,
+                      boxShadow: loading || !prompt.trim() ? 'none' : '0 4px 16px -4px rgba(99,102,241,0.45)',
+                    }}
+                  >
+                    {loading ? (
+                      <><Loader2 className="w-4 h-4 animate-spin" />{t('newsforge.generating')}</>
+                    ) : (
+                      <><Zap className="w-4 h-4" />{t('newsforge.generate')}</>
+                    )}
+                  </button>
+                </form>
+              </section>
+
+              {/* History (inline on smaller screens when sidebar hidden) */}
+              {!showHistory && history.length > 0 && !hasOutput && (
+                <section className="lg:hidden">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2">{t('newsforge.recentDrafts')}</p>
+                  <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] divide-y divide-[var(--color-border)]">
+                    {history.slice(0, 5).map((h) => (
+                      <button
+                        key={h.id}
+                        onClick={() => { setJob(h); setEditMode(false) }}
+                        className="w-full flex items-center gap-3 px-3.5 py-3 hover:bg-[var(--color-surface)] transition-colors text-left cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-[var(--color-text-primary)] truncate">{h.prompt}</p>
+                          <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{formatDate(h.created_at)}</p>
+                        </div>
+                        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${statusConfig[h.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface-dark)]'}`}>
+                          {t(statusConfig[h.status]?.labelKey || h.status)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+
+            {/* ── Output panel ─────────────────────────────────── */}
+            <div className={`flex-1 min-w-0 px-4 sm:px-6 py-6 ${hasOutput ? '' : 'hidden lg:flex lg:items-center lg:justify-center'}`}>
+
+              {/* Loading state */}
+              {loading || (job?.status === 'pending' && polling) ? (
+                <div className="flex flex-col items-center gap-5 py-16 text-center">
+                  <div
+                    className="w-14 h-14 rounded-2xl flex items-center justify-center"
+                    style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.15) 0%, rgba(67,56,202,0.08) 100%)', boxShadow: '0 4px 20px -6px rgba(99,102,241,0.3)' }}
+                  >
+                    <Sparkles className="w-7 h-7 text-[var(--color-ai-accent)] animate-pulse" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('newsforge.generating')}</p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('newsforge.generatingDesc')}</p>
+                  </div>
+                  <div className="flex gap-1.5 mt-1">
+                    {[0, 1, 2].map((i) => (
+                      <div
+                        key={i}
+                        className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)] animate-bounce"
+                        style={{ animationDelay: `${i * 150}ms` }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : job?.draft ? (
+                /* Draft output */
+                <div className="max-w-2xl">
+                  {/* Output header */}
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <div className="w-5 h-5 rounded-full bg-[var(--color-ai-accent)] flex items-center justify-center shrink-0">
+                        <span className="text-[10px] font-bold text-white leading-none">2</span>
+                      </div>
+                      <span className="text-xs font-semibold text-[var(--color-text-primary)]">{t('newsforge.review')}</span>
+                      <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${statusConfig[job.status]?.color || 'text-[var(--color-text-tertiary)] bg-[var(--color-surface-dark)]'}`}>
+                        {t(statusConfig[job.status]?.labelKey || job.status)}
+                      </span>
+                    </div>
+
+                    {/* Stats */}
+                    {draftWords > 0 && (
+                      <div className="flex items-center gap-3 text-[10px] text-[var(--color-text-tertiary)] tabular-nums">
+                        <span className="flex items-center gap-1">
+                          <FileText className="w-3 h-3" />{t('newsforge.wordCount', { count: draftWords })}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" />{t('newsforge.readTime', { count: draftReadTime })}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Draft card */}
+                  <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
+                    {/* Toolbar */}
+                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] bg-[var(--color-surface)]/60">
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          onClick={() => {
+                            if (!editMode) setEditedDraft(job.draft || '')
+                            setEditMode(!editMode)
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg transition-colors cursor-pointer ${editMode
+                              ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/10 font-medium'
+                              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-dark)]'
+                            }`}
+                        >
+                          {editMode ? <Eye className="w-3 h-3" /> : <Edit3 className="w-3 h-3" />}
+                          {editMode ? t('newsforge.preview') : t('newsforge.edit')}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          onClick={handleCopyDraft}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-dark)] rounded-lg transition-colors cursor-pointer"
+                          title={t('article.copy')}
+                        >
+                          {copied ? <Check className="w-3 h-3 text-[var(--color-trust-high)]" /> : <Copy className="w-3 h-3" />}
+                          <span className="hidden sm:inline">{copied ? t('article.copied') : t('article.copy')}</span>
+                        </button>
+                        <button
+                          onClick={handleDownloadDraft}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-dark)] rounded-lg transition-colors cursor-pointer"
+                          title={t('newsforge.download')}
+                        >
+                          <Download className="w-3 h-3" />
+                          <span className="hidden sm:inline">{t('newsforge.download')}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Content */}
+                    <div className="p-5 sm:p-6">
+                      {editMode ? (
+                        <textarea
+                          value={editedDraft}
+                          onChange={(e) => setEditedDraft(e.target.value)}
+                          rows={20}
+                          className="w-full px-4 py-3 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 focus:border-[var(--color-ai-accent)]/50 resize-y transition-shadow"
+                          style={{ lineHeight: '1.7', fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace', minHeight: '400px' }}
+                          aria-label={t('newsforge.edit')}
+                        />
+                      ) : (
+                        <div
+                          className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-[var(--color-text-primary)] [&_h1]:leading-tight [&_h1]:mb-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-[var(--color-text-primary)] [&_h2]:mt-6 [&_h2]:mb-3 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-4 [&_h3]:mb-2 [&_p]:leading-[1.75] [&_p]:text-[var(--color-text-secondary)] [&_li]:leading-[1.75] [&_li]:text-[var(--color-text-secondary)] [&_a]:text-[var(--color-ai-accent)] [&_a]:no-underline [&_a:hover]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--color-ai-accent)]/40 [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:text-[var(--color-text-secondary)] [&_strong]:text-[var(--color-text-primary)] [&_strong]:font-semibold [&_code]:text-[11px] [&_code]:bg-[var(--color-surface-dark)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_hr]:border-[var(--color-border)]"
+                          style={{ fontFamily: 'var(--font-sans)' }}
+                        >
+                          <Markdown>{job.draft}</Markdown>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer */}
+                    <div className="px-5 pb-5 flex flex-wrap items-center gap-2">
+                      {job.ai_watermark && (
+                        <div
+                          className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/12 px-2.5 py-1 rounded-full"
+                          aria-label="AI-generated content"
+                        >
+                          <Sparkles className="w-3 h-3" /> {t('newsforge.watermark')}
+                        </div>
+                      )}
+
+                      {/* Provenance toggle */}
+                      {(job.model || job.temperature != null) && (
+                        <button
+                          onClick={() => setShowProvenance(!showProvenance)}
+                          className="inline-flex items-center gap-1 text-[10px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                          aria-expanded={showProvenance}
+                        >
+                          {t('newsforge.provenance')}
+                          {showProvenance ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Provenance panel */}
+                    {showProvenance && (
+                      <div className="mx-5 mb-5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4 space-y-1.5">
+                        {job.model && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.model')}: </strong>{job.model}
+                          </p>
+                        )}
+                        {job.temperature != null && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.temperature')}: </strong>{job.temperature}
+                          </p>
+                        )}
+                        {job.source_article_ids && job.source_article_ids.length > 0 && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.sourceArticles')}: </strong>{job.source_article_ids.length}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Empty / no output state */
+                <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto">
+                  <div
+                    className="w-16 h-16 rounded-2xl flex items-center justify-center mb-5"
+                    style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.10) 0%, rgba(67,56,202,0.05) 100%)', boxShadow: '0 4px 20px -8px rgba(99,102,241,0.20)' }}
+                  >
+                    <PenTool className="w-8 h-8 text-[var(--color-ai-accent)] opacity-60" />
+                  </div>
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-2">{t('newsforge.noActive')}</h3>
+                  <p className="text-xs text-[var(--color-text-tertiary)] leading-relaxed">{t('newsforge.noActiveDesc')}</p>
+                </div>
+              )}
+            </div>
+
+          </div>{/* end flex row */}
+        </div>{/* end main layout */}
+      </div>
     </div>
   )
 }

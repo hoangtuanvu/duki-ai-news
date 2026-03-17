@@ -106,11 +106,26 @@ fi
 info "Pulling latest images..."
 $COMPOSE pull --ignore-buildable 2>/dev/null || true
 
+info "Building web frontend..."
+(cd "$SCRIPT_DIR/../web" && npm ci --prefer-offline && npm run build) || error "Web build failed."
+
 info "Building API image..."
 $COMPOSE build --no-cache api
 
 info "Bringing up all services..."
 $COMPOSE up -d --remove-orphans
+
+info "Running database migrations..."
+until $COMPOSE exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; do
+    sleep 2
+done
+for migration in "$SCRIPT_DIR/../backend/migrations/"*.sql; do
+    [[ -f "$migration" ]] || continue
+    info "  Applying $(basename "$migration")..."
+    PGPASSWORD="$POSTGRES_PASSWORD" $COMPOSE exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
+        psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$migration" \
+        || warn "Migration $(basename "$migration") reported an issue (may be safe to ignore if already applied)."
+done
 
 info "Reloading Nginx..."
 $COMPOSE exec -T nginx nginx -s reload 2>/dev/null || true

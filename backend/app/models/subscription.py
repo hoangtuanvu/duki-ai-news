@@ -15,7 +15,10 @@ class UserSourceSubscription(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     source_id = Column(
         UUID(as_uuid=True), ForeignKey("sources.id"), nullable=False, index=True

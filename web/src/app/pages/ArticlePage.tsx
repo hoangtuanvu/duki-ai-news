@@ -439,12 +439,26 @@ export default function ArticlePage() {
 
   if (loading) {
     return (
-      <div className="max-w-2xl mx-auto animate-pulse" aria-busy="true">
-        <div className="h-4 bg-[var(--color-border)] rounded w-24 mb-8" />
-        <div className="h-8 bg-[var(--color-border)] rounded w-3/4 mb-4" />
-        <div className="h-4 bg-[var(--color-surface)] rounded w-full mb-2" />
-        <div className="h-4 bg-[var(--color-surface)] rounded w-full mb-2" />
-        <div className="h-4 bg-[var(--color-surface)] rounded w-2/3" />
+      <div className="max-w-2xl mx-auto" aria-busy="true">
+        <div className="flex items-center justify-between mb-6">
+          <div className="skeleton h-4 w-20 rounded" />
+          <div className="skeleton h-8 w-24 rounded-lg" />
+        </div>
+        <div className="skeleton w-full h-48 sm:h-56 rounded-2xl mb-6" />
+        <div className="skeleton h-3 w-28 rounded mb-4" />
+        <div className="skeleton h-8 w-5/6 rounded mb-2" />
+        <div className="skeleton h-8 w-4/5 rounded mb-5" />
+        <div className="flex gap-3 mb-5">
+          <div className="skeleton h-4 w-24 rounded" />
+          <div className="skeleton h-4 w-20 rounded" />
+          <div className="skeleton h-4 w-16 rounded" />
+        </div>
+        <div className="skeleton h-24 w-full rounded-2xl mb-6" />
+        <div className="space-y-2">
+          <div className="skeleton h-4 w-full rounded" />
+          <div className="skeleton h-4 w-full rounded" />
+          <div className="skeleton h-4 w-3/4 rounded" />
+        </div>
       </div>
     )
   }
@@ -556,7 +570,7 @@ export default function ArticlePage() {
           {hasAngles && (
             <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit">
               {ANGLES.filter((a) => article.angles_available.includes(a)).map((angle) => (
-                <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs font-medium rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'}`} aria-pressed={activeAngle === angle}>
+                <button key={angle} onClick={() => loadSummary(angle)} className={`px-3.5 py-2 text-xs rounded-lg capitalize transition-all duration-150 min-h-[36px] ${activeAngle === angle ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] font-semibold shadow-sm' : 'font-medium text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]/50'}`} aria-pressed={activeAngle === angle}>
                   {t(`article.${angle}`)}
                 </button>
               ))}
@@ -608,7 +622,7 @@ export default function ArticlePage() {
         </div>
 
         {/* Summary card */}
-        <div className="bg-[var(--color-ai-accent)]/[0.04] border border-[var(--color-ai-accent)]/10 rounded-2xl p-5">
+        <div className="glass-card rounded-2xl p-5 border border-[var(--color-ai-accent)]/15">
           {/* currentSummary is checked FIRST so it renders immediately once available,
               even if summaryLoading is briefly still true after streaming onDone fires */}
           {currentSummary ? (

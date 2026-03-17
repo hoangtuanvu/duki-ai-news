@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useTranslation } from 'react-i18next'
 import {
   Eye, Sparkles, Shield, PenTool, Globe,
-  MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot,
+  MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot, Tag,
 } from 'lucide-react'
 
 // ─── Static data ──────────────────────────────────────────────
@@ -20,6 +20,7 @@ export default function LandingPage() {
   const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   // Redirect authenticated users straight to the app
   useEffect(() => {
@@ -59,24 +60,44 @@ export default function LandingPage() {
               </div>
               <span>Duki News</span>
             </Link>
-            <div className="lp-nav-links">
-              <a href="#features">{t('landing.navFeatures')}</a>
-              <a href="#how">{t('landing.navHow')}</a>
-              <a href="#extension">{t('landing.navExtension')}</a>
-              <a href="#newsforge">{t('landing.navNewsforge')}</a>
+            <div className={`lp-nav-links${mobileMenuOpen ? ' lp-nav-links-open' : ''}`}>
+              <a href="#features" onClick={() => setMobileMenuOpen(false)}>{t('landing.navFeatures')}</a>
+              <a href="#how" onClick={() => setMobileMenuOpen(false)}>{t('landing.navHow')}</a>
+              <a href="#extension" onClick={() => setMobileMenuOpen(false)}>{t('landing.navExtension')}</a>
+              <a href="#newsforge" onClick={() => setMobileMenuOpen(false)}>{t('landing.navNewsforge')}</a>
+              <Link to="/login" className="lp-nav-mobile-signin" onClick={() => setMobileMenuOpen(false)}>
+                {t('nav.signin')}
+              </Link>
+              <Link to="/feeds" className="lp-nav-mobile-cta" onClick={() => setMobileMenuOpen(false)}>
+                {t('landing.getStarted')}
+              </Link>
             </div>
             <div className="lp-nav-right">
               <button
                 onClick={() => i18n.changeLanguage(i18n.language === 'vi' ? 'en' : 'vi')}
                 className="lp-lang-toggle"
                 title={i18n.language === 'vi' ? t('lang.switchToEnglish') : t('lang.switchToVietnamese')}
+                aria-label={i18n.language === 'vi' ? t('lang.switchToEnglish') : t('lang.switchToVietnamese')}
               >
                 <Globe className="w-4 h-4" />
                 <span>{i18n.language === 'vi' ? 'EN' : 'VI'}</span>
               </button>
+              <Link to="/login" className="lp-btn lp-btn-outline lp-nav-cta lp-nav-signin">
+                {t('nav.signin')}
+              </Link>
               <Link to="/feeds" className="lp-btn lp-btn-primary lp-nav-cta">
                 {t('landing.getStarted')}
               </Link>
+              <button
+                className="lp-hamburger"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-expanded={mobileMenuOpen}
+              >
+                <span className={`lp-ham-bar lp-ham-bar-1${mobileMenuOpen ? ' lp-ham-open-1' : ''}`} />
+                <span className={`lp-ham-bar lp-ham-bar-2${mobileMenuOpen ? ' lp-ham-open-2' : ''}`} />
+                <span className={`lp-ham-bar lp-ham-bar-3${mobileMenuOpen ? ' lp-ham-open-3' : ''}`} />
+              </button>
             </div>
           </div>
         </nav>
@@ -111,13 +132,16 @@ export default function LandingPage() {
                 <span className="lp-dot">·</span>
                 <span>{t('landing.heroNote2')}</span>
               </div>
+              <p className="lp-hero-member">
+                {t('login.hasAccount')} <Link to="/login">→</Link>
+              </p>
             </div>
 
             {/* Preview card */}
             <div className="lp-preview-card lp-float">
               <div className="lp-preview-header">
                 <span className="lp-preview-source">TechCrunch</span>
-                <span className="lp-preview-trust">🛡️ 94%</span>
+                <span className="lp-preview-trust"><Shield className="w-3 h-3" style={{ display: 'inline', marginRight: 3, verticalAlign: 'text-bottom' }} /> 94%</span>
                 <span className="lp-preview-time">2h ago</span>
               </div>
               <h3 className="lp-preview-title">OpenAI Launches New Reasoning Model With Chain-of-Thought</h3>
@@ -242,9 +266,9 @@ export default function LandingPage() {
               </p>
             </div>
             <div className="lp-three-col">
-              {['📝', '👁️‍🗨️', '🏷️'].map((icon, i) => (
+              {([PenTool, Eye, Tag] as const).map((Icon, i) => (
                 <div key={i} className="lp-feature-card lp-card" data-lp-reveal data-lp-delay={String(i)}>
-                  <div className="lp-feature-icon" style={{ fontSize: 20 }}>{icon}</div>
+                  <div className="lp-feature-icon"><Icon className="w-5 h-5" /></div>
                   <h3 className="lp-feature-title">{t(`landing.nf${i + 1}Title`)}</h3>
                   <p className="lp-feature-desc">{t(`landing.nf${i + 1}Desc`)}</p>
                 </div>
@@ -266,6 +290,9 @@ export default function LandingPage() {
             <div className="lp-cta-buttons">
               <Link to="/feeds" className="lp-btn lp-btn-white lp-btn-lg">
                 {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
+              </Link>
+              <Link to="/login" className="lp-btn lp-btn-outline-white lp-btn-lg">
+                {t('nav.signin')}
               </Link>
             </div>
             <p className="lp-cta-note">{t('landing.ctaNote')}</p>
@@ -397,7 +424,7 @@ const LP_CSS = `
   }
   .lp-logo-icon {
     width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
-    background: linear-gradient(135deg, var(--color-ai-accent), #1D4ED8);
+    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
     display: flex; align-items: center; justify-content: center;
   }
   .lp-nav-links { display: flex; gap: 28px; }
@@ -417,6 +444,27 @@ const LP_CSS = `
   }
   .lp-lang-toggle:hover { color: var(--color-ai-accent); border-color: var(--color-ai-accent); }
 
+  /* ── Hamburger button (hidden on desktop) ────────────────── */
+  .lp-hamburger {
+    display: none;
+    flex-direction: column; justify-content: center; align-items: center;
+    width: 38px; height: 38px; padding: 0; gap: 5px;
+    background: transparent; border: 1px solid var(--color-border);
+    border-radius: 8px; cursor: pointer;
+  }
+  .lp-ham-bar {
+    display: block; width: 18px; height: 2px;
+    background: var(--color-text-secondary); border-radius: 2px;
+    transition: transform .25s ease, opacity .25s ease;
+    transform-origin: center;
+  }
+  .lp-ham-open-1 { transform: translateY(7px) rotate(45deg); }
+  .lp-ham-open-2 { opacity: 0; transform: scaleX(0); }
+  .lp-ham-open-3 { transform: translateY(-7px) rotate(-45deg); }
+
+  /* ── Mobile-only CTA inside dropdown (hidden on desktop) ─── */
+  .lp-nav-mobile-cta { display: none; }
+
   /* ── Buttons ─────────────────────────────────────────────── */
   .lp-btn {
     display: inline-flex; align-items: center; justify-content: center;
@@ -425,7 +473,7 @@ const LP_CSS = `
     border: none; transition: filter .2s, transform .2s, border-color .2s, color .2s;
   }
   .lp-btn-primary {
-    background: linear-gradient(135deg, var(--color-ai-accent), #1D4ED8);
+    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
     color: white;
     box-shadow: 0 4px 12px color-mix(in srgb, var(--color-ai-accent) 40%, transparent);
   }
@@ -450,6 +498,7 @@ const LP_CSS = `
     text-transform: uppercase; letter-spacing: .06em; margin-bottom: 12px;
   }
   .lp-section-title {
+    font-family: var(--font-display, 'Poppins'), var(--font-sans);
     font-size: clamp(28px, 4vw, 44px); font-weight: 800;
     line-height: 1.15; letter-spacing: -.02em; margin-bottom: 16px;
   }
@@ -492,6 +541,7 @@ const LP_CSS = `
     background: var(--color-ai-accent); animation: lp-pulse 2s ease-out infinite;
   }
   .lp-hero-h1 {
+    font-family: var(--font-display, 'Poppins'), var(--font-sans);
     font-size: clamp(36px, 5vw, 56px); font-weight: 800;
     line-height: 1.1; letter-spacing: -.03em; margin-bottom: 20px;
   }
@@ -508,10 +558,12 @@ const LP_CSS = `
 
   /* ── Preview card ────────────────────────────────────────── */
   .lp-preview-card {
-    background: var(--color-surface-card);
-    border: 1px solid var(--color-border);
+    background: var(--color-surface-glass, var(--color-surface-card));
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--color-surface-glass-border, var(--color-border));
     border-radius: 20px; padding: 28px;
-    box-shadow: 0 12px 40px rgba(0,0,0,.1);
+    box-shadow: 0 16px 48px rgba(0,0,0,.25);
   }
   .lp-preview-header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
   .lp-preview-source {
@@ -545,14 +597,14 @@ const LP_CSS = `
     border-top: 1px solid var(--color-border);
     border-bottom: 1px solid var(--color-border);
   }
-  .lp-trust-item { font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
+  .lp-trust-item { font-size: 13px; font-weight: 600; color: var(--color-text-secondary); letter-spacing: 0.01em; }
 
   /* ── Card hover ──────────────────────────────────────────── */
   .lp-card { transition: border-color .25s, box-shadow .25s, transform .25s; }
   .lp-card:hover {
-    border-color: color-mix(in srgb, var(--color-ai-accent) 60%, transparent) !important;
-    box-shadow: 0 8px 24px rgba(0,0,0,.08);
-    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--color-ai-accent) 55%, transparent) !important;
+    box-shadow: 0 8px 32px rgba(0,0,0,.15), 0 0 0 1px color-mix(in srgb, var(--color-ai-accent) 15%, transparent);
+    transform: translateY(-3px);
   }
 
   /* ── Feature grid ────────────────────────────────────────── */
@@ -562,8 +614,10 @@ const LP_CSS = `
     gap: 18px; margin-top: 48px;
   }
   .lp-feature-card {
-    background: var(--color-surface-card);
-    border: 1px solid var(--color-border);
+    background: var(--color-surface-glass, var(--color-surface-card));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--color-surface-glass-border, var(--color-border));
     border-radius: 16px; padding: 24px;
   }
   .lp-feature-icon {
@@ -589,13 +643,15 @@ const LP_CSS = `
   }
   .lp-step {
     text-align: center; padding: 28px 20px;
-    background: var(--color-surface-card);
-    border: 1px solid var(--color-border);
+    background: var(--color-surface-glass, var(--color-surface-card));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--color-surface-glass-border, var(--color-border));
     border-radius: 16px;
   }
   .lp-step-num {
     width: 44px; height: 44px; border-radius: 50%;
-    background: linear-gradient(135deg, var(--color-ai-accent), #1D4ED8);
+    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
     color: white; display: flex; align-items: center; justify-content: center;
     font-size: 17px; font-weight: 700; margin: 0 auto 14px;
   }
@@ -612,14 +668,16 @@ const LP_CSS = `
     gap: 18px; margin-top: 48px;
   }
   .lp-pricing-card {
-    background: var(--color-surface-card);
-    border: 1px solid var(--color-border);
+    background: var(--color-surface-glass, var(--color-surface-card));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--color-surface-glass-border, var(--color-border));
     border-radius: 20px; padding: 28px;
     position: relative; text-align: center;
   }
   .lp-pricing-popular {
     border-color: var(--color-ai-accent) !important;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ai-accent) 15%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ai-accent) 15%, transparent), 0 16px 48px color-mix(in srgb, var(--color-ai-accent) 10%, transparent);
   }
   .lp-popular-badge {
     position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
@@ -637,10 +695,11 @@ const LP_CSS = `
 
   /* ── CTA section ─────────────────────────────────────────── */
   .lp-cta {
-    background: linear-gradient(135deg, var(--color-ai-accent), #1D4ED8);
+    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
     color: white; text-align: center; padding: 100px 0;
   }
   .lp-cta-title {
+    font-family: var(--font-display, 'Poppins'), var(--font-sans);
     font-size: clamp(28px, 4vw, 44px); font-weight: 800;
     line-height: 1.15; margin-bottom: 16px;
   }
@@ -680,14 +739,69 @@ const LP_CSS = `
   @media (max-width: 900px) {
     .lp-pricing-grid, .lp-three-col { grid-template-columns: 1fr 1fr; }
   }
+
+  /* ── Sign-in button in desktop nav ────────────────────────── */
+  .lp-nav-signin { font-size: 13px !important; padding: 7px 15px !important; }
+
+  /* ── Hero "already a member" link ─────────────────────────── */
+  .lp-hero-member { font-size: 13px; color: var(--color-text-tertiary); margin-top: 8px; }
+  .lp-hero-member a { color: var(--color-ai-accent); text-decoration: none; font-weight: 500; }
+  .lp-hero-member a:hover { text-decoration: underline; }
+
+  /* ── White-outline button for gradient CTA section ────────── */
+  .lp-btn-outline-white {
+    background: transparent;
+    border: 1.5px solid rgba(255,255,255,.4);
+    color: white;
+  }
+  .lp-btn-outline-white:hover { border-color: white; background: rgba(255,255,255,.1); }
+
+  /* ── Mobile sign-in link (hidden on desktop, shown in dropdown) */
+  .lp-nav-mobile-signin { display: none; }
+
   @media (max-width: 768px) {
-    .lp-nav-links   { display: none; }
+    .lp-hamburger   { display: flex; }
+    .lp-nav-cta     { display: none; }
+    .lp-nav-links {
+      display: none;
+      position: absolute; top: 64px; left: 0; right: 0;
+      flex-direction: column; gap: 0;
+      background: color-mix(in srgb, var(--color-surface) 97%, transparent);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--color-border);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .08);
+      z-index: 99;
+    }
+    .lp-nav-links.lp-nav-links-open { display: flex; }
+    .lp-nav-links a {
+      padding: 14px 24px; font-size: 15px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .lp-nav-links a:last-of-type { border-bottom: none; }
+    .lp-nav-mobile-cta {
+      display: block; margin: 12px 24px 16px;
+      padding: 12px 20px; border-radius: 9999px;
+      background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+      color: white; font-size: 14px; font-weight: 600;
+      text-align: center; text-decoration: none;
+    }
     .lp-hero-inner  { grid-template-columns: 1fr; text-align: center; }
     .lp-hero-sub    { max-width: 100%; }
     .lp-hero-actions { justify-content: center; }
     .lp-hero-note   { justify-content: center; }
+    .lp-hero-member { text-align: center; }
+    .lp-nav-mobile-signin { display: block; color: var(--color-ai-accent); font-weight: 500; }
     .lp-steps, .lp-pricing-grid, .lp-three-col, .lp-two-col { grid-template-columns: 1fr; }
     .lp-footer-grid { grid-template-columns: 1fr 1fr; gap: 28px; }
     .lp-footer-bottom { flex-direction: column; gap: 12px; text-align: center; }
+  }
+
+  /* ── Reduced motion ──────────────────────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    .lp-float, .lp-float-delay { animation: none; }
+    .lp-blob { animation: none; }
+    .lp-badge-dot::after { animation: none; }
+    [data-lp-reveal] { opacity: 1; transform: none; transition: none; }
+    [data-lp-reveal].lp-revealed { opacity: 1; transform: none; }
   }
 `

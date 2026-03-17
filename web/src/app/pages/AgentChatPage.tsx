@@ -79,13 +79,13 @@ const SKILL_ICONS: Record<string, React.ReactNode> = {
 }
 
 const SKILL_COLORS: Record<string, string> = {
-  summarize: 'bg-blue-500/10 text-blue-500',
-  research: 'bg-purple-500/10 text-purple-500',
-  trends: 'bg-orange-500/10 text-orange-500',
-  discover: 'bg-green-500/10 text-green-500',
-  newsforge: 'bg-pink-500/10 text-pink-500',
-  briefing: 'bg-cyan-500/10 text-cyan-500',
-  general: 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]',
+  summarize: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  research: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  trends: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  discover: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  newsforge: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  briefing: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
+  general: 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]',
 }
 
 const MARKDOWN_CLASSES = [
@@ -372,7 +372,7 @@ export default function AgentChatPage() {
           <div className="p-3 border-b border-[var(--color-border)]/60">
             <button
               onClick={startNewChat}
-              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-blue-600 text-white text-sm font-medium hover:opacity-90 transition-opacity shadow-sm"
+              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white text-sm font-medium hover:opacity-90 transition-opacity shadow-sm"
             >
               <Plus className="w-4 h-4" />
               {t('agent.newChat')}
@@ -431,7 +431,7 @@ export default function AgentChatPage() {
             {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
           </button>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-blue-600/10 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-[var(--color-ai-accent-dark)]/10 flex items-center justify-center">
               <Bot className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" />
             </div>
             <div>
@@ -459,7 +459,7 @@ export default function AgentChatPage() {
             /* Empty state — quick prompts */
             <div className="flex flex-col items-center justify-center h-full gap-8">
               <div className="text-center space-y-3">
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-blue-600/10 flex items-center justify-center mx-auto" style={{ boxShadow: '0 4px 24px -8px rgba(37, 99, 235, 0.15)' }}>
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)]/15 to-[var(--color-ai-accent-dark)]/10 flex items-center justify-center mx-auto" style={{ boxShadow: '0 4px 24px -8px rgba(99, 102, 241, 0.15)' }}>
                   <Bot className="w-8 h-8 text-[var(--color-ai-accent)]" />
                 </div>
                 <h2 className="text-xl font-bold text-[var(--color-text-primary)]">{t('agent.welcomeTitle')}</h2>
@@ -526,7 +526,7 @@ export default function AgentChatPage() {
                   {msg.role === 'assistant' && msg.skill_used === 'newsforge' && msg.content && (
                     <a
                       href="/newsforge"
-                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-500/10 text-pink-500 border border-pink-500/20 text-xs font-medium hover:bg-pink-500/20 transition-colors"
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 text-xs font-medium hover:bg-[var(--color-ai-accent)]/14 transition-colors"
                     >
                       <PenTool className="w-3.5 h-3.5" />
                       {t('agent.openInNewsForge')}
@@ -559,7 +559,7 @@ export default function AgentChatPage() {
                       className="mt-1.5 flex items-center gap-1 text-[10px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
                     >
                       {copiedIdx === idx ? (
-                        <><Check className="w-3 h-3 text-green-500" /><span className="text-green-500">{t('agent.copied')}</span></>
+                        <><Check className="w-3 h-3 text-[var(--color-trust-high)]" /><span className="text-[var(--color-trust-high)]">{t('agent.copied')}</span></>
                       ) : (
                         <><Copy className="w-3 h-3" /><span>{t('agent.copy')}</span></>
                       )}
@@ -616,7 +616,7 @@ export default function AgentChatPage() {
             <button
               onClick={handleSend}
               disabled={!input.trim() || isLoading}
-              className="w-11 h-11 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white flex items-center justify-center hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all self-end shrink-0 shadow-sm"
+              className="w-11 h-11 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white flex items-center justify-center hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-all self-end shrink-0 shadow-sm"
             >
               {isLoading ? <Loader2 className="w-4.5 h-4.5 animate-spin" /> : <Send className="w-4.5 h-4.5" />}
             </button>
@@ -683,10 +683,10 @@ export default function AgentChatPage() {
                   <button key={trend.id}
                     onClick={() => { setInput(`What's happening with ${trend.topic}?`); inputRef.current?.focus() }}
                     className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-[var(--color-surface-card)] transition-colors text-left group">
-                    <span className={`text-[10px] font-bold w-4 shrink-0 ${idx < 3 ? 'text-orange-500' : 'text-[var(--color-text-tertiary)]'}`}>
+                    <span className={`text-[10px] font-bold w-4 shrink-0 ${idx < 3 ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'}`}>
                       {idx + 1}
                     </span>
-                    {idx < 3 && <Flame className="w-3 h-3 text-orange-500 shrink-0" />}
+                    {idx < 3 && <Flame className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0" />}
                     <span className="text-xs text-[var(--color-text-secondary)] group-hover:text-[var(--color-text-primary)] transition-colors truncate flex-1">
                       {trend.topic}
                     </span>

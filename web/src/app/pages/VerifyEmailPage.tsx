@@ -69,7 +69,9 @@ export default function VerifyEmailPage() {
                                 </h2>
                                 <p className="text-sm text-[var(--color-text-secondary)]">{message}</p>
                             </div>
-                            <Loader2 className="w-5 h-5 text-[var(--color-ai-accent)] animate-spin mt-1" />
+                            <p className="text-xs text-[var(--color-text-tertiary)]">
+                                {t('verifyEmail.redirecting', 'Redirecting to your feed…')}
+                            </p>
                         </div>
                     )}
 

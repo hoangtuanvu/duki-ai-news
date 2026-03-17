@@ -94,6 +94,13 @@ async def init_db():
             "CREATE INDEX IF NOT EXISTS ix_chat_sessions_user ON chat_sessions (user_id, updated_at DESC)",
             "CREATE INDEX IF NOT EXISTS ix_chat_messages_session ON chat_messages (session_id, created_at)",
             "CREATE INDEX IF NOT EXISTS ix_trends_score ON trends (score DESC)",
+            # Reasoning Agent — analysis_jobs table (created by create_all)
+            "CREATE INDEX IF NOT EXISTS ix_analysis_jobs_user ON analysis_jobs (user_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_analysis_jobs_status ON analysis_jobs (status)",
+            # Reasoning Agent — new columns for topic, template, cross-references
+            "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS input_topic VARCHAR(500)",
+            "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS template VARCHAR(100)",
+            "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS cross_references JSONB",
         ]
         for stmt in alter_statements:
             try:

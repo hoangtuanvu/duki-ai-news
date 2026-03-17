@@ -12,7 +12,7 @@ class UserPreference(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("users.id"),
+        ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
         index=True,
@@ -38,10 +38,14 @@ class UserPreference(Base):
 
     # Reading preferences (synced from client)
     font_size = Column(String, default="medium")  # small | medium | large
-    content_density = Column(String, default="comfortable")  # compact | comfortable | spacious
+    content_density = Column(
+        String, default="comfortable"
+    )  # compact | comfortable | spacious
     feed_layout = Column(String, default="card")  # card | list | magazine
     auto_mark_read_seconds = Column(Integer, default=0)  # 0 = disabled
-    summary_length_pref = Column(String, default="standard")  # brief | standard | detailed
+    summary_length_pref = Column(
+        String, default="standard"
+    )  # brief | standard | detailed
     highlight_keywords = Column(ARRAY(String), default=[])  # max 20
     daily_reading_goal = Column(Integer, default=0)  # 0 = disabled
 

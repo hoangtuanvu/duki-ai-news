@@ -4,18 +4,19 @@ import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications, getUnseenCount } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool } from 'lucide-react'
+import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool, Brain, Microscope, Info } from 'lucide-react'
+import AgentModal from './pages/AgentModal'
 // FeedbackWidget moved to ProfilePage
 
-function notifTimeAgo(dateStr: string) {
+function notifTimeAgo(dateStr: string, t: (key: string, options?: any) => string) {
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 1) return t('common.justNow')
+  if (mins < 60) return t('common.minsAgo', { count: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return t('common.hoursAgo', { count: hours })
   const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
+  if (days < 7) return t('common.daysAgo', { count: days })
   return new Date(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
@@ -25,9 +26,9 @@ function NotifIcon({ type }: { type: string }) {
     breaking_news: { icon: <TrendingUp className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-low)]/10', color: 'text-[var(--color-trust-low)]' },
     usage_warning: { icon: <AlertTriangle className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-mid)]/10', color: 'text-[var(--color-trust-mid)]' },
     plan_update: { icon: <Gift className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-trust-high)]/10', color: 'text-[var(--color-trust-high)]' },
-    welcome: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-yellow-400/10', color: 'text-yellow-500' },
-    streak: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-orange-400/10', color: 'text-orange-500' },
-    re_engagement: { icon: <RotateCcw className="w-3.5 h-3.5" />, bg: 'bg-purple-400/10', color: 'text-purple-500' },
+    welcome: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-ai-accent)]/10', color: 'text-[var(--color-ai-accent)]' },
+    streak: { icon: <Star className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-ai-accent)]/10', color: 'text-[var(--color-ai-accent)]' },
+    re_engagement: { icon: <RotateCcw className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-ai-accent)]/10', color: 'text-[var(--color-ai-accent)]' },
   }
   const c = cfg[type] ?? { icon: <Bell className="w-3.5 h-3.5" />, bg: 'bg-[var(--color-surface)]', color: 'text-[var(--color-text-tertiary)]' }
   return (
@@ -50,6 +51,7 @@ export default function Layout() {
   const [unseenCount, setUnseenCount] = useState(0)
   const [notifications, setNotifications] = useState<any[]>([])
   const [selectedNotif, setSelectedNotif] = useState<any | null>(null)
+  const [agentModalOpen, setAgentModalOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
 
@@ -175,328 +177,352 @@ export default function Layout() {
       : 'text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/25 hover:bg-[var(--color-ai-accent)]/5 hover:border-[var(--color-ai-accent)]/50'
     }`
 
+  // About pill — subtle outlined style for guest discovery
+  const aboutNavLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 border ${isActive
+      ? 'bg-[var(--color-surface-elevated)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
+      : 'border-[var(--color-border)]/50 text-[var(--color-text-tertiary)] hover:border-[var(--color-border)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]/60'
+    }`
+
   return (
     <div className="min-h-screen bg-[var(--color-surface)]">
-      {/* Top nav */}
-      <header className="sticky top-0 z-40 bg-[var(--color-surface-card)]/80 backdrop-blur-xl border-b border-[var(--color-border)]/60" style={{ boxShadow: 'var(--shadow-nav)' }}>
-        <div className="px-4 sm:px-6">
-          <div className="flex h-14 items-center justify-between">
-            {/* Left: Brand + nav */}
-            <div className="flex items-center gap-8">
-              <NavLink to="/feeds" className="flex items-center gap-2.5 group">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 flex items-center justify-center shadow-sm group-hover:shadow-md transition-shadow">
-                  <Newspaper className="w-4 h-4 text-white" />
-                </div>
-                <span className="font-bold text-base text-[var(--color-text-primary)] tracking-tight">
-                  Duki<span className="text-[var(--color-ai-accent)]">News</span>
-                </span>
+      {/* Top nav — glassmorphism floating pill style */}
+      <header className="sticky top-0 z-40 flex items-center justify-center px-4 pt-3 pb-1" style={{ height: '64px' }}>
+        <div
+          className="flex h-12 items-center justify-between w-full max-w-screen-xl px-3 sm:px-4 rounded-2xl gap-4"
+          style={{
+            background: 'var(--color-surface-glass)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid var(--color-surface-glass-border)',
+            boxShadow: 'var(--shadow-nav)',
+          }}
+        >
+          {/* Left: Brand + nav */}
+          <div className="flex items-center gap-6 min-w-0">
+            <NavLink to="/feeds" className="flex items-center gap-2 group shrink-0">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] flex items-center justify-center shadow-sm group-hover:shadow-md group-hover:scale-105 transition-all duration-200">
+                <Newspaper className="w-3.5 h-3.5 text-white" />
+              </div>
+              <span className="font-bold text-sm text-[var(--color-text-primary)] tracking-tight" style={{ fontFamily: 'var(--font-display)' }}>
+                Duki<span className="text-[var(--color-ai-accent)]">News</span>
+              </span>
+            </NavLink>
+            <nav className="hidden sm:flex items-center gap-0.5" role="navigation" aria-label="Main">
+              <NavLink to="/feeds" className={navLink} end>
+                <Newspaper className="w-3.5 h-3.5" /> {t('nav.feed')}
               </NavLink>
-              <nav className="hidden sm:flex items-center gap-1" role="navigation" aria-label="Main">
-                <NavLink to="/feeds" className={navLink} end>
-                  <Newspaper className="w-4 h-4" /> {t('nav.feed')}
-                </NavLink>
-                <NavLink to="/trends" className={navLink}>
-                  <TrendingUp className="w-4 h-4" /> {t('nav.trends')}
-                </NavLink>
-                {user && (
-                  <NavLink to="/agent" className={agentNavLink}>
-                    <Bot className="w-4 h-4" /> {t('nav.agent')}
-                  </NavLink>
-                )}
-                {user && (
-                  <NavLink to="/newsforge" className={navLink}>
-                    <PenTool className="w-4 h-4" /> {t('nav.newsforge')}
-                  </NavLink>
-                )}
-                {!user && (
-                  <NavLink to="/landing" className={navLink}>
-                    <Zap className="w-4 h-4" /> About
-                  </NavLink>
-                )}
-              </nav>
-            </div>
-
-            {/* Right: controls */}
-            <div className="flex items-center gap-1">
-              {/* Unseen count badge — auth only, only outside feed page */}
-              {user && unseenCount > 0 && !location.pathname.startsWith('/feeds') && (
-                <NavLink
-                  to="/feeds"
-                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-ai-accent)]/8 hover:bg-[var(--color-ai-accent)]/14 border border-[var(--color-ai-accent)]/20 text-xs font-semibold text-[var(--color-ai-accent)] transition-colors mr-1"
-                >
-                  <Zap className="w-3 h-3" />
-                  {unseenCount > 99 ? '99+' : unseenCount} {t('nav.unseen')}
+              <NavLink to="/trends" className={navLink}>
+                <TrendingUp className="w-3.5 h-3.5" /> {t('nav.trends')}
+              </NavLink>
+              {/* AI Agent — visible to all; opens modal (guest teaser for non-auth) */}
+              {/* <button
+                onClick={() => setAgentModalOpen(true)}
+                className={agentNavLink({ isActive: agentModalOpen })}
+                aria-label={t('nav.agent')}
+              >
+                <Bot className="w-3.5 h-3.5" /> {t('nav.agent')}
+              </button> */}
+              {/* NewsForge — visible to all; guest gate shown inside the page */}
+              <NavLink to="/newsforge" className={navLink}>
+                <PenTool className="w-3.5 h-3.5" /> <span className="hidden md:inline">{t('nav.newsforge')}</span>
+              </NavLink>
+              {/* Deep Analysis — visible to all; guest gate shown inside the page */}
+              <NavLink to="/deep-analysis" className={navLink}>
+                <Microscope className="w-3.5 h-3.5" /> <span className="hidden lg:inline">{t('nav.deepAnalysis')}</span>
+              </NavLink>
+              {/* About — only for guests; styled as a subtle discovery pill */}
+              {!user && (
+                <NavLink to="/landing" className={aboutNavLinkClass}>
+                  <Info className="w-3 h-3" /> {t('nav.about')}
                 </NavLink>
               )}
-              {/* Language toggle */}
-              <button
-                onClick={toggleLang}
-                className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
-                title={i18n.language?.startsWith('vi') ? 'English' : 'Tiếng Việt'}
+            </nav>
+          </div>
+
+          {/* Right: controls */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            {/* Unseen count badge — auth only, only outside feed page */}
+            {user && unseenCount > 0 && !location.pathname.startsWith('/feeds') && (
+              <NavLink
+                to="/feeds"
+                className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-ai-accent)]/10 hover:bg-[var(--color-ai-accent)]/16 border border-[var(--color-ai-accent)]/25 text-xs font-semibold text-[var(--color-ai-accent)] transition-colors mr-1"
               >
-                <Globe className="w-4 h-4" />
-              </button>
+                <Zap className="w-3 h-3" />
+                {unseenCount > 99 ? '99+' : unseenCount} {t('nav.unseen')}
+              </NavLink>
+            )}
+            {/* Language toggle */}
+            <button
+              onClick={toggleLang}
+              className="p-1.5 rounded-lg hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+              title={i18n.language?.startsWith('vi') ? t('lang.switchToEnglish') : t('lang.switchToVietnamese')}
+              aria-label={i18n.language?.startsWith('vi') ? t('lang.switchToEnglish') : t('lang.switchToVietnamese')}
+            >
+              <Globe className="w-4 h-4" />
+            </button>
 
-              {/* Theme toggle */}
+            {/* Theme toggle */}
+            <button
+              onClick={cycleTheme}
+              className="p-1.5 rounded-lg hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+              title={`${t('profile.theme')}: ${t(`profile.theme${theme.charAt(0).toUpperCase() + theme.slice(1)}`)}`}
+              aria-label={`${t('profile.theme')}: ${t(`profile.theme${theme.charAt(0).toUpperCase() + theme.slice(1)}`)}`}
+            >
+              <ThemeIcon className="w-4 h-4" />
+            </button>
+
+            {/* Notification bell — auth only */}
+            {user && <div className="relative" ref={notifRef}>
               <button
-                onClick={cycleTheme}
-                className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
-                title={`${t('profile.theme')}: ${t(`profile.theme${theme.charAt(0).toUpperCase() + theme.slice(1)}`)}`}
+                onClick={openNotifications}
+                className="p-1.5 rounded-lg hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors relative cursor-pointer"
+                aria-label={t('notifications.title')}
+                aria-haspopup="true"
+                aria-expanded={notifOpen}
               >
-                <ThemeIcon className="w-4 h-4" />
-              </button>
-
-              {/* Notification bell — auth only */}
-              {user && <div className="relative" ref={notifRef}>
-                <button
-                  onClick={openNotifications}
-                  className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors relative"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 w-2 h-2 bg-[var(--color-trust-low)] rounded-full" />
-                  )}
-                </button>
-
-                {notifOpen && (
-                  <div className="absolute right-0 mt-1 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px', boxShadow: 'var(--shadow-elevated)' }}>
-                    {selectedNotif ? (
-                      /* Detail view */
-                      <>
-                        <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/50 shrink-0">
-                          <button
-                            onClick={() => setSelectedNotif(null)}
-                            className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                            aria-label="Back to notifications"
-                          >
-                            <ArrowLeft className="w-4 h-4" />
-                          </button>
-                          <div className="flex items-center gap-2 flex-1 min-w-0">
-                            <NotifIcon type={selectedNotif.type} />
-                            <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{selectedNotif.title}</span>
-                          </div>
-                        </div>
-                        <div className="overflow-y-auto p-4 space-y-3 flex-1">
-                          <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-                            <span className="capitalize font-medium text-[var(--color-text-secondary)]">{selectedNotif.type?.replace(/_/g, ' ')}</span>
-                            <span>·</span>
-                            <span>{notifTimeAgo(selectedNotif.created_at)}</span>
-                          </p>
-                          <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
-                          <div className="flex items-center gap-2 mt-2">
-                            {selectedNotif.action_url && (
-                              <button
-                                onClick={() => handleNotifAction(selectedNotif.action_url)}
-                                className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors"
-                              >
-                                View details &rarr;
-                              </button>
-                            )}
-                            <button
-                              onClick={() => handleDismissNotif(selectedNotif.id)}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-1.5 rounded-lg transition-colors"
-                            >
-                              <Trash2 className="w-3 h-3" /> {t('layout.dismiss')}
-                            </button>
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      /* List view */
-                      <>
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-surface)]/50">
-                          <div className="flex items-center gap-2">
-                            <Bell className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                            <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
-                            {unreadCount > 0 && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)] text-white min-w-[18px] text-center">
-                                {unreadCount > 99 ? '99+' : unreadCount}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {unreadCount > 0 && (
-                              <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors">
-                                {t('notifications.markAllRead')}
-                              </button>
-                            )}
-                            {notifications.length > 0 && (
-                              <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors">
-                                {t('layout.clearAll')}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <div className="overflow-y-auto flex-1">
-                          {notifications.length === 0 ? (
-                            <div className="px-4 py-10 text-center">
-                              <div className="w-10 h-10 rounded-full bg-[var(--color-surface)] flex items-center justify-center mx-auto mb-3">
-                                <Bell className="w-5 h-5 text-[var(--color-text-tertiary)]" />
-                              </div>
-                              <p className="text-sm text-[var(--color-text-tertiary)]">{t('notifications.empty')}</p>
-                            </div>
-                          ) : (
-                            // Sort: unread first by relevance type, then by date
-                            [...notifications]
-                              .sort((a, b) => {
-                                // Priority: breaking_news > ai_news_digest > usage_warning > others
-                                const priority: Record<string, number> = { breaking_news: 4, ai_news_digest: 3, usage_warning: 2, plan_update: 1 }
-                                if (!a.is_read && b.is_read) return -1
-                                if (a.is_read && !b.is_read) return 1
-                                const ap = priority[a.type] ?? 0
-                                const bp = priority[b.type] ?? 0
-                                if (ap !== bp) return bp - ap
-                                return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-                              })
-                              .map((notif) => (
-                                <button
-                                  key={notif.id}
-                                  onClick={() => handleNotifClick(notif)}
-                                  className={`group w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
-                                >
-                                  <div className="flex items-start gap-3">
-                                    <div className="mt-0.5">
-                                      <NotifIcon type={notif.type} />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-start justify-between gap-2">
-                                        <p className={`text-sm leading-snug line-clamp-1 ${!notif.is_read ? 'font-semibold text-[var(--color-text-primary)]' : 'font-medium text-[var(--color-text-secondary)]'}`}>
-                                          {notif.title}
-                                        </p>
-                                        <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 mt-0.5">{notifTimeAgo(notif.created_at)}</span>
-                                      </div>
-                                      {notif.body && (
-                                        <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
-                                      )}
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      {!notif.is_read && (
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
-                                      )}
-                                      <button
-                                        onClick={(e) => handleDismissNotif(notif.id, e)}
-                                        className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-0 group-hover:opacity-100"
-                                        title={t('layout.dismiss')}
-                                      >
-                                        <X className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                </button>
-                              ))
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 w-2 h-2 bg-[var(--color-trust-low)] rounded-full" />
                 )}
-              </div>}
+              </button>
 
-              {/* Profile dropdown (auth) / Sign in button (anon) (auth) / Sign in button (anon) */}
-              {user ? (
-                <div className="relative" ref={dropdownRef}>
-                  <button
-                    onClick={() => setProfileOpen(!profileOpen)}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface)] transition-colors"
-                  >
-                    <div className="w-8 h-8 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center overflow-hidden">
-                      {user?.avatar_url ? (
-                        <img src={user.avatar_url} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                      ) : (
-                        <User className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                      )}
-                    </div>
-                    <span className="text-sm text-[var(--color-text-secondary)] hidden sm:block max-w-[120px] truncate">
-                      {user?.name || user?.email}
-                    </span>
-                    <ChevronDown className={`w-3.5 h-3.5 text-[var(--color-text-tertiary)] hidden sm:block transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  {profileOpen && (
-                    <div className="absolute right-0 mt-1 w-56 bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-xl py-1.5 z-50" style={{ boxShadow: 'var(--shadow-elevated)' }}>
-                      {/* User header */}
-                      <div className="px-3 py-2.5 border-b border-[var(--color-border)]/60 mb-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
-                          {user?.plan && user.plan !== 'free' && (
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wide shrink-0 ${user.plan === 'enterprise'
-                                ? 'bg-orange-500/10 text-orange-500'
-                                : 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
-                              }`}>{user.plan}</span>
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px', boxShadow: 'var(--shadow-elevated)' }}>
+                  {selectedNotif ? (
+                    /* Detail view */
+                    <>
+                      <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/50 shrink-0">
+                        <button
+                          onClick={() => setSelectedNotif(null)}
+                          className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                          aria-label="Back to notifications"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                          <NotifIcon type={selectedNotif.type} />
+                          <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{selectedNotif.title}</span>
+                        </div>
+                      </div>
+                      <div className="overflow-y-auto p-4 space-y-3 flex-1">
+                        <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+                          <span className="capitalize font-medium text-[var(--color-text-secondary)]">{selectedNotif.type?.replace(/_/g, ' ')}</span>
+                          <span>·</span>
+                          <span>{notifTimeAgo(selectedNotif.created_at, t)}</span>
+                        </p>
+                        <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
+                        <div className="flex items-center gap-2 mt-2">
+                          {selectedNotif.action_url && (
+                            <button
+                              onClick={() => handleNotifAction(selectedNotif.action_url)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            >
+                              View details &rarr;
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleDismissNotif(selectedNotif.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> {t('layout.dismiss')}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    /* List view */
+                    <>
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-surface)]/50">
+                        <div className="flex items-center gap-2">
+                          <Bell className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                          <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
+                          {unreadCount > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)] text-white min-w-[18px] text-center">
+                              {unreadCount > 99 ? '99+' : unreadCount}
+                            </span>
                           )}
                         </div>
-                        <p className="text-xs text-[var(--color-text-tertiary)] truncate mt-0.5">{user?.email}</p>
+                        <div className="flex items-center gap-2">
+                          {unreadCount > 0 && (
+                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors cursor-pointer">
+                              {t('notifications.markAllRead')}
+                            </button>
+                          )}
+                          {notifications.length > 0 && (
+                            <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors cursor-pointer">
+                              {t('layout.clearAll')}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {/* My Library section */}
-                      <div className="px-3 pt-0.5 pb-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)]">{t('nav.myLibrary')}</p>
-                      </div>
-                      <button
-                        onClick={() => { setProfileOpen(false); navigate('/bookmarks') }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
-                      >
-                        <Bookmark className="w-4 h-4" /> {t('nav.saved')}
-                      </button>
-                      <button
-                        onClick={() => { setProfileOpen(false); navigate('/sources') }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
-                      >
-                        <Rss className="w-4 h-4" /> {t('nav.sources')}
-                      </button>
-                      <button
-                        onClick={() => { setProfileOpen(false); navigate('/dashboard') }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
-                      >
-                        <BarChart3 className="w-4 h-4" /> {t('nav.dashboard')}
-                      </button>
-                      {/* Account section */}
-                      <div className="border-t border-[var(--color-border)]/60 mt-1 pt-1">
-                        <button
-                          onClick={() => { setProfileOpen(false); navigate('/profile') }}
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
-                        >
-                          <Settings className="w-4 h-4" /> {t('nav.profile')}
-                        </button>
-                        {user?.is_admin && (
-                          <button
-                            onClick={() => { setProfileOpen(false); navigate('/admin') }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors"
-                          >
-                            <Shield className="w-4 h-4" /> {t('nav.admin')}
-                          </button>
+                      <div className="overflow-y-auto flex-1">
+                        {notifications.length === 0 ? (
+                          <div className="px-4 py-10 text-center">
+                            <div className="w-10 h-10 rounded-full bg-[var(--color-surface)] flex items-center justify-center mx-auto mb-3">
+                              <Bell className="w-5 h-5 text-[var(--color-text-tertiary)]" />
+                            </div>
+                            <p className="text-sm text-[var(--color-text-tertiary)]">{t('notifications.empty')}</p>
+                          </div>
+                        ) : (
+                          // Sort: unread first by relevance type, then by date
+                          [...notifications]
+                            .sort((a, b) => {
+                              // Priority: breaking_news > ai_news_digest > usage_warning > others
+                              const priority: Record<string, number> = { breaking_news: 4, ai_news_digest: 3, usage_warning: 2, plan_update: 1 }
+                              if (!a.is_read && b.is_read) return -1
+                              if (a.is_read && !b.is_read) return 1
+                              const ap = priority[a.type] ?? 0
+                              const bp = priority[b.type] ?? 0
+                              if (ap !== bp) return bp - ap
+                              return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+                            })
+                            .map((notif) => (
+                              <button
+                                key={notif.id}
+                                onClick={() => handleNotifClick(notif)}
+                                className={`group w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 cursor-pointer ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
+                              >
+                                <div className="flex items-start gap-3">
+                                  <div className="mt-0.5">
+                                    <NotifIcon type={notif.type} />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <p className={`text-sm leading-snug line-clamp-1 ${!notif.is_read ? 'font-semibold text-[var(--color-text-primary)]' : 'font-medium text-[var(--color-text-secondary)]'}`}>
+                                        {notif.title}
+                                      </p>
+                                      <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 mt-0.5">{notifTimeAgo(notif.created_at, t)}</span>
+                                    </div>
+                                    {notif.body && (
+                                      <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {!notif.is_read && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
+                                    )}
+                                    <button
+                                      onClick={(e) => handleDismissNotif(notif.id, e)}
+                                      className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                                      title={t('layout.dismiss')}
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </button>
+                            ))
                         )}
                       </div>
-                      {/* Sign out */}
-                      <div className="border-t border-[var(--color-border)]/60 mt-1">
-                        <button
-                          onClick={() => { setProfileOpen(false); handleLogout() }}
-                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/5 transition-colors"
-                        >
-                          <LogOut className="w-4 h-4" /> {t('nav.signout')}
-                        </button>
-                      </div>
-                    </div>
+                    </>
                   )}
                 </div>
-              ) : (
-                <NavLink
-                  to="/login"
-                  className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity"
-                >
-                  <LogOut className="w-4 h-4 rotate-180" /> Sign in
-                </NavLink>
               )}
-            </div>
+            </div>}
+
+            {/* Profile dropdown (auth) / Sign in button (anon) */}
+            {user ? (
+              <div className="relative ml-1" ref={dropdownRef}>
+                <button
+                  onClick={() => setProfileOpen(!profileOpen)}
+                  className="flex items-center gap-1.5 px-1.5 py-1 rounded-xl hover:bg-[var(--color-surface-elevated)] transition-colors cursor-pointer"
+                >
+                  <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--color-ai-accent)]/20 to-[var(--color-ai-accent-dark)]/20 border border-[var(--color-ai-accent)]/20 flex items-center justify-center overflow-hidden">
+                    {user?.avatar_url ? (
+                      <img src={user.avatar_url} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <User className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                    )}
+                  </div>
+                  <ChevronDown className={`w-3 h-3 text-[var(--color-text-tertiary)] hidden sm:block transition-transform ${profileOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {profileOpen && (
+                  <div className="absolute right-0 mt-2 w-56 bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl py-1.5 z-50" style={{ boxShadow: 'var(--shadow-elevated)' }}>
+                    {/* User header */}
+                    <div className="px-3 py-2.5 border-b border-[var(--color-border)]/60 mb-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{user?.name || t('layout.user')}</p>
+                        {user?.plan && user.plan !== 'free' && (
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wide shrink-0 ${user.plan === 'enterprise'
+                            ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                            : 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                            }`}>{user.plan}</span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--color-text-tertiary)] truncate mt-0.5">{user?.email}</p>
+                    </div>
+                    {/* My Library section */}
+                    <div className="px-3 pt-0.5 pb-1">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)]">{t('nav.myLibrary')}</p>
+                    </div>
+                    <button
+                      onClick={() => { setProfileOpen(false); navigate('/bookmarks') }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                    >
+                      <Bookmark className="w-4 h-4" /> {t('nav.saved')}
+                    </button>
+                    <button
+                      onClick={() => { setProfileOpen(false); navigate('/sources') }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                    >
+                      <Rss className="w-4 h-4" /> {t('nav.sources')}
+                    </button>
+                    <button
+                      onClick={() => { setProfileOpen(false); navigate('/dashboard') }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                    >
+                      <BarChart3 className="w-4 h-4" /> {t('nav.dashboard')}
+                    </button>
+                    {/* Account section */}
+                    <div className="border-t border-[var(--color-border)]/60 mt-1 pt-1">
+                      <button
+                        onClick={() => { setProfileOpen(false); navigate('/profile') }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4" /> {t('nav.profile')}
+                      </button>
+                      {user?.is_admin && (
+                        <button
+                          onClick={() => { setProfileOpen(false); navigate('/admin') }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                        >
+                          <Shield className="w-4 h-4" /> {t('nav.admin')}
+                        </button>
+                      )}
+                    </div>
+                    {/* Sign out */}
+                    <div className="border-t border-[var(--color-border)]/60 mt-1">
+                      <button
+                        onClick={() => { setProfileOpen(false); handleLogout() }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/5 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="w-4 h-4" /> {t('nav.signout')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <NavLink
+                to="/login"
+                className="flex items-center gap-1.5 ml-1 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] rounded-xl hover:opacity-90 transition-opacity"
+                style={{ boxShadow: '0 2px 10px -2px rgba(99,102,241,0.4)' }}
+              >
+                {t('nav.signin')}
+              </NavLink>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Floating AI Agent button — desktop bottom-right, above mobile nav */}
-      {user && !location.pathname.startsWith('/agent') && (
+      {/* Floating AI Agent button — opens chat modal */}
+      {user && (
         <button
-          onClick={() => navigate('/agent')}
-          className="fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 text-white flex items-center justify-center shadow-lg hover:opacity-90 hover:scale-105 transition-all duration-200"
-          style={{ boxShadow: '0 4px 20px -4px rgba(37,99,235,0.5)' }}
+          onClick={() => setAgentModalOpen(true)}
+          className="fixed bottom-6 right-6 z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white flex items-center justify-center hover:opacity-90 hover:scale-105 transition-all duration-200 hidden sm:flex cursor-pointer"
+          style={{ boxShadow: '0 4px 20px -4px rgba(99,102,241,0.55)' }}
           aria-label={t('nav.agent')}
           title={t('nav.agent')}
         >
@@ -504,53 +530,66 @@ export default function Layout() {
         </button>
       )}
 
-      {/* Mobile bottom nav */}
+      {/* Agent Chat Modal — rendered for all users; shows guest teaser for non-auth */}
+      <AgentModal isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} />
+
+      {/* Mobile bottom nav — slim, glassmorphism */}
       <nav
-        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--color-surface-card)]/95 backdrop-blur-sm border-t border-[var(--color-border)] px-2 pb-safe"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-2 pt-0.5"
+        style={{
+          background: 'var(--color-surface-glass)',
+          backdropFilter: 'blur(20px)',
+          WebkitBackdropFilter: 'blur(20px)',
+          borderTop: '1px solid var(--color-surface-glass-border)',
+        }}
         role="navigation"
         aria-label="Mobile navigation"
       >
-        <div className="flex justify-around py-1 items-end">
+        <div className="flex justify-around items-end py-1">
           {(user ? [
             { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
             { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
-            { to: '/agent', icon: Bot, label: t('nav.agent'), featured: true },
+            { to: '__agent__', icon: Bot, label: t('nav.agent'), featured: true },
             { to: '/bookmarks', icon: Bookmark, label: t('nav.saved'), featured: false },
             { to: '/profile', icon: Settings, label: t('nav.settings'), featured: false },
           ] : [
             { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
             { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
-            { to: '/agent', icon: Bot, label: t('nav.agent'), featured: true },
-            { to: '/landing', icon: Zap, label: 'About', featured: false },
-            { to: '/login', icon: LogOut, label: 'Sign in', featured: false },
+            { to: '__agent__', icon: Bot, label: t('nav.agent'), featured: true },
+            { to: '/landing', icon: Zap, label: t('nav.about'), featured: false },
+            { to: '/login', icon: LogOut, label: t('nav.signin'), featured: false },
           ] as Array<{ to: string; icon: React.ElementType; label: string; end?: boolean; featured: boolean }>).map(({ to, icon: Icon, label, end, featured }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                featured
-                  ? `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] min-h-[52px] rounded-lg transition-all duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-ai-accent)]/80'
-                  }`
-                  : `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] min-h-[48px] rounded-lg transition-colors duration-150 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'
-                  }`
-              }
-              aria-label={label}
-            >
-              {featured ? (
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-[var(--color-ai-accent)] to-blue-600 shadow-md mb-0.5" style={{ boxShadow: '0 4px 14px -4px rgba(37,99,235,0.45)' }}>
+            to === '__agent__' ? (
+              <button
+                key="agent-btn"
+                onClick={() => setAgentModalOpen(true)}
+                className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] pb-0.5"
+                aria-label={label}
+              >
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] mb-0.5" style={{ boxShadow: '0 4px 16px -4px rgba(99,102,241,0.55)' }}>
                   <Icon className="w-[18px] h-[18px] text-white" />
                 </div>
-              ) : (
+                <span className="text-[var(--color-ai-accent)]">{label}</span>
+              </button>
+            ) : (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] transition-colors duration-150 pb-0.5 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'}`
+                }
+                aria-label={label}
+              >
                 <Icon className="w-5 h-5" />
-              )}
-              <span>{label}</span>
-            </NavLink>
+                <span>{label}</span>
+              </NavLink>
+            )
           ))}
         </div>
       </nav>
 
-      {/* Content area — full-width, no padding; each page manages its own layout */}
+      {/* Content area — each page manages its own layout */}
       <main className="pb-16 sm:pb-0">
         <Outlet />
       </main>

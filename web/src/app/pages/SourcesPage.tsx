@@ -28,10 +28,17 @@ interface Source {
   is_subscribed: boolean
 }
 
-function timeAgo(dateStr: string | null) {
-  if (!dateStr) return 'never'
+function timeAgo(dateStr: string | null, t?: (key: string, options?: any) => string) {
+  if (!dateStr) return t ? t('common.never') : 'never'
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60000)
+  if (t) {
+    if (mins < 1) return t('common.justNow')
+    if (mins < 60) return t('common.minsAgo', { count: mins })
+    const hours = Math.floor(mins / 60)
+    if (hours < 24) return t('common.hoursAgo', { count: hours })
+    return t('common.daysAgo', { count: Math.floor(hours / 24) })
+  }
   if (mins < 1) return 'just now'
   if (mins < 60) return `${mins}m ago`
   const hours = Math.floor(mins / 60)
@@ -317,435 +324,435 @@ export default function SourcesPage() {
 
   return (
     <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-      {/* Header */}
-      <div className="flex items-start justify-between mb-2">
-        <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('sources.title')}</h1>
-          <p className="text-sm text-[var(--color-text-tertiary)] mt-1">
-            {isFree && limitStatus
-              ? t('sources.limitBar', { count: limitStatus.count, limit: limitStatus.limit })
-              : t('sources.unlimitedSources')}
-          </p>
-          {isFree && limitStatus && (
-            <div className="mt-2 w-48 h-1.5 bg-[var(--color-surface)] rounded-full overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all"
-                style={{
-                  width: `${Math.min(100, Math.round((limitStatus.count / (limitStatus.limit ?? 10)) * 100))}%`,
-                  backgroundColor: isAtLimit ? 'var(--color-trust-low)' : 'var(--color-trust-high)',
-                }}
-              />
-            </div>
-          )}
-        </div>
-        <button
-          onClick={() => setShowAdd(!showAdd)}
-          disabled={isAtLimit}
-          className="ml-4 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
-        >
-          <Plus className="w-4 h-4" /> {t('sources.add')}
-        </button>
-      </div>
-
-      {/* Page description */}
-      <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed mb-6">
-        {t('sources.pageDesc')}
-      </p>
-
-      {/* Upgrade CTA */}
-      {isAtLimit && (
-        <div className="flex items-center gap-3 px-4 py-3 mb-5 rounded-xl bg-amber-50 border border-amber-100">
-          <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+        {/* Header */}
+        <div className="flex items-start justify-between mb-2">
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-amber-800">{t('sources.limitReached')}</p>
-            <p className="text-xs text-amber-600">{t('sources.limitReachedDesc')}</p>
-          </div>
-          <Link to="/contact" state={{ fromApp: true }} className="text-xs font-semibold text-amber-700 hover:underline shrink-0">
-            {t('sources.contactForPro')}
-          </Link>
-        </div>
-      )}
-
-      {/* Notifications */}
-      {success && (
-        <div className="flex items-center gap-2 text-sm text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/6 border border-[var(--color-trust-high)]/15 p-4 rounded-xl mb-6" role="status">
-          <CheckCircle className="w-4 h-4 shrink-0" /> {success}
-        </div>
-      )}
-      {error && (
-        <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
-          <AlertCircle className="w-4 h-4 shrink-0" /> {error}
-          <button onClick={() => setError('')} className="ml-auto p-0.5 hover:opacity-70"><X className="w-3.5 h-3.5" /></button>
-        </div>
-      )}
-
-      {/* Add source form */}
-      {showAdd && !isAtLimit && (
-        <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
-          <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('sources.addNew')}</h3>
-          <p className="text-xs text-[var(--color-text-tertiary)] mb-5">{t('sources.autoDiscover')}</p>
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('sources.siteUrl')}</label>
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                placeholder="https://example.com"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
-                {t('sources.rssOptional')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.rssOptionalHint')})</span>
-              </label>
-              <input
-                type="url"
-                value={feedUrl}
-                onChange={(e) => setFeedUrl(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                placeholder="https://example.com/feed.xml"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
-                {t('sources.displayName')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.displayNameHint')})</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
-                placeholder="My News Source"
-              />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button
-                type="submit"
-                disabled={adding}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
-              >
-                {adding ? t('sources.adding') : t('sources.add')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAdd(false)}
-                className="px-5 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-xl hover:bg-[var(--color-border)] transition-colors duration-150 min-h-[44px]"
-              >
-                {t('common.cancel')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-
-      {/* Suggested for You — unified discover section */}
-      {discoverItems.length > 0 && (
-        <div className="mb-8">
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
-            <h2 className="text-base font-semibold text-[var(--color-text-primary)]">{t('sources.suggestedForYou')}</h2>
-          </div>
-          <p className="text-xs text-[var(--color-text-tertiary)] mb-1">{t('sources.suggestedForYouDesc')}</p>
-          {discoverTopics.length > 0 && (
-            <p className="text-xs text-[var(--color-text-tertiary)] mb-4">
-              {t('sources.basedOn')}{' '}
-              {discoverTopics.map((topic, i) => (
-                <span key={topic}>
-                  <span className="font-medium text-[var(--color-ai-accent)]">{t(`topic.${topic}`, { defaultValue: topic })}</span>
-                  {i < discoverTopics.length - 1 && ', '}
-                </span>
-              ))}
+            <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('sources.title')}</h1>
+            <p className="text-sm text-[var(--color-text-tertiary)] mt-1">
+              {isFree && limitStatus
+                ? t('sources.limitBar', { count: limitStatus.count, limit: limitStatus.limit })
+                : t('sources.unlimitedSources')}
             </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {discoverItems.map((item) => {
-              const isAdding = addingDiscover.has(item.id)
-              const accentColor = item._kind === 'network' ? 'var(--color-ai-accent)' : 'var(--color-trust-high)'
-              return (
+            {isFree && limitStatus && (
+              <div className="mt-2 w-48 h-1.5 bg-[var(--color-surface)] rounded-full overflow-hidden">
                 <div
-                  key={item.id}
-                  className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 transition-all duration-150 p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                        <Globe className="w-3.5 h-3.5 text-[var(--color-text-tertiary)] shrink-0" />
-                        <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
-                          {item.name || item.url}
-                        </span>
-                        <span
-                          className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
-                          style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
-                        >
-                          {item._kind === 'network' ? t('sources.inOurNetwork') : t('sources.newBadge')}
-                        </span>
-                        {item._kind === 'new' && item.verified && (
-                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10 shrink-0">
-                            {t('sources.verifiedBadge')}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-[var(--color-text-tertiary)] truncate mb-2">{item.url}</p>
-                      {item.description && (
-                        <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mb-2">{item.description}</p>
-                      )}
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {item._kind === 'network'
-                          ? <HealthGauge score={item.health_score} />
-                          : item.quality_score != null && <HealthGauge score={item.quality_score} />
-                        }
-                        {item._kind === 'network' && item.article_count != null && (
-                          <span className="text-[11px] text-[var(--color-text-tertiary)]">
-                            {t('sources.articlesMatch', { count: item.article_count })}
-                          </span>
-                        )}
-                      </div>
-                      {item.matched_topics.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {item.matched_topics.slice(0, 4).map((topic) => (
-                            <span
-                              key={topic}
-                              className="text-[10px] font-medium px-1.5 py-0.5 rounded-full"
-                              style={{ color: accentColor, backgroundColor: `${accentColor}12` }}
-                            >
-                              {t(`topic.${topic}`, { defaultValue: topic })}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => handleAddDiscover(item)}
-                      disabled={isAdding || isAtLimit}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-xl disabled:opacity-50 transition-colors min-h-[36px]"
-                      style={{ backgroundColor: isAtLimit ? 'var(--color-text-tertiary)' : accentColor }}
-                    >
-                      {isAdding ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
-                      {t('sources.addSuggested')}
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, Math.round((limitStatus.count / (limitStatus.limit ?? 10)) * 100))}%`,
+                    backgroundColor: isAtLimit ? 'var(--color-trust-low)' : 'var(--color-trust-high)',
+                  }}
+                />
+              </div>
+            )}
           </div>
+          <button
+            onClick={() => setShowAdd(!showAdd)}
+            disabled={isAtLimit}
+            className="ml-4 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+          >
+            <Plus className="w-4 h-4" /> {t('sources.add')}
+          </button>
         </div>
-      )}
 
-      {/* Tab bar */}
-      {sources.length > 0 && (
-        <div className="flex items-center gap-1 mb-4 bg-[var(--color-surface)] rounded-xl p-1">
-          {([
-            ['all', t('sources.allTab'), sources.length],
-            ['mine', t('sources.myTab'), mineCount],
-            ['subscribed', t('sources.subscribedTab'), subscribedCount],
-          ] as [SourceTab, string, number][]).map(([tab, label, count]) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`flex-1 text-xs font-medium py-2 px-3 rounded-lg transition-colors ${activeTab === tab
+        {/* Page description */}
+        <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed mb-6">
+          {t('sources.pageDesc')}
+        </p>
+
+        {/* Upgrade CTA */}
+        {isAtLimit && (
+          <div className="flex items-center gap-3 px-4 py-3 mb-5 rounded-xl bg-amber-50 border border-amber-100">
+            <Crown className="w-4 h-4 text-amber-500 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-amber-800">{t('sources.limitReached')}</p>
+              <p className="text-xs text-amber-600">{t('sources.limitReachedDesc')}</p>
+            </div>
+            <Link to="/contact" state={{ fromApp: true }} className="text-xs font-semibold text-amber-700 hover:underline shrink-0">
+              {t('sources.contactForPro')}
+            </Link>
+          </div>
+        )}
+
+        {/* Notifications */}
+        {success && (
+          <div className="flex items-center gap-2 text-sm text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/6 border border-[var(--color-trust-high)]/15 p-4 rounded-xl mb-6" role="status">
+            <CheckCircle className="w-4 h-4 shrink-0" /> {success}
+          </div>
+        )}
+        {error && (
+          <div className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] bg-red-50 border border-red-100 p-4 rounded-xl mb-6" role="alert">
+            <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+            <button onClick={() => setError('')} className="ml-auto p-0.5 hover:opacity-70"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
+
+        {/* Add source form */}
+        {showAdd && !isAtLimit && (
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-6 mb-6">
+            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('sources.addNew')}</h3>
+            <p className="text-xs text-[var(--color-text-tertiary)] mb-5">{t('sources.autoDiscover')}</p>
+            <form onSubmit={handleAdd} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">{t('sources.siteUrl')}</label>
+                <input
+                  type="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
+                  placeholder="https://example.com"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
+                  {t('sources.rssOptional')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.rssOptionalHint')})</span>
+                </label>
+                <input
+                  type="url"
+                  value={feedUrl}
+                  onChange={(e) => setFeedUrl(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
+                  placeholder="https://example.com/feed.xml"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[var(--color-text-secondary)] mb-1.5">
+                  {t('sources.displayName')} <span className="text-[var(--color-text-tertiary)] font-normal">({t('sources.displayNameHint')})</span>
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)] focus:border-transparent transition-shadow"
+                  placeholder="My News Source"
+                />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={adding}
+                  className="px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+                >
+                  {adding ? t('sources.adding') : t('sources.add')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(false)}
+                  className="px-5 py-2.5 text-sm font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-xl hover:bg-[var(--color-border)] transition-colors duration-150 min-h-[44px]"
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+
+        {/* Suggested for You — unified discover section */}
+        {discoverItems.length > 0 && (
+          <div className="mb-8">
+            <div className="flex items-center gap-2 mb-1">
+              <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
+              <h2 className="text-base font-semibold text-[var(--color-text-primary)]">{t('sources.suggestedForYou')}</h2>
+            </div>
+            <p className="text-xs text-[var(--color-text-tertiary)] mb-1">{t('sources.suggestedForYouDesc')}</p>
+            {discoverTopics.length > 0 && (
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-4">
+                {t('sources.basedOn')}{' '}
+                {discoverTopics.map((topic, i) => (
+                  <span key={topic}>
+                    <span className="font-medium text-[var(--color-ai-accent)]">{t(`topic.${topic}`, { defaultValue: topic })}</span>
+                    {i < discoverTopics.length - 1 && ', '}
+                  </span>
+                ))}
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {discoverItems.map((item) => {
+                const isAdding = addingDiscover.has(item.id)
+                const accentColor = item._kind === 'network' ? 'var(--color-ai-accent)' : 'var(--color-trust-high)'
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 transition-all duration-150 p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                          <Globe className="w-3.5 h-3.5 text-[var(--color-text-tertiary)] shrink-0" />
+                          <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
+                            {item.name || item.url}
+                          </span>
+                          <span
+                            className="text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0"
+                            style={{ color: accentColor, backgroundColor: `${accentColor}18` }}
+                          >
+                            {item._kind === 'network' ? t('sources.inOurNetwork') : t('sources.newBadge')}
+                          </span>
+                          {item._kind === 'new' && item.verified && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10 shrink-0">
+                              {t('sources.verifiedBadge')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--color-text-tertiary)] truncate mb-2">{item.url}</p>
+                        {item.description && (
+                          <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mb-2">{item.description}</p>
+                        )}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {item._kind === 'network'
+                            ? <HealthGauge score={item.health_score} />
+                            : item.quality_score != null && <HealthGauge score={item.quality_score} />
+                          }
+                          {item._kind === 'network' && item.article_count != null && (
+                            <span className="text-[11px] text-[var(--color-text-tertiary)]">
+                              {t('sources.articlesMatch', { count: item.article_count })}
+                            </span>
+                          )}
+                        </div>
+                        {item.matched_topics.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {item.matched_topics.slice(0, 4).map((topic) => (
+                              <span
+                                key={topic}
+                                className="text-[10px] font-medium px-1.5 py-0.5 rounded-full"
+                                style={{ color: accentColor, backgroundColor: `${accentColor}12` }}
+                              >
+                                {t(`topic.${topic}`, { defaultValue: topic })}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleAddDiscover(item)}
+                        disabled={isAdding || isAtLimit}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-xl disabled:opacity-50 transition-colors min-h-[36px]"
+                        style={{ backgroundColor: isAtLimit ? 'var(--color-text-tertiary)' : accentColor }}
+                      >
+                        {isAdding ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+                        {t('sources.addSuggested')}
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Tab bar */}
+        {sources.length > 0 && (
+          <div className="flex items-center gap-1 mb-4 bg-[var(--color-surface)] rounded-xl p-1">
+            {([
+              ['all', t('sources.allTab'), sources.length],
+              ['mine', t('sources.myTab'), mineCount],
+              ['subscribed', t('sources.subscribedTab'), subscribedCount],
+            ] as [SourceTab, string, number][]).map(([tab, label, count]) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`flex-1 text-xs font-medium py-2 px-3 rounded-lg transition-colors ${activeTab === tab
                   ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-sm'
                   : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
-                }`}
-            >
-              {label}{count > 0 && <span className="ml-1 opacity-60">{count}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Sources list */}
-      {loadingSources ? (
-        <div className="space-y-3" aria-busy="true">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="h-4 bg-[var(--color-border)] rounded w-40 mb-2" />
-                  <div className="h-3 bg-[var(--color-surface)] rounded w-56" />
-                </div>
-                <div className="h-4 bg-[var(--color-border)] rounded w-16" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : filteredSources.length === 0 ? (
-        <div className="text-center py-20">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
-            <Rss className="w-8 h-8 text-[var(--color-ai-accent)]" />
+                  }`}
+              >
+                {label}{count > 0 && <span className="ml-1 opacity-60">{count}</span>}
+              </button>
+            ))}
           </div>
-          <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('sources.noSources')}</h3>
-          <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">
-            {t('sources.noSourcesDesc')}
-          </p>
-          {activeTab === 'all' && (
-            <button
-              onClick={() => setShowAdd(true)}
-              disabled={isAtLimit}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
-            >
-              <Plus className="w-4 h-4" /> {t('sources.addFirst')}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredSources.map((source) => (
-            <div key={source.id} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] transition-all duration-150 p-5 sm:p-6">
-              {editingId === source.id ? (
-                /* Inline edit form */
-                <div className="space-y-3">
+        )}
+
+        {/* Sources list */}
+        {loadingSources ? (
+          <div className="space-y-3" aria-busy="true">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
+                <div className="flex items-center justify-between">
                   <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.displayName')}</label>
-                    <input
-                      type="text"
-                      value={editState.name}
-                      onChange={(e) => setEditState((s) => ({ ...s, name: e.target.value }))}
-                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
-                      placeholder="Display name"
-                    />
+                    <div className="h-4 bg-[var(--color-border)] rounded w-40 mb-2" />
+                    <div className="h-3 bg-[var(--color-surface)] rounded w-56" />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.siteUrl')}</label>
-                    <input
-                      type="url"
-                      value={editState.url}
-                      onChange={(e) => setEditState((s) => ({ ...s, url: e.target.value }))}
-                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
-                      placeholder="https://example.com"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.rssOptional')}</label>
-                    <input
-                      type="url"
-                      value={editState.feed_url}
-                      onChange={(e) => setEditState((s) => ({ ...s, feed_url: e.target.value }))}
-                      className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
-                      placeholder="https://example.com/feed.xml"
-                    />
-                  </div>
-                  <div className="flex gap-2 pt-1">
-                    <button
-                      onClick={() => handleSaveEdit(source.id)}
-                      disabled={savingEdit}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors min-h-[36px]"
-                    >
-                      <Check className="w-3.5 h-3.5" /> {savingEdit ? t('sources.saving') : t('sources.save')}
-                    </button>
-                    <button
-                      onClick={cancelEdit}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
-                    >
-                      <X className="w-3.5 h-3.5" /> {t('sources.cancel')}
-                    </button>
-                  </div>
+                  <div className="h-4 bg-[var(--color-border)] rounded w-16" />
                 </div>
-              ) : (
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
-                      <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
-                        {source.name || source.url}
-                      </h3>
-                      <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${source.is_active
-                        ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
-                        : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
-                        }`}>
-                        {source.is_active ? t('sources.active') : t('sources.paused')}
-                      </span>
-                      {source.is_subscribed && !source.is_owner && (
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8">
-                          {t('sources.shared')}
-                        </span>
-                      )}
-                    </div>
-                    <button
-                      onClick={() => openLink(source.feed_url || source.url)}
-                      className="flex items-center gap-1 text-xs text-[var(--color-ai-accent)] hover:underline truncate max-w-full mb-2"
-                      title={source.feed_url || source.url}
-                    >
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{source.feed_url || source.url}</span>
-                    </button>
-                    <div className="flex items-center gap-4 flex-wrap">
-                      <HealthGauge score={source.health_score} />
-                      <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> {t('sources.lastFetched')} {timeAgo(source.last_fetched_at)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleIngest(source.id)}
-                      disabled={ingesting.has(source.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px]"
-                      title={t('sources.fetchNew')}
-                    >
-                      {ingesting.has(source.id) ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Zap className="w-3.5 h-3.5" />
-                      )}
-                      {t('sources.fetch')}
-                    </button>
-                    {source.is_owner && (
-                      <button
-                        onClick={() => handleToggleActive(source)}
-                        className={`p-2 rounded-lg transition-colors ${source.is_active
-                          ? 'text-[var(--color-trust-mid)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/8'
-                          : 'text-[var(--color-trust-high)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
-                          }`}
-                        title={source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')}
-                      >
-                        {source.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-                    {source.is_owner && (
-                      <button
-                        onClick={() => startEdit(source)}
-                        className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
-                        title={t('sources.editSource')}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {confirmDelete === source.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
-                          className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]"
-                        >
-                          {t('sources.confirm')}
-                        </button>
-                        <button
-                          onClick={() => setConfirmDelete(null)}
-                          className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
-                        >
-                          {t('sources.cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => setConfirmDelete(source.id)}
-                        className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors"
-                        title={source.is_owner ? t('sources.deleteSource') : t('sources.removeSource')}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
+              </div>
+            ))}
+          </div>
+        ) : filteredSources.length === 0 ? (
+          <div className="text-center py-20">
+            <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
+              <Rss className="w-8 h-8 text-[var(--color-ai-accent)]" />
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+            <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('sources.noSources')}</h3>
+            <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">
+              {t('sources.noSourcesDesc')}
+            </p>
+            {activeTab === 'all' && (
+              <button
+                onClick={() => setShowAdd(true)}
+                disabled={isAtLimit}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+              >
+                <Plus className="w-4 h-4" /> {t('sources.addFirst')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredSources.map((source) => (
+              <div key={source.id} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] transition-all duration-150 p-5 sm:p-6">
+                {editingId === source.id ? (
+                  /* Inline edit form */
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.displayName')}</label>
+                      <input
+                        type="text"
+                        value={editState.name}
+                        onChange={(e) => setEditState((s) => ({ ...s, name: e.target.value }))}
+                        className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                        placeholder="Display name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.siteUrl')}</label>
+                      <input
+                        type="url"
+                        value={editState.url}
+                        onChange={(e) => setEditState((s) => ({ ...s, url: e.target.value }))}
+                        className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                        placeholder="https://example.com"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1">{t('sources.rssOptional')}</label>
+                      <input
+                        type="url"
+                        value={editState.feed_url}
+                        onChange={(e) => setEditState((s) => ({ ...s, feed_url: e.target.value }))}
+                        className="w-full px-3 py-2 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]"
+                        placeholder="https://example.com/feed.xml"
+                      />
+                    </div>
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        onClick={() => handleSaveEdit(source.id)}
+                        disabled={savingEdit}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[var(--color-ai-accent)] rounded-lg hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors min-h-[36px]"
+                      >
+                        <Check className="w-3.5 h-3.5" /> {savingEdit ? t('sources.saving') : t('sources.save')}
+                      </button>
+                      <button
+                        onClick={cancelEdit}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
+                      >
+                        <X className="w-3.5 h-3.5" /> {t('sources.cancel')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
+                        <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
+                          {source.name || source.url}
+                        </h3>
+                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${source.is_active
+                          ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8'
+                          : 'text-[var(--color-text-tertiary)] bg-[var(--color-surface)]'
+                          }`}>
+                          {source.is_active ? t('sources.active') : t('sources.paused')}
+                        </span>
+                        {source.is_subscribed && !source.is_owner && (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8">
+                            {t('sources.shared')}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => openLink(source.feed_url || source.url)}
+                        className="flex items-center gap-1 text-xs text-[var(--color-ai-accent)] hover:underline truncate max-w-full mb-2"
+                        title={source.feed_url || source.url}
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{source.feed_url || source.url}</span>
+                      </button>
+                      <div className="flex items-center gap-4 flex-wrap">
+                        <HealthGauge score={source.health_score} />
+                        <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> {t('sources.lastFetched')} {timeAgo(source.last_fetched_at, t)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleIngest(source.id)}
+                        disabled={ingesting.has(source.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px]"
+                        title={t('sources.fetchNew')}
+                      >
+                        {ingesting.has(source.id) ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Zap className="w-3.5 h-3.5" />
+                        )}
+                        {t('sources.fetch')}
+                      </button>
+                      {source.is_owner && (
+                        <button
+                          onClick={() => handleToggleActive(source)}
+                          className={`p-2 rounded-lg transition-colors ${source.is_active
+                            ? 'text-[var(--color-trust-mid)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/8'
+                            : 'text-[var(--color-trust-high)] hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/8'
+                            }`}
+                          title={source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')}
+                        >
+                          {source.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        </button>
+                      )}
+                      {source.is_owner && (
+                        <button
+                          onClick={() => startEdit(source)}
+                          className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
+                          title={t('sources.editSource')}
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {confirmDelete === source.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
+                            className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]"
+                          >
+                            {t('sources.confirm')}
+                          </button>
+                          <button
+                            onClick={() => setConfirmDelete(null)}
+                            className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
+                          >
+                            {t('sources.cancel')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmDelete(source.id)}
+                          className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors"
+                          title={source.is_owner ? t('sources.deleteSource') : t('sources.removeSource')}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

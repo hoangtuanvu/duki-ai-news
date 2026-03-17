@@ -637,9 +637,19 @@ async def delete_account(
 
     uid = current_user.id
     # Delete related data (order matters for FK constraints)
+    from sqlalchemy import update as sa_update
     from app.models.source import Source
     from app.models.feedback import Feedback
+    from app.models.analysis_job import AnalysisJob
+    from app.models.chat import ChatSession
 
+    # Null out editor_id on generation jobs where this user was the editor
+    # (these are OTHER users' jobs, so we keep the job but remove the editor ref)
+    await db.execute(
+        sa_update(GenerationJob)
+        .where(GenerationJob.editor_id == uid)
+        .values(editor_id=None)
+    )
     await db.execute(sa_delete(Bookmark).where(Bookmark.user_id == uid))
     await db.execute(sa_delete(UserArticleSeen).where(UserArticleSeen.user_id == uid))
     await db.execute(sa_delete(GenerationJob).where(GenerationJob.user_id == uid))
@@ -650,9 +660,9 @@ async def delete_account(
     await db.execute(sa_delete(ReadingStreak).where(ReadingStreak.user_id == uid))
     await db.execute(sa_delete(Notification).where(Notification.user_id == uid))
     await db.execute(sa_delete(Feedback).where(Feedback.user_id == uid))
-    # Detach or delete sources owned by this user
-    from sqlalchemy import update as sa_update
-
+    await db.execute(sa_delete(AnalysisJob).where(AnalysisJob.user_id == uid))
+    await db.execute(sa_delete(ChatSession).where(ChatSession.user_id == uid))
+    # Detach sources owned by this user (keep source records, remove ownership)
     await db.execute(
         sa_update(Source).where(Source.user_id == uid).values(user_id=None)
     )
