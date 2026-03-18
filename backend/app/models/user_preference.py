@@ -49,6 +49,15 @@ class UserPreference(Base):
     highlight_keywords = Column(ARRAY(String), default=[])  # max 20
     daily_reading_goal = Column(Integer, default=0)  # 0 = disabled
 
+    # Email notification preferences
+    email_digest_enabled = Column(Boolean, default=True)
+    email_digest_hour = Column(
+        Integer, default=7
+    )  # UTC hour (0-23) to send daily digest
+    email_breaking_news_enabled = Column(Boolean, default=False)
+    email_streak_alerts_enabled = Column(Boolean, default=True)
+    email_weekly_report_enabled = Column(Boolean, default=False)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

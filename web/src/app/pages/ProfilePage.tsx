@@ -8,7 +8,7 @@ import {
   User, Plus, X, Loader2, Shield, Tag, Rss, Check, Crown,
   Zap, Mail, Sparkles, BarChart3, Sun, Moon, Monitor, Globe,
   Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle, Eye, EyeOff,
-  ChevronDown, ChevronUp, Sliders
+  ChevronDown, ChevronUp, Sliders, Bell, BellOff, BarChart2
 } from 'lucide-react'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 import FeedbackWidget from '../components/FeedbackWidget'
@@ -21,6 +21,12 @@ interface Preferences {
   personalization_enabled: boolean
   min_trust_score: number
   prefer_streaming: boolean
+  // Email notification preferences
+  email_digest_enabled: boolean
+  email_digest_hour: number
+  email_breaking_news_enabled: boolean
+  email_streak_alerts_enabled: boolean
+  email_weekly_report_enabled: boolean
 }
 
 interface SourceOption {
@@ -350,8 +356,8 @@ export default function ProfilePage() {
               key={key}
               to={path}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] no-underline ${activeTab === key
-                  ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
-                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]'
+                ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
+                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]'
                 }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -601,8 +607,8 @@ export default function ProfilePage() {
                     key={code}
                     onClick={() => handleLanguageChange(code)}
                     className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium rounded-xl border transition-all duration-150 cursor-pointer ${i18n.language === code
-                        ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
-                        : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
+                      ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
+                      : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
                       }`}
                   >
                     <span className="text-base">{flag}</span>
@@ -627,8 +633,8 @@ export default function ProfilePage() {
                       key={key}
                       onClick={() => handleThemeChange(key)}
                       className={`flex flex-col items-center gap-1.5 px-3 py-3 text-xs font-medium rounded-xl border transition-all duration-150 cursor-pointer ${theme === key
-                          ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
-                          : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
+                        ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
+                        : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
                         }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -832,6 +838,94 @@ export default function ProfilePage() {
                 )}
               </div>
             </div>
+
+            {/* Email Notifications */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-1">
+                <Mail className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('emailPrefs.sectionTitle')}</h2>
+              </div>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-4">{t('emailPrefs.sectionDesc')}</p>
+              <div className="divide-y divide-[var(--color-border)]">
+
+                {/* Daily Digest */}
+                <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 shrink-0" /> {t('emailPrefs.dailyDigest')}
+                    </p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 leading-relaxed">{t('emailPrefs.dailyDigestDesc')}</p>
+                    {prefs.email_digest_enabled && (
+                      <div className="flex items-center gap-2 mt-2">
+                        <label className="text-xs text-[var(--color-text-secondary)]">{t('emailPrefs.digestTime')}</label>
+                        <select
+                          value={prefs.email_digest_hour}
+                          onChange={(e) => save({ email_digest_hour: Number(e.target.value) })}
+                          className="!text-xs px-2 py-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] cursor-pointer"
+                        >
+                          {Array.from({ length: 24 }, (_, h) => (
+                            <option key={h} value={h}>
+                              {String(h).padStart(2, '0')}:00 UTC
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                  <Toggle
+                    checked={prefs.email_digest_enabled}
+                    onChange={() => save({ email_digest_enabled: !prefs.email_digest_enabled })}
+                    ariaLabel={t('emailPrefs.dailyDigest')}
+                  />
+                </div>
+
+                {/* Streak Alerts */}
+                <div className="flex items-start justify-between gap-4 py-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                      <span aria-hidden="true">🔥</span> {t('emailPrefs.streakAlerts')}
+                    </p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 leading-relaxed">{t('emailPrefs.streakAlertsDesc')}</p>
+                  </div>
+                  <Toggle
+                    checked={prefs.email_streak_alerts_enabled}
+                    onChange={() => save({ email_streak_alerts_enabled: !prefs.email_streak_alerts_enabled })}
+                    ariaLabel={t('emailPrefs.streakAlerts')}
+                  />
+                </div>
+
+                {/* Breaking News */}
+                <div className="flex items-start justify-between gap-4 py-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                      <BellOff className="w-3.5 h-3.5 shrink-0" /> {t('emailPrefs.breakingNews')}
+                    </p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 leading-relaxed">{t('emailPrefs.breakingNewsDesc')}</p>
+                  </div>
+                  <Toggle
+                    checked={prefs.email_breaking_news_enabled}
+                    onChange={() => save({ email_breaking_news_enabled: !prefs.email_breaking_news_enabled })}
+                    ariaLabel={t('emailPrefs.breakingNews')}
+                  />
+                </div>
+
+                {/* Weekly Report */}
+                <div className="flex items-start justify-between gap-4 py-4 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                      <BarChart2 className="w-3.5 h-3.5 shrink-0" /> {t('emailPrefs.weeklyReport')}
+                    </p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 leading-relaxed">{t('emailPrefs.weeklyReportDesc')}</p>
+                  </div>
+                  <Toggle
+                    checked={prefs.email_weekly_report_enabled}
+                    onChange={() => save({ email_weekly_report_enabled: !prefs.email_weekly_report_enabled })}
+                    ariaLabel={t('emailPrefs.weeklyReport')}
+                  />
+                </div>
+
+              </div>
+            </div>
           </div>
         )}
 
@@ -936,7 +1030,7 @@ export default function ProfilePage() {
         )}
 
         {/* Send Feedback */}
-        <FeedbackWidget />
+        {/* <FeedbackWidget /> */}
       </div>
     </div>
   )

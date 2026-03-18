@@ -127,6 +127,9 @@ for migration in "$SCRIPT_DIR/../backend/migrations/"*.sql; do
         || warn "Migration $(basename "$migration") reported an issue (may be safe to ignore if already applied)."
 done
 
+info "Restarting Celery workers to pick up new task schedule..."
+$COMPOSE restart celery-worker celery-beat 2>/dev/null || true
+
 info "Reloading Nginx..."
 $COMPOSE exec -T nginx nginx -s reload 2>/dev/null || true
 

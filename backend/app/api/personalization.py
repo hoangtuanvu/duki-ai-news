@@ -47,6 +47,17 @@ async def get_preferences(
         summary_length_pref=pref.summary_length_pref or "standard",
         highlight_keywords=pref.highlight_keywords or [],
         daily_reading_goal=pref.daily_reading_goal or 0,
+        email_digest_enabled=pref.email_digest_enabled
+        if pref.email_digest_enabled is not None
+        else True,
+        email_digest_hour=pref.email_digest_hour
+        if pref.email_digest_hour is not None
+        else 7,
+        email_breaking_news_enabled=pref.email_breaking_news_enabled or False,
+        email_streak_alerts_enabled=pref.email_streak_alerts_enabled
+        if pref.email_streak_alerts_enabled is not None
+        else True,
+        email_weekly_report_enabled=pref.email_weekly_report_enabled or False,
     )
 
 
@@ -89,6 +100,16 @@ async def update_preferences(
         pref.highlight_keywords = body.highlight_keywords[:20]
     if body.daily_reading_goal is not None:
         pref.daily_reading_goal = body.daily_reading_goal
+    if body.email_digest_enabled is not None:
+        pref.email_digest_enabled = body.email_digest_enabled
+    if body.email_digest_hour is not None:
+        pref.email_digest_hour = body.email_digest_hour
+    if body.email_breaking_news_enabled is not None:
+        pref.email_breaking_news_enabled = body.email_breaking_news_enabled
+    if body.email_streak_alerts_enabled is not None:
+        pref.email_streak_alerts_enabled = body.email_streak_alerts_enabled
+    if body.email_weekly_report_enabled is not None:
+        pref.email_weekly_report_enabled = body.email_weekly_report_enabled
 
     await db.flush()
 
@@ -108,6 +129,17 @@ async def update_preferences(
         summary_length_pref=pref.summary_length_pref or "standard",
         highlight_keywords=pref.highlight_keywords or [],
         daily_reading_goal=pref.daily_reading_goal or 0,
+        email_digest_enabled=pref.email_digest_enabled
+        if pref.email_digest_enabled is not None
+        else True,
+        email_digest_hour=pref.email_digest_hour
+        if pref.email_digest_hour is not None
+        else 7,
+        email_breaking_news_enabled=pref.email_breaking_news_enabled or False,
+        email_streak_alerts_enabled=pref.email_streak_alerts_enabled
+        if pref.email_streak_alerts_enabled is not None
+        else True,
+        email_weekly_report_enabled=pref.email_weekly_report_enabled or False,
     )
 
 

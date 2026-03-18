@@ -54,6 +54,24 @@ async def _ingest_source(source_id: str, *, latest_only: bool = True):
             )
             await db.commit()
             logger.info("Ingested %d articles from source %s", len(articles), source_id)
+
+            # Trigger breaking news alerts for high-trust new articles
+            if articles:
+                from app.services.notification_service import create_breaking_news_alert
+
+                source_name = source.name or source.url or ""
+                high_trust = [a for a in articles if (a.trust_score or 0) >= 0.8]
+                for article in high_trust:
+                    try:
+                        await create_breaking_news_alert(article, source_name, db)
+                        await db.commit()
+                    except Exception as notif_err:
+                        await db.rollback()
+                        logger.warning(
+                            "Breaking news alert failed for article %s: %s",
+                            article.id,
+                            notif_err,
+                        )
         except Exception as e:
             await db.rollback()
             logger.error("Ingestion failed for source %s: %s", source_id, e)
@@ -94,10 +112,13 @@ async def _send_daily_digest():
     from sqlalchemy import select, desc
     from app.database import AsyncSessionLocal
     from app.models.user import User
+    from app.models.user_preference import UserPreference
     from app.models.article import Article, ArticleStatus
     from app.models.source import Source
     from app.models.seen import UserArticleSeen
     from app.services.email_service import send_news_digest_email
+
+    now_utc = datetime.now(timezone.utc)
 
     async with AsyncSessionLocal() as db:
         users = (
@@ -106,10 +127,34 @@ async def _send_daily_digest():
             .all()
         )
 
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        cutoff = now_utc - timedelta(hours=24)
 
         for user in users:
             try:
+                # Check user email digest preference
+                pref_result = await db.execute(
+                    select(UserPreference).where(UserPreference.user_id == user.id)
+                )
+                pref = pref_result.scalar_one_or_none()
+
+                # Skip if user has disabled digest emails
+                digest_enabled = (
+                    pref.email_digest_enabled
+                    if pref and pref.email_digest_enabled is not None
+                    else True
+                )
+                if not digest_enabled:
+                    continue
+
+                # Check if current UTC hour matches the user's preferred digest hour
+                preferred_hour = (
+                    pref.email_digest_hour
+                    if pref and pref.email_digest_hour is not None
+                    else 7
+                )
+                if now_utc.hour != preferred_hour:
+                    continue
+
                 # Get article IDs this user has already seen
                 seen_result = await db.execute(
                     select(UserArticleSeen.article_id).where(
@@ -148,7 +193,12 @@ async def _send_daily_digest():
                     for art_id, title, trust_score, source_name in rows
                 ]
 
-                await send_news_digest_email(user.email, user.name, articles)
+                await send_news_digest_email(
+                    user.email,
+                    user.name,
+                    articles,
+                    user.locale,
+                )
                 logger.info(
                     "Sent digest email to %s (%d articles)", user.email, len(articles)
                 )
@@ -170,6 +220,281 @@ async def _send_daily_digest():
                     )
             except Exception as e:
                 logger.error("Failed to send digest to %s: %s", user.email, e)
+
+
+@celery_app.task
+def check_streak_milestones_task():
+    """Check all users for streak milestones and send congratulation emails."""
+    import asyncio
+
+    asyncio.run(_check_streak_milestones())
+
+
+async def _check_streak_milestones():
+    from sqlalchemy import select
+    from app.database import AsyncSessionLocal
+    from app.models.user import User
+    from app.models.user_preference import UserPreference
+    from app.models.reading_streak import ReadingStreak
+    from app.services.email_service import send_streak_milestone_email
+    from app.services.notification_service import (
+        create_streak_milestone_notification,
+        _STREAK_MILESTONE_DAYS,
+    )
+
+    async with AsyncSessionLocal() as db:
+        streaks = (await db.execute(select(ReadingStreak))).scalars().all()
+
+        for streak in streaks:
+            if streak.current_streak not in _STREAK_MILESTONE_DAYS:
+                continue
+            try:
+                user_result = await db.execute(
+                    select(User).where(User.id == streak.user_id)
+                )
+                user = user_result.scalar_one_or_none()
+                if not user or not user.email_verified:
+                    continue
+
+                pref_result = await db.execute(
+                    select(UserPreference).where(UserPreference.user_id == user.id)
+                )
+                pref = pref_result.scalar_one_or_none()
+                streak_alerts_enabled = (
+                    pref.email_streak_alerts_enabled
+                    if pref and pref.email_streak_alerts_enabled is not None
+                    else True
+                )
+
+                # In-app notification (always, regardless of email pref)
+                notif_created = await create_streak_milestone_notification(
+                    user.id, streak.current_streak, db
+                )
+                if notif_created:
+                    await db.commit()
+
+                # Email only if enabled
+                if streak_alerts_enabled and notif_created:
+                    await send_streak_milestone_email(
+                        user.email,
+                        user.name,
+                        streak.current_streak,
+                        streak.total_articles_read or 0,
+                        user.locale,
+                    )
+                    logger.info(
+                        "Streak milestone email sent to %s (%d days)",
+                        user.email,
+                        streak.current_streak,
+                    )
+            except Exception as e:
+                logger.error(
+                    "Streak milestone failed for user %s: %s", streak.user_id, e
+                )
+
+
+@celery_app.task
+def send_weekly_report_task():
+    """Send weekly reading report to users who have opted in."""
+    import asyncio
+
+    asyncio.run(_send_weekly_report())
+
+
+async def _send_weekly_report():
+    from datetime import datetime, timedelta, timezone
+    from collections import Counter
+    from sqlalchemy import select, desc, func
+    from app.database import AsyncSessionLocal
+    from app.models.user import User
+    from app.models.user_preference import UserPreference
+    from app.models.reading_streak import ReadingStreak
+    from app.models.seen import UserArticleSeen
+    from app.models.article import Article, ArticleStatus
+    from app.models.source import Source
+    from app.services.email_service import send_weekly_reading_report_email
+
+    now_utc = datetime.now(timezone.utc)
+    week_ago = now_utc - timedelta(days=7)
+
+    async with AsyncSessionLocal() as db:
+        users = (
+            (await db.execute(select(User).where(User.email_verified == True)))
+            .scalars()
+            .all()
+        )
+
+        for user in users:
+            try:
+                pref_result = await db.execute(
+                    select(UserPreference).where(UserPreference.user_id == user.id)
+                )
+                pref = pref_result.scalar_one_or_none()
+                weekly_enabled = pref.email_weekly_report_enabled if pref else False
+                if not weekly_enabled:
+                    continue
+
+                # Reading activity last 7 days
+                seen_result = await db.execute(
+                    select(UserArticleSeen).where(
+                        UserArticleSeen.user_id == user.id,
+                        UserArticleSeen.seen_at >= week_ago,
+                    )
+                )
+                seen_rows = seen_result.scalars().all()
+                articles_read = len(seen_rows)
+                reading_minutes = sum((s.dwell_seconds or 0) for s in seen_rows) // 60
+
+                if articles_read == 0:
+                    continue
+
+                # Top topics
+                article_ids = [s.article_id for s in seen_rows]
+                articles_result = await db.execute(
+                    select(Article.topics).where(Article.id.in_(article_ids))
+                )
+                all_topics: list[str] = []
+                for (topics,) in articles_result.all():
+                    all_topics.extend(topics or [])
+                top_topics = [t for t, _ in Counter(all_topics).most_common(5)]
+
+                # Current streak
+                streak_result = await db.execute(
+                    select(ReadingStreak).where(ReadingStreak.user_id == user.id)
+                )
+                streak = streak_result.scalar_one_or_none()
+                current_streak = streak.current_streak if streak else 0
+
+                # Unseen count
+                seen_ids = {
+                    s.article_id for s in seen_result.scalars() if False
+                }  # reuse session
+                seen_all_result = await db.execute(
+                    select(UserArticleSeen.article_id).where(
+                        UserArticleSeen.user_id == user.id
+                    )
+                )
+                seen_all_ids = {row[0] for row in seen_all_result.all()}
+                unseen_result = await db.execute(
+                    select(func.count(Article.id)).where(
+                        Article.is_deleted == False,
+                        Article.status == ArticleStatus.READY,
+                        Article.id.notin_(seen_all_ids),
+                    )
+                )
+                unseen_count = unseen_result.scalar_one() or 0
+
+                await send_weekly_reading_report_email(
+                    user.email,
+                    user.name,
+                    articles_read,
+                    reading_minutes,
+                    top_topics,
+                    unseen_count,
+                    current_streak,
+                    user.locale,
+                )
+                logger.info("Weekly report sent to %s", user.email)
+            except Exception as e:
+                logger.error("Weekly report failed for %s: %s", user.email, e)
+
+
+@celery_app.task
+def send_reengagement_emails_task():
+    """Send re-engagement emails to users inactive for 2+ days."""
+    import asyncio
+
+    asyncio.run(_send_reengagement_emails())
+
+
+async def _send_reengagement_emails():
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select, desc, func
+    from app.database import AsyncSessionLocal
+    from app.models.user import User
+    from app.models.user_preference import UserPreference
+    from app.models.seen import UserArticleSeen
+    from app.models.article import Article, ArticleStatus
+    from app.services.email_service import send_reengagement_email
+
+    now_utc = datetime.now(timezone.utc)
+    two_days_ago = now_utc - timedelta(days=2)
+    seven_days_ago = now_utc - timedelta(days=7)
+
+    async with AsyncSessionLocal() as db:
+        users = (
+            (await db.execute(select(User).where(User.email_verified == True)))
+            .scalars()
+            .all()
+        )
+
+        for user in users:
+            try:
+                # Check when user last was active
+                last_seen_result = await db.execute(
+                    select(func.max(UserArticleSeen.seen_at)).where(
+                        UserArticleSeen.user_id == user.id
+                    )
+                )
+                last_seen_at = last_seen_result.scalar_one_or_none()
+
+                # Only re-engage users inactive for 2-7 days (not totally churned)
+                if not last_seen_at:
+                    continue
+                if last_seen_at > two_days_ago:
+                    continue  # Active recently, skip
+                if last_seen_at < seven_days_ago:
+                    continue  # Too long gone, don't spam
+
+                days_away = (now_utc - last_seen_at).days
+
+                # Count unseen articles
+                seen_all_result = await db.execute(
+                    select(UserArticleSeen.article_id).where(
+                        UserArticleSeen.user_id == user.id
+                    )
+                )
+                seen_ids = {row[0] for row in seen_all_result.all()}
+                unseen_result = await db.execute(
+                    select(func.count(Article.id)).where(
+                        Article.is_deleted == False,
+                        Article.status == ArticleStatus.READY,
+                        Article.id.notin_(seen_ids),
+                    )
+                )
+                unseen_count = unseen_result.scalar_one() or 0
+
+                if unseen_count < 5:
+                    continue  # Not enough content to re-engage with
+
+                # Top recent titles
+                top_result = await db.execute(
+                    select(Article.title)
+                    .where(
+                        Article.is_deleted == False,
+                        Article.status == ArticleStatus.READY,
+                        Article.id.notin_(seen_ids),
+                    )
+                    .order_by(desc(Article.trust_score))
+                    .limit(3)
+                )
+                top_titles = [row[0] for row in top_result.all() if row[0]]
+
+                await send_reengagement_email(
+                    user.email,
+                    user.name,
+                    days_away,
+                    unseen_count,
+                    top_titles,
+                    user.locale,
+                )
+                logger.info(
+                    "Re-engagement email sent to %s (away %d days)",
+                    user.email,
+                    days_away,
+                )
+            except Exception as e:
+                logger.error("Re-engagement email failed for %s: %s", user.email, e)
 
 
 @celery_app.task
@@ -206,9 +531,25 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.ingestion_worker.ingest_all_sources_task",
         "schedule": settings.INGESTION_INTERVAL_MINUTES * 60,
     },
+    # Runs every hour — only sends to users whose digest_hour matches current UTC hour
     "send-daily-digest": {
         "task": "app.workers.ingestion_worker.send_daily_digest_task",
-        "schedule": celery.schedules.crontab(hour=7, minute=0),
+        "schedule": celery.schedules.crontab(minute=0),  # every hour on the hour
+    },
+    # Check streak milestones once per day (8am UTC)
+    "check-streak-milestones": {
+        "task": "app.workers.ingestion_worker.check_streak_milestones_task",
+        "schedule": celery.schedules.crontab(hour=8, minute=0),
+    },
+    # Weekly reading report — every Sunday 9am UTC
+    "send-weekly-report": {
+        "task": "app.workers.ingestion_worker.send_weekly_report_task",
+        "schedule": celery.schedules.crontab(hour=9, minute=0, day_of_week=0),
+    },
+    # Re-engagement emails — daily at 10am UTC
+    "send-reengagement-emails": {
+        "task": "app.workers.ingestion_worker.send_reengagement_emails_task",
+        "schedule": celery.schedules.crontab(hour=10, minute=0),
     },
     "refresh-discovery-pool": {
         # Re-seeds new curated entries and validates feed URLs weekly (Mon 3am UTC)

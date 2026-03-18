@@ -240,6 +240,7 @@ async def handle_webhook_event(
                         name=user.name,
                         credits_added=credits_amount,
                         total_credits=result_info["credits_balance"],
+                        locale=user.locale,
                     )
                 except Exception as e:
                     logger.warning(

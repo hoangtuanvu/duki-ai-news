@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import {
   adminGetSources, adminAddSource, adminDeleteSource,
   adminTriggerIngest, adminSeedSources, adminGetStats, makeAdmin,
-  adminGetUsers, adminUpdateUser, adminSendNotification, adminSendAiDigest
+  adminGetUsers, adminUpdateUser, adminSendNotification, adminSendAiDigest,
+  adminSendEmail, AdminEmailSendPayload,
 } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { setStoredUser } from '../../lib/api'
@@ -10,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import {
   Shield, Plus, Loader2, Rss, Trash2, Zap, Database,
   Users, FileText, Activity, RefreshCw, AlertTriangle, Lock, KeyRound,
-  Bell, Send, Search, Crown
+  Bell, Send, Search, Crown, Mail, CheckCircle,
 } from 'lucide-react'
 
 interface AdminSource {
@@ -48,7 +49,7 @@ export default function AdminPage() {
   const [adding, setAdding] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [ingestingIds, setIngestingIds] = useState<Set<string>>(new Set())
-  const [activeTab, setActiveTab] = useState<'sources' | 'users' | 'notifications'>('sources')
+  const [activeTab, setActiveTab] = useState<'sources' | 'users' | 'notifications' | 'emails'>('sources')
 
   // User management state
   const [adminUsers, setAdminUsers] = useState<any[]>([])
@@ -66,6 +67,15 @@ export default function AdminPage() {
   const [makingAdmin, setMakingAdmin] = useState(false)
   const [makeAdminError, setMakeAdminError] = useState('')
   const [makeAdminSuccess, setMakeAdminSuccess] = useState('')
+
+  // Email sender state
+  const [emailType, setEmailType] = useState('welcome')
+  const [emailToAddress, setEmailToAddress] = useState('')
+  const [emailToName, setEmailToName] = useState('')
+  const [emailMode, setEmailMode] = useState<'test' | 'broadcast'>('test')
+  const [emailParams, setEmailParams] = useState<Record<string, string>>({})
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailResult, setEmailResult] = useState<{ ok: boolean; message: string } | null>(null)
 
   const loadData = async () => {
     setLoading(true)
@@ -260,6 +270,41 @@ export default function AdminPage() {
     }
   }
 
+  const handleSendEmail = async () => {
+    setEmailSending(true)
+    setEmailResult(null)
+    try {
+      const payload: AdminEmailSendPayload = {
+        email_type: emailType,
+        params: Object.fromEntries(
+          Object.entries(emailParams).map(([k, v]) => [k, v])
+        ),
+      }
+      if (emailMode === 'test') {
+        if (!emailToAddress.trim()) {
+          setEmailResult({ ok: false, message: t('admin.email.toRequired') })
+          return
+        }
+        payload.to_email = emailToAddress.trim()
+        payload.to_name = emailToName.trim() || undefined
+      } else {
+        payload.broadcast_all = true
+      }
+      const res = await adminSendEmail(payload)
+      setEmailResult({
+        ok: true,
+        message: t('admin.email.success', {
+          count: res.recipients ?? 1,
+          status: res.status,
+        }),
+      })
+    } catch (err: any) {
+      setEmailResult({ ok: false, message: err.message || t('common.error') })
+    } finally {
+      setEmailSending(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex justify-center py-20">
@@ -329,6 +374,7 @@ export default function AdminPage() {
           { key: 'sources' as const, label: t('admin.sourceList'), icon: Rss },
           { key: 'users' as const, label: t('admin.userManagement'), icon: Users },
           { key: 'notifications' as const, label: t('admin.notifications'), icon: Bell },
+          { key: 'emails' as const, label: t('admin.emails'), icon: Mail },
         ]).map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -554,6 +600,249 @@ export default function AdminPage() {
             >
               {digestSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
               {t('admin.sendDigest')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── EMAILS TAB ── */}
+      {activeTab === 'emails' && (
+        <div className="space-y-6">
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
+              <Mail className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('admin.email.title')}
+            </h2>
+            <p className="text-sm text-[var(--color-text-tertiary)] mb-5">{t('admin.email.desc')}</p>
+
+            {/* Email type */}
+            <div className="mb-4">
+              <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1.5">{t('admin.email.typeLabel')}</label>
+              <select
+                value={emailType}
+                onChange={(e) => { setEmailType(e.target.value); setEmailParams({}); setEmailResult(null) }}
+                className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+              >
+                <option value="welcome">{t('admin.email.types.welcome')}</option>
+                <option value="announcement">{t('admin.email.types.announcement')}</option>
+                <option value="digest">{t('admin.email.types.digest')}</option>
+                <option value="usage_warning">{t('admin.email.types.usage_warning')}</option>
+                <option value="credits">{t('admin.email.types.credits')}</option>
+                <option value="streak">{t('admin.email.types.streak')}</option>
+                <option value="weekly_report">{t('admin.email.types.weekly_report')}</option>
+                <option value="breaking_news">{t('admin.email.types.breaking_news')}</option>
+                <option value="broadcast">{t('admin.email.types.broadcast')}</option>
+              </select>
+            </div>
+
+            {/* Mode */}
+            <div className="mb-4">
+              <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1.5">{t('admin.email.modeLabel')}</label>
+              <div className="flex gap-2">
+                {(['test', 'broadcast'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setEmailMode(m)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${emailMode === m
+                      ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)]'
+                      : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)]'
+                    }`}
+                  >
+                    {t(`admin.email.mode.${m}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Test recipient */}
+            {emailMode === 'test' && (
+              <div className="mb-4 grid gap-2 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1.5">{t('admin.email.toEmail')} *</label>
+                  <input
+                    type="email"
+                    value={emailToAddress}
+                    onChange={(e) => setEmailToAddress(e.target.value)}
+                    placeholder="test@example.com"
+                    className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--color-text-secondary)] mb-1.5">{t('admin.email.toName')}</label>
+                  <input
+                    type="text"
+                    value={emailToName}
+                    onChange={(e) => setEmailToName(e.target.value)}
+                    placeholder={t('admin.email.toNamePlaceholder')}
+                    className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {emailMode === 'broadcast' && (
+              <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg text-xs text-amber-800 dark:text-amber-300">
+                ⚠️ {t('admin.email.broadcastWarning')}
+              </div>
+            )}
+
+            {/* Type-specific params */}
+            {emailType === 'announcement' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'feature_title', label: t('admin.email.param.featureTitle'), placeholder: 'Multi-Angle Analysis', required: true },
+                  { key: 'feature_description', label: t('admin.email.param.featureDesc'), placeholder: 'See every story from 4 perspectives…', required: true },
+                  { key: 'cta_text', label: t('admin.email.param.ctaText'), placeholder: 'Try It Now' },
+                  { key: 'cta_url', label: t('admin.email.param.ctaUrl'), placeholder: 'https://…' },
+                ].map(({ key, label, placeholder, required }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}{required ? ' *' : ''}</label>
+                    <input
+                      type="text"
+                      value={emailParams[key] || ''}
+                      onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))}
+                      placeholder={placeholder}
+                      className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'usage_warning' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'usage_type', label: t('admin.email.param.usageType'), placeholder: 'summaries' },
+                  { key: 'used', label: t('admin.email.param.used'), placeholder: '45' },
+                  { key: 'limit', label: t('admin.email.param.limit'), placeholder: '50' },
+                  { key: 'plan', label: t('admin.email.param.plan'), placeholder: 'free' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input
+                      type="text"
+                      value={emailParams[key] || ''}
+                      onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))}
+                      placeholder={placeholder}
+                      className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'credits' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'credits_added', label: t('admin.email.param.creditsAdded'), placeholder: '100' },
+                  { key: 'total_credits', label: t('admin.email.param.totalCredits'), placeholder: '250' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input type="text" value={emailParams[key] || ''} onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'streak' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'streak_days', label: t('admin.email.param.streakDays'), placeholder: '7' },
+                  { key: 'total_articles', label: t('admin.email.param.totalArticles'), placeholder: '42' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input type="text" value={emailParams[key] || ''} onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'weekly_report' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'articles_read', label: t('admin.email.param.articlesRead'), placeholder: '20' },
+                  { key: 'reading_minutes', label: t('admin.email.param.readingMinutes'), placeholder: '35' },
+                  { key: 'top_topics', label: t('admin.email.param.topTopics'), placeholder: 'AI, Finance, Startups' },
+                  { key: 'unseen_count', label: t('admin.email.param.unseenCount'), placeholder: '12' },
+                  { key: 'current_streak', label: t('admin.email.param.currentStreak'), placeholder: '5' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input type="text" value={emailParams[key] || ''} onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'breaking_news' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'article_title', label: t('admin.email.param.articleTitle'), placeholder: 'Breaking: OpenAI cuts prices by 40%' },
+                  { key: 'source_name', label: t('admin.email.param.sourceName'), placeholder: 'Reuters' },
+                  { key: 'article_id', label: t('admin.email.param.articleId'), placeholder: 'uuid or demo' },
+                  { key: 'trust_score', label: t('admin.email.param.trustScore'), placeholder: '0.94' },
+                  { key: 'topics', label: t('admin.email.param.topics'), placeholder: 'AI, Finance' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input type="text" value={emailParams[key] || ''} onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]" />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {emailType === 'broadcast' && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-[var(--color-text-secondary)]">{t('admin.email.params')}</p>
+                {[
+                  { key: 'subject', label: t('admin.email.param.subject'), placeholder: 'Important update from DukiNews' },
+                ].map(({ key, label, placeholder }) => (
+                  <div key={key}>
+                    <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{label}</label>
+                    <input type="text" value={emailParams[key] || ''} onChange={(e) => setEmailParams((p) => ({ ...p, [key]: e.target.value }))} placeholder={placeholder} className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]" />
+                  </div>
+                ))}
+                <div>
+                  <label className="block text-xs text-[var(--color-text-tertiary)] mb-1">{t('admin.email.param.messageHtml')}</label>
+                  <textarea
+                    value={emailParams['message_html'] || ''}
+                    onChange={(e) => setEmailParams((p) => ({ ...p, message_html: e.target.value }))}
+                    placeholder="<p>Hello from DukiNews! ...</p>"
+                    rows={4}
+                    className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)] resize-none font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Result feedback */}
+            {emailResult && (
+              <div className={`mb-4 flex items-start gap-2 p-3 rounded-lg text-sm ${emailResult.ok
+                ? 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-800'
+                : 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800'
+              }`}>
+                {emailResult.ok
+                  ? <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                  : <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                }
+                {emailResult.message}
+              </div>
+            )}
+
+            <button
+              onClick={handleSendEmail}
+              disabled={emailSending}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40"
+            >
+              {emailSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {emailMode === 'test' ? t('admin.email.sendTest') : t('admin.email.sendBroadcast')}
             </button>
           </div>
         </div>

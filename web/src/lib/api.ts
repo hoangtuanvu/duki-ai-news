@@ -363,6 +363,12 @@ export async function updatePreferences(prefs: {
   summary_length_pref?: string
   highlight_keywords?: string[]
   daily_reading_goal?: number
+  // Email notification preferences
+  email_digest_enabled?: boolean
+  email_digest_hour?: number
+  email_breaking_news_enabled?: boolean
+  email_streak_alerts_enabled?: boolean
+  email_weekly_report_enabled?: boolean
 }) {
   return api('/api/v1/personalization/preferences', {
     method: 'PUT',
@@ -636,6 +642,27 @@ export async function adminSendNotification(data: { user_id?: string; title: str
 
 export async function adminSendAiDigest() {
   return api('/api/v1/admin/notifications/ai-digest', { method: 'POST' })
+}
+
+// Admin - Email
+export async function adminGetEmailTypes() {
+  return api('/api/v1/admin/email/types')
+}
+
+export interface AdminEmailSendPayload {
+  email_type: string
+  to_email?: string
+  to_name?: string
+  broadcast_all?: boolean
+  user_ids?: string[]
+  params?: Record<string, unknown>
+}
+
+export async function adminSendEmail(data: AdminEmailSendPayload) {
+  return api('/api/v1/admin/email/send', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
 }
 
 // Profile with locale/theme

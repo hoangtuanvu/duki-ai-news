@@ -19,6 +19,12 @@ class UserPreferenceResponse(BaseModel):
     summary_length_pref: str = "standard"
     highlight_keywords: list[str] = []
     daily_reading_goal: int = 0
+    # Email notification preferences
+    email_digest_enabled: bool = True
+    email_digest_hour: int = 7
+    email_breaking_news_enabled: bool = False
+    email_streak_alerts_enabled: bool = True
+    email_weekly_report_enabled: bool = False
 
     class Config:
         from_attributes = True
@@ -40,6 +46,12 @@ class UserPreferenceUpdate(BaseModel):
     summary_length_pref: Optional[str] = None
     highlight_keywords: Optional[list[str]] = None
     daily_reading_goal: Optional[int] = Field(None, ge=0, le=100)
+    # Email notification preferences
+    email_digest_enabled: Optional[bool] = None
+    email_digest_hour: Optional[int] = Field(None, ge=0, le=23)
+    email_breaking_news_enabled: Optional[bool] = None
+    email_streak_alerts_enabled: Optional[bool] = None
+    email_weekly_report_enabled: Optional[bool] = None
 
 
 class DwellTimeReport(BaseModel):

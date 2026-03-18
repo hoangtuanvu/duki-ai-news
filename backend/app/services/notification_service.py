@@ -62,11 +62,13 @@ async def create_usage_warning(user: User, usage_type: str, db: AsyncSession):
     # Avoid duplicate warnings: check if a recent warning exists
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     existing = await db.execute(
-        select(Notification.id).where(
+        select(Notification.id)
+        .where(
             Notification.user_id == user.id,
             Notification.type == NotificationType.USAGE_WARNING.value,
             Notification.created_at >= cutoff,
-        ).limit(1)
+        )
+        .limit(1)
     )
     if existing.scalar_one_or_none():
         return
@@ -94,11 +96,13 @@ async def create_daily_digest(user_id: UUID, db: AsyncSession) -> bool:
         hour=0, minute=0, second=0, microsecond=0
     )
     existing = await db.execute(
-        select(Notification.id).where(
+        select(Notification.id)
+        .where(
             Notification.user_id == user_id,
             Notification.type == NotificationType.AI_NEWS_DIGEST.value,
             Notification.created_at >= today_start,
-        ).limit(1)
+        )
+        .limit(1)
     )
     if existing.scalar_one_or_none():
         return False
@@ -106,9 +110,7 @@ async def create_daily_digest(user_id: UUID, db: AsyncSession) -> bool:
     # Get unseen articles from last 24h, prioritized by trust score
     cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
     seen_result = await db.execute(
-        select(UserArticleSeen.article_id).where(
-            UserArticleSeen.user_id == user_id
-        )
+        select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user_id)
     )
     seen_ids = {row[0] for row in seen_result.all()}
 
@@ -177,18 +179,29 @@ async def create_breaking_news_alert(
     Only triggers for articles with trust_score >= 0.8.
     Only notifies users whose preferred topics overlap with the article's topics,
     or users who have personalization disabled (they get everything).
+    Also sends email alerts to users who have email_breaking_news_enabled=True.
     """
     if (article.trust_score or 0) < 0.8:
         return
 
     article_topics = set(article.topics or [])
 
-    # Get all users with their preferences
-    user_result = await db.execute(select(User.id))
-    user_ids = [row[0] for row in user_result.all()]
+    # Fetch all verified users with their preferences in one pass
+    user_result = await db.execute(
+        select(User.id, User.email, User.name, User.locale, User.email_verified).where(
+            User.email_verified == True
+        )
+    )
+    user_rows = user_result.all()
 
     notified = 0
-    for uid in user_ids:
+    email_sent = 0
+    for row in user_rows:
+        if len(row) == 5:
+            uid, user_email, user_name, user_locale, _ = row
+        else:
+            uid, user_email, user_name, _ = row
+            user_locale = "en"
         pref_result = await db.execute(
             select(UserPreference).where(UserPreference.user_id == uid)
         )
@@ -210,17 +223,42 @@ async def create_breaking_news_alert(
         notif = Notification(
             user_id=uid,
             type=NotificationType.BREAKING_NEWS.value,
-            title=f"🔥 {article.title or 'Breaking News'}",
+            title=f"🔴 {article.title or 'Breaking News'}",
             body=f"From {source_name}: {article.title}",
             action_url=f"/article/{article.id}",
         )
         db.add(notif)
         notified += 1
 
+        # Send email if user has opted in
+        breaking_email_enabled = (
+            user_pref.email_breaking_news_enabled
+            if user_pref and user_pref.email_breaking_news_enabled is not None
+            else False
+        )
+        if breaking_email_enabled and user_email:
+            try:
+                from app.services.email_service import send_breaking_news_alert_email
+
+                await send_breaking_news_alert_email(
+                    email=user_email,
+                    name=user_name,
+                    article_title=article.title or "Breaking News",
+                    source_name=source_name,
+                    article_id=str(article.id),
+                    trust_score=article.trust_score or 0.0,
+                    topics=list(article_topics),
+                    locale=user_locale,
+                )
+                email_sent += 1
+            except Exception as e:
+                logger.error("Breaking news email failed for user %s: %s", uid, e)
+
     logger.info(
-        "Breaking news alert sent to %d users (of %d total) for article %s",
+        "Breaking news alert: %d in-app, %d emails (of %d users) for article %s",
         notified,
-        len(user_ids),
+        email_sent,
+        len(user_rows),
         article.id,
     )
 
@@ -268,26 +306,30 @@ async def create_re_engagement_notification(user_id: UUID, db: AsyncSession) -> 
     # Avoid spamming: max one re-engagement per week
     week_ago = datetime.now(timezone.utc) - timedelta(days=7)
     existing = await db.execute(
-        select(Notification.id).where(
+        select(Notification.id)
+        .where(
             Notification.user_id == user_id,
             Notification.type == NotificationType.RE_ENGAGEMENT.value,
             Notification.created_at >= week_ago,
-        ).limit(1)
+        )
+        .limit(1)
     )
     if existing.scalar_one_or_none():
         return False
 
     # Count unseen articles
     seen_ids_result = await db.execute(
-        select(UserArticleSeen.article_id).where(
-            UserArticleSeen.user_id == user_id
-        )
+        select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user_id)
     )
     seen_ids = {row[0] for row in seen_ids_result.all()}
 
-    unseen_query = select(func.count()).select_from(Article).where(
-        Article.is_deleted == False,
-        Article.status != ArticleStatus.REMOVED,
+    unseen_query = (
+        select(func.count())
+        .select_from(Article)
+        .where(
+            Article.is_deleted == False,
+            Article.status != ArticleStatus.REMOVED,
+        )
     )
     if seen_ids:
         unseen_query = unseen_query.where(Article.id.notin_(seen_ids))
@@ -330,3 +372,52 @@ async def run_scheduled_notifications(db: AsyncSession):
             digest_count,
             re_engage_count,
         )
+
+
+_STREAK_MILESTONE_DAYS = {7, 14, 30, 50, 100}
+
+
+async def create_streak_milestone_notification(
+    user_id: UUID, streak_days: int, db: AsyncSession
+) -> bool:
+    """Create an in-app notification for a streak milestone.
+
+    Returns True if created, False if already sent for this milestone.
+    """
+    if streak_days not in _STREAK_MILESTONE_DAYS:
+        return False
+
+    # Avoid duplicate — one per milestone level ever
+    existing = await db.execute(
+        select(Notification.id)
+        .where(
+            Notification.user_id == user_id,
+            Notification.type == NotificationType.STREAK.value,
+            Notification.title.like(f"%{streak_days}-Day%"),
+        )
+        .limit(1)
+    )
+    if existing.scalar_one_or_none():
+        return False
+
+    badge_map = {
+        7: "Keep It Up 🔥",
+        14: "You're on Fire 🔥🔥",
+        30: "Incredible 🏆",
+        50: "Elite Reader 🌟",
+        100: "Legend 👑",
+    }
+    badge = badge_map.get(streak_days, "Well Done!")
+
+    notif = Notification(
+        user_id=user_id,
+        type=NotificationType.STREAK.value,
+        title=f"🔥 {streak_days}-Day Reading Streak — {badge}",
+        body=(
+            f"You've reached a {streak_days}-day reading streak on DukiNews! "
+            "Keep reading daily to unlock the next milestone."
+        ),
+        action_url="/feed",
+    )
+    db.add(notif)
+    return True

@@ -45,6 +45,12 @@ def _make_user_pref(user_id=None, **kwargs):
     pref.summary_length_pref = kwargs.get("summary_length_pref", "standard")
     pref.highlight_keywords = kwargs.get("highlight_keywords", [])
     pref.daily_reading_goal = kwargs.get("daily_reading_goal", 0)
+    # Email notification preferences
+    pref.email_digest_enabled = kwargs.get("email_digest_enabled", True)
+    pref.email_digest_hour = kwargs.get("email_digest_hour", 7)
+    pref.email_breaking_news_enabled = kwargs.get("email_breaking_news_enabled", False)
+    pref.email_streak_alerts_enabled = kwargs.get("email_streak_alerts_enabled", True)
+    pref.email_weekly_report_enabled = kwargs.get("email_weekly_report_enabled", False)
     return pref
 
 

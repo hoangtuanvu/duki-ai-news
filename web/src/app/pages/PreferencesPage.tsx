@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getPreferences, updatePreferences, getSources, deleteSource, getActivitySummary, getSuggestedTopics, getReadingStreak } from '../../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp, Trash2 } from 'lucide-react'
+import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp, Trash2, Bell, BellOff, Mail } from 'lucide-react'
 import ReadingStreakWidget from '../components/ReadingStreakWidget'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 
@@ -12,6 +12,12 @@ interface Preferences {
   blocked_source_ids: string[]
   personalization_enabled: boolean
   min_trust_score: number
+  // Email notification preferences
+  email_digest_enabled: boolean
+  email_digest_hour: number
+  email_breaking_news_enabled: boolean
+  email_streak_alerts_enabled: boolean
+  email_weekly_report_enabled: boolean
 }
 
 interface SourceOption {
@@ -391,7 +397,7 @@ export default function PreferencesPage() {
                     </button>
                     {s.is_owner && (
                       <button
-                        onClick={() => deleteSource(s.id).then(() => setSources((prev) => prev.filter((x) => x.id !== s.id))).catch(() => {})}
+                        onClick={() => deleteSource(s.id).then(() => setSources((prev) => prev.filter((x) => x.id !== s.id))).catch(() => { })}
                         className="p-1 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] rounded"
                         title={t('sources.deleteSource')}
                       >
@@ -405,6 +411,108 @@ export default function PreferencesPage() {
             {sources.length === 0 && (
               <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noSources')}</span>
             )}
+          </div>
+        </div>
+
+        {/* Email Notifications */}
+        <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+          <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-1">
+            <Mail className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('emailPrefs.sectionTitle')}
+          </h2>
+          <p className="text-xs text-[var(--color-text-tertiary)] mb-4">{t('emailPrefs.sectionDesc')}</p>
+
+          <div className="space-y-4">
+            {/* Daily Digest */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <div className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <Bell className="w-3.5 h-3.5" /> {t('emailPrefs.dailyDigest')}
+                </div>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('emailPrefs.dailyDigestDesc')}</p>
+                {prefs.email_digest_enabled && (
+                  <div className="flex items-center gap-2 mt-2">
+                    <label className="text-xs text-[var(--color-text-secondary)]">{t('emailPrefs.digestTime')}</label>
+                    <select
+                      value={prefs.email_digest_hour}
+                      onChange={(e) => save({ email_digest_hour: Number(e.target.value) })}
+                      className="text-xs px-2 py-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-md text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00 UTC
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={() => save({ email_digest_enabled: !prefs.email_digest_enabled })}
+                className={`relative flex-shrink-0 w-10 h-5.5 rounded-full transition-colors duration-200 ${prefs.email_digest_enabled ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'
+                  }`}
+                aria-label={t('emailPrefs.dailyDigest')}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform duration-200 ${prefs.email_digest_enabled ? 'translate-x-4.5' : 'translate-x-0'
+                  }`} />
+              </button>
+            </div>
+
+            {/* Streak Alerts */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <div className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <span>🔥</span> {t('emailPrefs.streakAlerts')}
+                </div>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('emailPrefs.streakAlertsDesc')}</p>
+              </div>
+              <button
+                onClick={() => save({ email_streak_alerts_enabled: !prefs.email_streak_alerts_enabled })}
+                className={`relative flex-shrink-0 w-10 h-5.5 rounded-full transition-colors duration-200 ${prefs.email_streak_alerts_enabled ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'
+                  }`}
+                aria-label={t('emailPrefs.streakAlerts')}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform duration-200 ${prefs.email_streak_alerts_enabled ? 'translate-x-4.5' : 'translate-x-0'
+                  }`} />
+              </button>
+            </div>
+
+            {/* Breaking News */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <div className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <BellOff className="w-3.5 h-3.5" /> {t('emailPrefs.breakingNews')}
+                </div>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('emailPrefs.breakingNewsDesc')}</p>
+              </div>
+              <button
+                onClick={() => save({ email_breaking_news_enabled: !prefs.email_breaking_news_enabled })}
+                className={`relative flex-shrink-0 w-10 h-5.5 rounded-full transition-colors duration-200 ${prefs.email_breaking_news_enabled ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'
+                  }`}
+                aria-label={t('emailPrefs.breakingNews')}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform duration-200 ${prefs.email_breaking_news_enabled ? 'translate-x-4.5' : 'translate-x-0'
+                  }`} />
+              </button>
+            </div>
+
+            {/* Weekly Report */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex-1">
+                <div className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                  <BarChart2 className="w-3.5 h-3.5" /> {t('emailPrefs.weeklyReport')}
+                </div>
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('emailPrefs.weeklyReportDesc')}</p>
+              </div>
+              <button
+                onClick={() => save({ email_weekly_report_enabled: !prefs.email_weekly_report_enabled })}
+                className={`relative flex-shrink-0 w-10 h-5.5 rounded-full transition-colors duration-200 ${prefs.email_weekly_report_enabled ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'
+                  }`}
+                aria-label={t('emailPrefs.weeklyReport')}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform duration-200 ${prefs.email_weekly_report_enabled ? 'translate-x-4.5' : 'translate-x-0'
+                  }`} />
+              </button>
+            </div>
           </div>
         </div>
       </div>

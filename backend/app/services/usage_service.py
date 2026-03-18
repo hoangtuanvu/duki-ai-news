@@ -114,6 +114,7 @@ async def deduct_credits(user: User, action: str, db: AsyncSession) -> dict:
                 used=cost,
                 limit=balance + cost,
                 plan=user.plan or "free",
+                locale=user.locale,
             )
         except Exception:
             logger.warning("Failed to send usage warning email to %s", user.email)

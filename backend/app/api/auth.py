@@ -148,7 +148,7 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             from app.services import email_service
 
             await email_service.send_verification_email(
-                user.email, verification_token, user.name
+                user.email, verification_token, user.name, user.locale
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
@@ -298,7 +298,7 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
                 from app.services import email_service
 
                 await email_service.send_business_verification_email(
-                    email, biz_token, name
+                    email, biz_token, name, user.business_domain, user.locale
                 )
             except Exception as e:
                 logger.error("Failed to send business verification email: %s", e)
@@ -313,7 +313,11 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
             try:
                 from app.services import email_service
 
-                await email_service.send_welcome_email(user.email, user.name)
+                await email_service.send_welcome_email(
+                    user.email,
+                    user.name,
+                    user.locale,
+                )
             except Exception as e:
                 logger.error("Failed to send welcome email: %s", e)
 
@@ -373,7 +377,11 @@ async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_d
         try:
             from app.services import email_service
 
-            await email_service.send_welcome_email(user.email, user.name)
+            await email_service.send_welcome_email(
+                user.email,
+                user.name,
+                user.locale,
+            )
         except Exception as e:
             logger.error("Failed to send welcome email: %s", e)
 
@@ -407,7 +415,10 @@ async def resend_verification(
             from app.services import email_service
 
             await email_service.send_verification_email(
-                current_user.email, token, current_user.name
+                current_user.email,
+                token,
+                current_user.name,
+                current_user.locale,
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
@@ -442,7 +453,12 @@ async def resend_verification_public(
         try:
             from app.services import email_service
 
-            await email_service.send_verification_email(user.email, token, user.name)
+            await email_service.send_verification_email(
+                user.email,
+                token,
+                user.name,
+                user.locale,
+            )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
 
@@ -495,7 +511,11 @@ async def resend_business_verification(
             from app.services import email_service
 
             await email_service.send_business_verification_email(
-                current_user.email, token, current_user.name
+                current_user.email,
+                token,
+                current_user.name,
+                current_user.business_domain,
+                current_user.locale,
             )
         except Exception as e:
             logger.error("Failed to send business verification email: %s", e)

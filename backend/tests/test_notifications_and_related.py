@@ -36,11 +36,11 @@ class TestBreakingNewsInterestFilter:
         )
 
         db = AsyncMock()
-        # Mock: select(User.id) => one user
+        # Mock: select(User.id, ...) => one user row
         user_row = MagicMock()
-        user_row.__getitem__ = lambda self, i: user_id
+        user_row.__iter__ = MagicMock(return_value=iter([user_id, "test@example.com", "Test", True]))
         user_result = MagicMock()
-        user_result.all.return_value = [user_row]
+        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
 
         # Mock: select(UserPreference) => user has pref
         pref_result = MagicMock()
@@ -65,13 +65,12 @@ class TestBreakingNewsInterestFilter:
             personalization_enabled=True,
             preferred_topics=["AI", "Finance"],
             blocked_topics=[],
+            email_breaking_news_enabled=False,
         )
 
         db = AsyncMock()
-        user_row = MagicMock()
-        user_row.__getitem__ = lambda self, i: user_id
         user_result = MagicMock()
-        user_result.all.return_value = [user_row]
+        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
 
         pref_result = MagicMock()
         pref_result.scalar_one_or_none.return_value = pref
@@ -98,10 +97,8 @@ class TestBreakingNewsInterestFilter:
         )
 
         db = AsyncMock()
-        user_row = MagicMock()
-        user_row.__getitem__ = lambda self, i: user_id
         user_result = MagicMock()
-        user_result.all.return_value = [user_row]
+        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
 
         pref_result = MagicMock()
         pref_result.scalar_one_or_none.return_value = pref
@@ -124,13 +121,12 @@ class TestBreakingNewsInterestFilter:
             user_id=user_id,
             personalization_enabled=False,
             preferred_topics=[],
+            email_breaking_news_enabled=False,
         )
 
         db = AsyncMock()
-        user_row = MagicMock()
-        user_row.__getitem__ = lambda self, i: user_id
         user_result = MagicMock()
-        user_result.all.return_value = [user_row]
+        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
 
         pref_result = MagicMock()
         pref_result.scalar_one_or_none.return_value = pref
@@ -156,6 +152,341 @@ class TestBreakingNewsInterestFilter:
 
         db.execute.assert_not_called()
         db.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_sends_email_when_opted_in(self, article):
+        """User with email_breaking_news_enabled=True should trigger a breaking news email send."""
+        from app.services.notification_service import create_breaking_news_alert
+
+        user_id = uuid.uuid4()
+        pref = _make_user_pref(
+            user_id=user_id,
+            personalization_enabled=False,
+            preferred_topics=[],
+            email_breaking_news_enabled=True,
+        )
+
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.all.return_value = [(user_id, "user@example.com", "User", True)]
+
+        pref_result = MagicMock()
+        pref_result.scalar_one_or_none.return_value = pref
+
+        db.execute = AsyncMock(side_effect=[user_result, pref_result])
+        db.add = MagicMock()
+
+        # Patch the leaf send function in email_service to prevent actual sending
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await create_breaking_news_alert(article, "TestSource", db)
+            # Email transport should have been triggered once
+            mock_send.assert_called_once()
+
+        # In-app notification must also be created
+        db.add.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_no_email_when_not_opted_in(self, article):
+        """User with email_breaking_news_enabled=False should NOT receive email."""
+        from app.services.notification_service import create_breaking_news_alert
+
+        user_id = uuid.uuid4()
+        pref = _make_user_pref(
+            user_id=user_id,
+            personalization_enabled=False,
+            preferred_topics=[],
+            email_breaking_news_enabled=False,
+        )
+
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.all.return_value = [(user_id, "user@example.com", "User", True)]
+
+        pref_result = MagicMock()
+        pref_result.scalar_one_or_none.return_value = pref
+
+        db.execute = AsyncMock(side_effect=[user_result, pref_result])
+        db.add = MagicMock()
+
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
+            await create_breaking_news_alert(article, "TestSource", db)
+            mock_send.assert_not_called()
+
+        # In-app notification still created
+        db.add.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Test: Email template functions produce valid HTML
+# ---------------------------------------------------------------------------
+
+class TestEmailTemplates:
+    """Email template functions should produce non-empty HTML strings."""
+
+    @pytest.mark.asyncio
+    async def test_breaking_news_alert_html(self):
+        """send_breaking_news_alert_email should render valid HTML without sending."""
+        from app.services.email_service import (
+            send_breaking_news_alert_email,
+            _base_template,
+        )
+
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_breaking_news_alert_email(
+                email="test@example.com",
+                name="Alice",
+                article_title="OpenAI announces GPT-5",
+                source_name="Reuters",
+                article_id="abc-123",
+                trust_score=0.92,
+                topics=["AI", "Technology"],
+            )
+            mock_send.assert_called_once()
+            subject, html = mock_send.call_args[0][1], mock_send.call_args[0][2]
+            assert "Breaking" in subject
+            assert "OpenAI announces GPT-5" in html
+            assert "Reuters" in html
+            assert "92%" in html
+
+    @pytest.mark.asyncio
+    async def test_news_digest_email_html(self):
+        """send_news_digest_email should render correctly and include article titles."""
+        from app.services.email_service import send_news_digest_email
+
+        articles = [
+            {"title": "AI chip war heats up", "source_name": "TechCrunch", "id": "1", "trust_score": 0.9},
+            {"title": "Fed holds rates steady", "source_name": "Reuters", "id": "2", "trust_score": 0.85},
+        ]
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_news_digest_email("test@example.com", "Bob", articles)
+            mock_send.assert_called_once()
+            html = mock_send.call_args[0][2]
+            assert "AI chip war heats up" in html
+            assert "TechCrunch" in html
+            assert "2 unseen articles" in html
+
+    @pytest.mark.asyncio
+    async def test_streak_milestone_email_html(self):
+        """send_streak_milestone_email should include streak count and milestone badge."""
+        from app.services.email_service import send_streak_milestone_email
+
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_streak_milestone_email("test@example.com", "Carol", 30, 150)
+            mock_send.assert_called_once()
+            html = mock_send.call_args[0][2]
+            assert "30-Day Streak" in html
+            assert "150 articles" in html
+            assert "Incredible" in html
+
+    @pytest.mark.asyncio
+    async def test_weekly_report_email_html(self):
+        """send_weekly_reading_report_email should include articles read and topics."""
+        from app.services.email_service import send_weekly_reading_report_email
+
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_weekly_reading_report_email(
+                email="test@example.com",
+                name="Dave",
+                articles_read=12,
+                reading_minutes=45,
+                top_topics=["AI", "Finance", "Geopolitics"],
+                unseen_count=8,
+                current_streak=5,
+            )
+            mock_send.assert_called_once()
+            html = mock_send.call_args[0][2]
+            assert "12" in html
+            assert "45" in html
+            assert "AI" in html
+            assert "5-day streak" in html
+            assert "8 unseen" in html
+
+    @pytest.mark.asyncio
+    async def test_weekly_report_no_streak_no_unseen(self):
+        """Weekly report with zero streak/unseen articles should omit those sections."""
+        from app.services.email_service import send_weekly_reading_report_email
+
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_weekly_reading_report_email(
+                email="test@example.com",
+                name=None,
+                articles_read=3,
+                reading_minutes=10,
+                top_topics=[],
+                unseen_count=0,
+                current_streak=1,
+            )
+            html = mock_send.call_args[0][2]
+            # streak line omitted (current_streak < 2)
+            assert "streak" not in html.lower() or "1-day" not in html
+            # unseen line omitted
+            assert "unseen" not in html
+
+    @pytest.mark.asyncio
+    async def test_digest_email_single_article(self):
+        """Digest with 1 article should use singular 'article'."""
+        from app.services.email_service import send_news_digest_email
+
+        articles = [{"title": "Single story", "source_name": "BBC", "id": "x", "trust_score": 0.7}]
+        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+            await send_news_digest_email("a@b.com", None, articles)
+            html = mock_send.call_args[0][2]
+            assert "1 unseen article" in html
+            assert "1 unseen articles" not in html
+
+    def test_streak_milestones_map_is_complete(self):
+        """All expected milestone values should be in the STREAK_MILESTONES dict."""
+        from app.services.email_service import _STREAK_MILESTONES
+        expected = {7, 14, 30, 50, 100}
+        assert expected.issubset(set(_STREAK_MILESTONES.keys()))
+
+    def test_breaking_news_email_xss_safe(self):
+        """HTML-escaping should prevent XSS in user-controlled fields."""
+        from app.services.email_service import escape
+        malicious = '<script>alert("xss")</script>'
+        escaped = escape(malicious)
+        assert "<script>" not in escaped
+        assert "alert" in escaped  # content preserved, tags stripped
+
+
+# ---------------------------------------------------------------------------
+# Test: Email preference fields in UserPreference model
+# ---------------------------------------------------------------------------
+
+class TestEmailPreferenceFields:
+    """UserPreference model should have all email notification columns."""
+
+    def test_all_email_pref_fields_exist(self):
+        """UserPreference model has all required email notification columns."""
+        from app.models.user_preference import UserPreference
+        expected_columns = {
+            "email_digest_enabled",
+            "email_digest_hour",
+            "email_breaking_news_enabled",
+            "email_streak_alerts_enabled",
+            "email_weekly_report_enabled",
+        }
+        actual_columns = {c.key for c in UserPreference.__table__.columns}
+        for col in expected_columns:
+            assert col in actual_columns, f"Column {col!r} missing from UserPreference"
+
+    def test_email_digest_defaults(self):
+        """email_digest_enabled defaults to True, email_digest_hour defaults to 7."""
+        from app.models.user_preference import UserPreference
+        cols = {c.key: c for c in UserPreference.__table__.columns}
+        assert cols["email_digest_enabled"].default.arg is True
+        assert cols["email_digest_hour"].default.arg == 7
+
+    def test_breaking_news_default_off(self):
+        """email_breaking_news_enabled defaults to False (opt-in)."""
+        from app.models.user_preference import UserPreference
+        cols = {c.key: c for c in UserPreference.__table__.columns}
+        assert cols["email_breaking_news_enabled"].default.arg is False
+
+    def test_streak_alerts_default_on(self):
+        """email_streak_alerts_enabled defaults to True."""
+        from app.models.user_preference import UserPreference
+        cols = {c.key: c for c in UserPreference.__table__.columns}
+        assert cols["email_streak_alerts_enabled"].default.arg is True
+
+    def test_weekly_report_default_off(self):
+        """email_weekly_report_enabled defaults to False (opt-in)."""
+        from app.models.user_preference import UserPreference
+        cols = {c.key: c for c in UserPreference.__table__.columns}
+        assert cols["email_weekly_report_enabled"].default.arg is False
+
+
+# ---------------------------------------------------------------------------
+# Test: Celery beat schedule includes all email tasks
+# ---------------------------------------------------------------------------
+
+class TestCeleryBeatSchedule:
+    """Celery beat schedule should include all email notification tasks."""
+
+    def test_daily_digest_scheduled(self):
+        from app.workers.ingestion_worker import celery_app
+        assert "send-daily-digest" in celery_app.conf.beat_schedule
+
+    def test_streak_milestone_scheduled(self):
+        from app.workers.ingestion_worker import celery_app
+        assert "check-streak-milestones" in celery_app.conf.beat_schedule
+
+    def test_weekly_report_scheduled(self):
+        from app.workers.ingestion_worker import celery_app
+        assert "send-weekly-report" in celery_app.conf.beat_schedule
+
+    def test_reengagement_scheduled(self):
+        from app.workers.ingestion_worker import celery_app
+        assert "send-reengagement-emails" in celery_app.conf.beat_schedule
+
+    def test_digest_task_runs_hourly(self):
+        """Daily digest task uses crontab(minute=0) — runs every hour."""
+        from app.workers.ingestion_worker import celery_app
+        import celery.schedules
+        sched = celery_app.conf.beat_schedule["send-daily-digest"]["schedule"]
+        assert isinstance(sched, celery.schedules.crontab)
+
+    def test_weekly_report_runs_on_sunday(self):
+        """Weekly report task should run on Sunday (day_of_week=0)."""
+        from app.workers.ingestion_worker import celery_app
+        sched = celery_app.conf.beat_schedule["send-weekly-report"]["schedule"]
+        # crontab.day_of_week is stored as a crontab_parser result
+        assert "0" in str(sched.day_of_week)
+
+
+# ---------------------------------------------------------------------------
+# Test: Streak milestone deduplification
+# ---------------------------------------------------------------------------
+
+class TestStreakMilestoneDedup:
+    """create_streak_milestone_notification avoids double-sending."""
+
+    @pytest.mark.asyncio
+    async def test_valid_milestone_returns_true(self):
+        """A valid milestone with no existing notification returns True."""
+        from app.services.notification_service import create_streak_milestone_notification
+
+        uid = uuid.uuid4()
+        db = AsyncMock()
+        # First execute: check existing (not found)
+        existing_result = MagicMock()
+        existing_result.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=existing_result)
+        db.add = MagicMock()
+
+        result = await create_streak_milestone_notification(uid, 7, db)
+        assert result is True
+        db.add.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_duplicate_milestone_returns_false(self):
+        """If a notification already exists for this milestone, return False."""
+        from app.services.notification_service import create_streak_milestone_notification
+
+        uid = uuid.uuid4()
+        db = AsyncMock()
+        existing_result = MagicMock()
+        existing_result.scalar_one_or_none.return_value = uuid.uuid4()  # already exists
+        db.execute = AsyncMock(return_value=existing_result)
+        db.add = MagicMock()
+
+        result = await create_streak_milestone_notification(uid, 30, db)
+        assert result is False
+        db.add.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_non_milestone_day_returns_false(self):
+        """Days not in milestone set return False without touching DB."""
+        from app.services.notification_service import create_streak_milestone_notification
+
+        uid = uuid.uuid4()
+        db = AsyncMock()
+
+        result = await create_streak_milestone_notification(uid, 12, db)
+        assert result is False
+        db.execute.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

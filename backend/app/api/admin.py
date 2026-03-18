@@ -496,9 +496,226 @@ async def get_pricing():
     }
 
 
-# ── Email Marketing ──
+# ── Email ──
+
+# Available email types and their human-readable labels
+_EMAIL_TYPE_LABELS: dict[str, str] = {
+    "welcome": "Welcome Email",
+    "announcement": "Feature Announcement",
+    "digest": "News Digest",
+    "usage_warning": "Usage Warning",
+    "credits": "Credits Purchased",
+    "streak": "Reading Streak Milestone",
+    "weekly_report": "Weekly Reading Report",
+    "breaking_news": "Breaking News Alert",
+    "broadcast": "Custom Broadcast",
+}
 
 
+@router.get("/email/types")
+async def admin_get_email_types(
+    current_user: User = Depends(get_current_user),
+):
+    """Return available email types for the admin email sender (admin only)."""
+    _require_admin(current_user)
+    return {"types": [{"id": k, "label": v} for k, v in _EMAIL_TYPE_LABELS.items()]}
+
+
+@router.post("/email/send")
+async def admin_send_email(
+    body: dict,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Send any email type to a test address or broadcast to users (admin only).
+
+    Body fields:
+      - email_type: str  — one of the keys returned by GET /email/types
+      - to_email: str | null  — if set, send only to this address (test mode)
+      - to_name: str | null   — recipient name override for test mode
+      - broadcast_all: bool   — send to ALL users (ignored when to_email is set)
+      - user_ids: list[str] | null — send to specific users (ignored when to_email set)
+      - params: dict          — type-specific parameters (see below)
+
+    params by email_type:
+      welcome:        {}
+      announcement:   {feature_title, feature_description, cta_text?, cta_url?}
+      digest:         {articles?: [{title, source_name, id, trust_score}]}
+      usage_warning:  {usage_type, used, limit, plan}
+      credits:        {credits_added, total_credits}
+      streak:         {streak_days, total_articles}
+      weekly_report:  {articles_read, reading_minutes, top_topics[], unseen_count, current_streak}
+      breaking_news:  {article_title, source_name, article_id?, trust_score, topics?[]}
+      broadcast:      {subject, message_html}
+    """
+    _require_admin(current_user)
+
+    email_type = body.get("email_type", "").strip()
+    if email_type not in _EMAIL_TYPE_LABELS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown email_type. Valid: {', '.join(_EMAIL_TYPE_LABELS)}",
+        )
+
+    to_email: str | None = body.get("to_email") or None
+    to_name: str | None = body.get("to_name") or None
+    broadcast_all: bool = bool(body.get("broadcast_all", False))
+    user_ids: list | None = body.get("user_ids")
+    params: dict = body.get("params") or {}
+
+    # ── Determine recipients ────────────────────────────────────────────────
+    if to_email:
+        # Test-mode: send to a single arbitrary address
+        recipients = [(to_email, to_name or to_email.split("@")[0])]
+    elif user_ids:
+        result = await db.execute(
+            select(User.email, User.name).where(
+                User.id.in_([UUID(uid) for uid in user_ids])
+            )
+        )
+        recipients = [(r.email, r.name) for r in result.all()]
+    elif broadcast_all:
+        result = await db.execute(select(User.email, User.name))
+        recipients = [(r.email, r.name) for r in result.all()]
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide to_email, user_ids, or set broadcast_all=true",
+        )
+
+    if not recipients:
+        return {"status": "no_recipients", "sent": 0}
+
+    from app.services import email_service
+
+    async def _dispatch(recip_email: str, recip_name: str | None) -> None:
+        """Send one email of the requested type."""
+        name = recip_name or None
+
+        if email_type == "welcome":
+            await email_service.send_welcome_email(recip_email, name)
+
+        elif email_type == "announcement":
+            feature_title = params.get("feature_title", "New Feature")
+            feature_description = params.get("feature_description", "")
+            cta_text = params.get("cta_text", "Try It Now")
+            cta_url = params.get("cta_url") or None
+            await email_service.send_feature_announcement_email(
+                recip_email, name, feature_title, feature_description, cta_text, cta_url
+            )
+
+        elif email_type == "digest":
+            articles = params.get("articles") or [
+                {
+                    "title": "Sample Article",
+                    "source_name": "DukiNews",
+                    "id": "demo",
+                    "trust_score": 0.9,
+                }
+            ]
+            await email_service.send_news_digest_email(recip_email, name, articles)
+
+        elif email_type == "usage_warning":
+            await email_service.send_usage_warning_email(
+                recip_email,
+                name,
+                usage_type=params.get("usage_type", "summaries"),
+                used=int(params.get("used", 45)),
+                limit=int(params.get("limit", 50)),
+                plan=params.get("plan", "free"),
+            )
+
+        elif email_type == "credits":
+            await email_service.send_credits_purchase_email(
+                recip_email,
+                name,
+                credits_added=int(params.get("credits_added", 100)),
+                total_credits=int(params.get("total_credits", 100)),
+            )
+
+        elif email_type == "streak":
+            await email_service.send_streak_milestone_email(
+                recip_email,
+                name,
+                streak_days=int(params.get("streak_days", 7)),
+                total_articles=int(params.get("total_articles", 30)),
+            )
+
+        elif email_type == "weekly_report":
+            raw_topics = params.get("top_topics") or "AI, Technology"
+            top_topics = (
+                [t.strip() for t in raw_topics.split(",") if t.strip()]
+                if isinstance(raw_topics, str)
+                else list(raw_topics)
+            )
+            await email_service.send_weekly_reading_report_email(
+                recip_email,
+                name,
+                articles_read=int(params.get("articles_read", 20)),
+                reading_minutes=int(params.get("reading_minutes", 35)),
+                top_topics=top_topics,
+                unseen_count=int(params.get("unseen_count", 10)),
+                current_streak=int(params.get("current_streak", 3)),
+            )
+
+        elif email_type == "breaking_news":
+            raw_topics = params.get("topics") or ""
+            topics_list = (
+                [t.strip() for t in raw_topics.split(",") if t.strip()]
+                if isinstance(raw_topics, str)
+                else list(raw_topics)
+            )
+            await email_service.send_breaking_news_alert_email(
+                recip_email,
+                name,
+                article_title=params.get("article_title", "Breaking News"),
+                source_name=params.get("source_name", "DukiNews"),
+                article_id=params.get("article_id", "demo"),
+                trust_score=float(params.get("trust_score", 0.9)),
+                topics=topics_list,
+            )
+
+        elif email_type == "broadcast":
+            subject = params.get("subject", "Message from DukiNews")
+            message_html = params.get("message_html", "<p>Hello from DukiNews!</p>")
+            await email_service.send_admin_broadcast_email(
+                recip_email, name, subject, message_html
+            )
+
+    async def _send_all(recips: list) -> None:
+        for recip_email, recip_name in recips:
+            try:
+                await _dispatch(recip_email, recip_name)
+            except Exception as exc:
+                logger.error(
+                    "Admin email send failed for %s (type=%s): %s",
+                    recip_email,
+                    email_type,
+                    exc,
+                )
+
+    if len(recipients) == 1:
+        # For single-recipient (test mode) run inline so the caller gets errors
+        try:
+            await _dispatch(recipients[0][0], recipients[0][1])
+        except Exception as exc:
+            logger.error("Test email failed: %s", exc)
+            raise HTTPException(
+                status_code=500, detail=f"Email send failed: {exc}"
+            ) from exc
+        return {"status": "sent", "recipients": 1, "email_type": email_type}
+
+    # Broadcast: run in background
+    background_tasks.add_task(_send_all, list(recipients))
+    return {
+        "status": "queued",
+        "recipients": len(recipients),
+        "email_type": email_type,
+    }
+
+
+# Keep the old broadcast endpoint as a thin alias for backwards compatibility
 @router.post("/email/broadcast")
 async def admin_email_broadcast(
     body: dict,
@@ -506,72 +723,32 @@ async def admin_email_broadcast(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Send a marketing email broadcast to all users or specific users (admin only).
-
-    Body fields:
-      - template: "announcement" | "digest" | "custom"
-      - subject: str (required for custom)
-      - title: str
-      - body: str (HTML content for custom, plain text for others)
-      - cta_text: str (optional button text)
-      - cta_url: str (optional button URL)
-      - user_ids: list[str] | null (null = all users)
-    """
+    """Legacy broadcast endpoint — delegates to /email/send (admin only)."""
     _require_admin(current_user)
-
-    template = body.get("template", "custom")
+    template = body.get("template", "broadcast")
     title = body.get("title", "").strip()
-    email_body = body.get("body", "").strip()
+    email_body_text = body.get("body", "").strip()
     subject = body.get("subject", title).strip()
-    cta_text = body.get("cta_text")
-    cta_url = body.get("cta_url")
-    user_ids = body.get("user_ids")
 
-    if not title and not subject:
-        raise HTTPException(status_code=400, detail="Title or subject is required")
-
-    from app.config import settings
-
-    if not settings.SMTP_HOST:
-        raise HTTPException(status_code=503, detail="SMTP not configured")
-
-    # Gather recipients
-    if user_ids:
-        result = await db.execute(
-            select(User.email, User.name).where(
-                User.id.in_([UUID(uid) for uid in user_ids])
-            )
-        )
+    mapped_type = "announcement" if template == "announcement" else "broadcast"
+    params: dict = {}
+    if mapped_type == "announcement":
+        params = {
+            "feature_title": title,
+            "feature_description": email_body_text,
+            "cta_text": body.get("cta_text", "Try It Now"),
+            "cta_url": body.get("cta_url"),
+        }
     else:
-        result = await db.execute(select(User.email, User.name))
-    recipients = result.all()
+        params = {
+            "subject": subject or title,
+            "message_html": f"<p>{email_body_text}</p>",
+        }
 
-    if not recipients:
-        return {"status": "no_recipients", "sent": 0}
-
-    from app.services import email_service
-
-    async def _send_batch(recips: list):
-        sent = 0
-        for email, name in recips:
-            try:
-                if template == "announcement":
-                    await email_service.send_feature_announcement_email(
-                        email, title, email_body, cta_text, cta_url
-                    )
-                else:
-                    await email_service.send_admin_broadcast_email(
-                        email, subject, email_body
-                    )
-                sent += 1
-            except Exception as e:
-                logger.error("Broadcast email failed for %s: %s", email, e)
-        return sent
-
-    background_tasks.add_task(_send_batch, list(recipients))
-
-    return {
-        "status": "queued",
-        "recipients": len(recipients),
-        "template": template,
+    new_body = {
+        "email_type": mapped_type,
+        "broadcast_all": not bool(body.get("user_ids")),
+        "user_ids": body.get("user_ids"),
+        "params": params,
     }
+    return await admin_send_email(new_body, background_tasks, current_user, db)
