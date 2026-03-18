@@ -437,6 +437,13 @@ export default {
   'bookmarks.browse': 'Browse Feed',
   'bookmarks.read': 'Read',
   'bookmarks.removeBookmark': 'Remove bookmark',
+  'bookmarks.analyze': 'Analyze',
+  'bookmarks.analyzeTitle': 'Deep-analyze this article with AI',
+  'bookmarks.sortNewest': 'Newest',
+  'bookmarks.sortOldest': 'Oldest',
+  'bookmarks.sortTrust': 'Trust',
+  'bookmarks.noTopicMatch': 'No bookmarks match this topic',
+  'bookmarks.clearFilter': 'Clear filter',
 
   // NewsForge
   'newsforge.title': 'NewsForge',
@@ -595,6 +602,7 @@ export default {
 
   // Common
   'common.save': 'Save',
+  'common.refresh': 'Refresh',
   'common.cancel': 'Cancel',
   'common.delete': 'Delete',
   'common.remove': 'Remove',
@@ -729,8 +737,41 @@ export default {
   'onboarding.feature.aiAgent.desc': 'Ask anything about today\'s news. Summarise, find trends, or deep-dive a topic with AI.',
   'onboarding.feature.aiAgent.short': 'Conversational news AI',
 
-  // Onboarding — Done (step 5)
-  'onboarding.done.title': "You're all set! 🎉",
+  // Onboarding — Feed tour (step 5)
+  'onboarding.tour.feed.title': 'How your feed works',
+  'onboarding.tour.feed.subtitle': 'Tap the angle tabs on the card below — each article surfaces 4 perspectives',
+  'onboarding.tour.feed.callout1.title': 'Source Trust Score',
+  'onboarding.tour.feed.callout1.desc': 'Every source is health-scored for reliability, bias, and update frequency. Higher is better.',
+  'onboarding.tour.feed.callout2.title': 'Multi-Angle Analysis',
+  'onboarding.tour.feed.callout2.desc': 'Tap Summary → Context → Implications → Debate to explore every perspective on any story.',
+  'onboarding.tour.feed.callout3.title': 'Unseen Badge',
+  'onboarding.tour.feed.callout3.desc': "The UNSEEN label means you've never encountered this article — your feed is always fresh.",
+
+  // Onboarding — Angle tab labels
+  'onboarding.tour.angle.summary': 'Summary',
+  'onboarding.tour.angle.context': 'Context',
+  'onboarding.tour.angle.implications': 'Implications',
+  'onboarding.tour.angle.debate': 'Debate',
+
+  // Onboarding — Angle mock content
+  'onboarding.tour.angle.summary.content': 'OpenAI reduced enterprise API prices by 40%, making GPT models competitive with open-source alternatives at business scale.',
+  'onboarding.tour.angle.context.content': 'Months of pricing pressure from open-source LLMs like Llama and Mistral drove this move, as enterprise adoption of alternatives surged.',
+  'onboarding.tour.angle.implications.content': 'Mid-market SaaS companies previously priced out of GPT-class models may now accelerate AI-powered feature development timelines.',
+  'onboarding.tour.angle.debate.content': 'Critics argue lower prices mask quality tradeoffs; supporters say it democratizes frontier AI access for smaller engineering teams.',
+
+  // Onboarding — AI Agent tour (step 6)
+  'onboarding.tour.agent.title': 'Ask anything about the news',
+  'onboarding.tour.agent.subtitle': 'Your AI research assistant answers questions grounded in real article sources',
+  'onboarding.tour.agent.mockQuestion': 'What happened in AI regulation this week?',
+  'onboarding.tour.agent.mockBadge': 'RESEARCH · 6 SOURCES',
+  'onboarding.tour.agent.mockBullet1': 'EU AI Act enforcement begins — 23 high-risk AI systems face compliance deadlines.',
+  'onboarding.tour.agent.mockBullet2': "OpenAI cuts API pricing 40%; Anthropic and Google expected to respond.",
+  'onboarding.tour.agent.mockBullet3': "China's open-source LLM raises dual-use security concerns in Senate hearing.",
+  'onboarding.tour.agent.sources': 'Sources',
+  'onboarding.tour.agent.alsoDiscover': 'Also in your toolkit',
+
+  // Onboarding — Done (step 7)
+  'onboarding.done.title': "You're all set!",
   'onboarding.done.subtitle': "Your personalized feed is ready. Here's a quick look at what you can do:",
   'onboarding.done.topics': '{{count}} topics followed',
   'onboarding.done.blocked': '{{count}} topics blocked',
@@ -834,6 +875,12 @@ export default {
   'profile.deleteAccountConfirm': 'Type DELETE to confirm',
   'profile.deleteAccountButton': 'Delete My Account',
   'profile.deleting': 'Deleting...',
+  'profile.dangerZone': 'Danger Zone',
+  'profile.showPassword': 'Show password',
+  'profile.hidePassword': 'Hide password',
+  'profile.passwordMinLength': 'Min 8 characters',
+  'profile.lowCredits': 'You\'re running low on credits — top up to keep using AI features.',
+  'profile.feedIntelligence': 'Feed Intelligence',
   'profile.verificationResent': 'Verification email sent! Check your inbox.',
   // Email verification page
   'verifyEmail.verifying': 'Verifying your email…',
@@ -886,6 +933,7 @@ export default {
   'modal.close': 'Close',
   'modal.originalContent': 'Original Content',
   'modal.aiPanel': 'AI Analysis',
+  'modal.multiAngleAnalysis': 'Multi-Angle Analysis',
   'modal.readOnSource': 'Read on source',
   'modal.noContentAvailable': 'Full article content is not available. Read on the original source.',
   'modal.paywalled': 'This article is behind a paywall.',

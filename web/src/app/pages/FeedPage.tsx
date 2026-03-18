@@ -1706,23 +1706,41 @@ export default function FeedPage() {
                               </button>
                             </div>
 
-                            {/* More actions trigger */}
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect()
-                                setMenuPos({
-                                  top: rect.bottom + 6,
-                                  right: window.innerWidth - rect.right,
-                                })
-                                setOpenMenuArticleId(prev => prev === article.id ? null : article.id)
-                              }}
-                              className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                              title={t('feed.actionMenu')}
-                              aria-label={t('feed.actionMenu')}
-                            >
-                              <MoreVertical className="w-3.5 h-3.5" />
-                            </button>
+                            {/* Inline bookmark button */}
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
+                                className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
+                                    ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8'
+                                  }`}
+                                title={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
+                                aria-label={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
+                                aria-pressed={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)}
+                              >
+                                {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
+                                  ? <BookmarkCheck className="w-3.5 h-3.5" />
+                                  : <Bookmark className="w-3.5 h-3.5" />}
+                              </button>
+
+                              {/* More actions trigger */}
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                                  setMenuPos({
+                                    top: rect.bottom + 6,
+                                    right: window.innerWidth - rect.right,
+                                  })
+                                  setOpenMenuArticleId(prev => prev === article.id ? null : article.id)
+                                }}
+                                className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
+                                title={t('feed.actionMenu')}
+                                aria-label={t('feed.actionMenu')}
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>

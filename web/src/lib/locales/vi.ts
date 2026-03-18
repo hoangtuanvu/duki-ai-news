@@ -437,6 +437,13 @@ export default {
   'bookmarks.browse': 'Duyệt bảng tin',
   'bookmarks.read': 'Đọc',
   'bookmarks.removeBookmark': 'Bỏ đánh dấu',
+  'bookmarks.analyze': 'Phân tích',
+  'bookmarks.analyzeTitle': 'Phân tích sâu bài viết này bằng AI',
+  'bookmarks.sortNewest': 'Mới nhất',
+  'bookmarks.sortOldest': 'Cũ nhất',
+  'bookmarks.sortTrust': 'Tin cậy',
+  'bookmarks.noTopicMatch': 'Không có bài lưu nào thuộc chủ đề này',
+  'bookmarks.clearFilter': 'Xóa bộ lọc',
 
   // NewsForge
   'newsforge.title': 'NewsForge',
@@ -595,6 +602,7 @@ export default {
 
   // Common
   'common.save': 'Lưu',
+  'common.refresh': 'Làm mới',
   'common.cancel': 'Hủy',
   'common.delete': 'Xóa',
   'common.remove': 'Xóa bỏ',
@@ -729,8 +737,41 @@ export default {
   'onboarding.feature.aiAgent.desc': 'Hỏi bất cứ điều gì về tin tức hôm nay. Tóm tắt, tìm xu hướng, hay khám phá sâu chủ đề với AI.',
   'onboarding.feature.aiAgent.short': 'AI tin tức hội thoại',
 
-  // Onboarding — Hoàn thành (bước 5)
-  'onboarding.done.title': 'Bạn đã sẵn sàng! 🎉',
+  // Onboarding — Tour bảng tin (bước 5)
+  'onboarding.tour.feed.title': 'Bảng tin của bạn hoạt động như thế nào',
+  'onboarding.tour.feed.subtitle': 'Nhấn vào các tab góc nhìn trên thẻ bài — mỗi bài có 4 chiều phân tích',
+  'onboarding.tour.feed.callout1.title': 'Điểm tin cậy nguồn',
+  'onboarding.tour.feed.callout1.desc': 'Mỗi nguồn được chấm điểm về độ tin cậy, thiên kiến và tần suất cập nhật. Điểm càng cao càng tốt.',
+  'onboarding.tour.feed.callout2.title': 'Phân tích đa chiều',
+  'onboarding.tour.feed.callout2.desc': 'Nhấn Tóm tắt → Bối cảnh → Tác động → Phản biện để khám phá mọi góc nhìn về bất kỳ câu chuyện nào.',
+  'onboarding.tour.feed.callout3.title': 'Nhãn Chưa đọc',
+  'onboarding.tour.feed.callout3.desc': 'Nhãn CHƯA ĐỌC có nghĩa bạn chưa từng thấy bài này — bảng tin của bạn luôn mới và không trùng lặp.',
+
+  // Onboarding — Nhãn tab góc nhìn
+  'onboarding.tour.angle.summary': 'Tóm tắt',
+  'onboarding.tour.angle.context': 'Bối cảnh',
+  'onboarding.tour.angle.implications': 'Tác động',
+  'onboarding.tour.angle.debate': 'Phản biện',
+
+  // Onboarding — Nội dung góc nhìn mẫu
+  'onboarding.tour.angle.summary.content': 'OpenAI giảm 40% giá API doanh nghiệp, giúp GPT cạnh tranh hơn với các mô hình mã nguồn mở ở quy mô doanh nghiệp.',
+  'onboarding.tour.angle.context.content': 'Áp lực giá cả kéo dài từ các LLM mã nguồn mở như Llama và Mistral đã thúc đẩy quyết định này khi doanh nghiệp chuyển sang các giải pháp thay thế.',
+  'onboarding.tour.angle.implications.content': 'Các công ty SaaS tầm trung trước đây không đủ ngân sách cho GPT nay có thể tăng tốc phát triển tính năng AI trong lộ trình sản phẩm.',
+  'onboarding.tour.angle.debate.content': 'Nhà phê bình cho rằng giá rẻ hơn che giấu chất lượng kém hơn; người ủng hộ nói điều này giúp dân chủ hóa quyền tiếp cận AI tiên tiến cho các nhóm nhỏ.',
+
+  // Onboarding — Tour trợ lý AI (bước 6)
+  'onboarding.tour.agent.title': 'Hỏi bất cứ điều gì về tin tức',
+  'onboarding.tour.agent.subtitle': 'Trợ lý AI nghiên cứu và trả lời câu hỏi dựa trên các bài viết thực tế từ nguồn của bạn',
+  'onboarding.tour.agent.mockQuestion': 'Tuần này có gì mới về quy định AI?',
+  'onboarding.tour.agent.mockBadge': 'NGHIÊN CỨU · 6 NGUỒN',
+  'onboarding.tour.agent.mockBullet1': 'Thực thi Đạo luật AI EU bắt đầu — 23 hệ thống AI rủi ro cao phải tuân thủ.',
+  'onboarding.tour.agent.mockBullet2': 'OpenAI giảm giá API 40%; Anthropic và Google dự kiến phản hồi.',
+  'onboarding.tour.agent.mockBullet3': 'LLM mã nguồn mở mới của Trung Quốc gây lo ngại an ninh lưỡng dụng tại phiên điều trần Thượng viện.',
+  'onboarding.tour.agent.sources': 'Nguồn',
+  'onboarding.tour.agent.alsoDiscover': 'Còn trong bộ công cụ của bạn',
+
+  // Onboarding — Hoàn thành (bước 7)
+  'onboarding.done.title': 'Bạn đã sẵn sàng!',
   'onboarding.done.subtitle': 'Bảng tin cá nhân hóa đã sẵn sàng. Đây là những gì bạn có thể làm:',
   'onboarding.done.topics': '{{count}} chủ đề đã theo dõi',
   'onboarding.done.blocked': '{{count}} chủ đề đã chặn',
@@ -834,6 +875,12 @@ export default {
   'profile.deleteAccountConfirm': 'Nhập DELETE để xác nhận',
   'profile.deleteAccountButton': 'Xóa tài khoản',
   'profile.deleting': 'Đang xóa...',
+  'profile.dangerZone': 'Vùng nguy hiểm',
+  'profile.showPassword': 'Hiện mật khẩu',
+  'profile.hidePassword': 'Ẩn mật khẩu',
+  'profile.passwordMinLength': 'Tối thiểu 8 ký tự',
+  'profile.lowCredits': 'Số dư tín dụng sắp hết — hãy nạp thêm để tiếp tục dùng AI.',
+  'profile.feedIntelligence': 'Trí tuệ nguồn tin',
   'profile.verificationResent': 'Đã gửi email xác minh! Kiểm tra hộp thư.',
   // Email verification page
   'verifyEmail.verifying': 'Đang xác minh email…',
@@ -886,6 +933,7 @@ export default {
   'modal.close': 'Đóng',
   'modal.originalContent': 'Nội dung gốc',
   'modal.aiPanel': 'Phân tích AI',
+  'modal.multiAngleAnalysis': 'Phân tích đa chiều',
   'modal.readOnSource': 'Đọc tại nguồn',
   'modal.noContentAvailable': 'Nội dung bài viết đầy đủ không có sẵn. Vui lòng đọc tại nguồn gốc.',
   'modal.paywalled': 'Bài viết này yêu cầu đăng ký trả phí.',

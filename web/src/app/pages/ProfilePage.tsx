@@ -5,9 +5,10 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useTranslation } from 'react-i18next'
 import {
-  User, Plus, X, Loader2, Shield, Tag, Rss, Check, Settings, Crown,
+  User, Plus, X, Loader2, Shield, Tag, Rss, Check, Crown,
   Zap, Mail, Sparkles, BarChart3, Sun, Moon, Monitor, Globe,
-  Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle
+  Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle, Eye, EyeOff,
+  ChevronDown, ChevronUp, Sliders
 } from 'lucide-react'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 import FeedbackWidget from '../components/FeedbackWidget'
@@ -210,10 +211,16 @@ export default function ProfilePage() {
     }
   }
 
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
+  const [showNewPassword, setShowNewPassword] = useState(false)
+
   if (loading) {
     return (
-      <div className="flex justify-center py-20">
-        <Loader2 className="w-6 h-6 animate-spin text-[var(--color-text-tertiary)]" />
+      <div className="flex items-center justify-center h-[calc(100vh-3.5rem)]">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-7 h-7 animate-spin text-[var(--color-ai-accent)]" />
+          <p className="text-sm text-[var(--color-text-tertiary)]">{t('common.loading')}</p>
+        </div>
       </div>
     )
   }
@@ -222,209 +229,332 @@ export default function ProfilePage() {
     ? SUGGESTED_TOPICS.filter((tp) => !prefs.preferred_topics.includes(tp) && !prefs.blocked_topics.includes(tp))
     : []
 
+  /** Accessible toggle switch */
+  const Toggle = ({ checked, onChange, ariaLabel }: { checked: boolean; onChange: () => void; ariaLabel: string }) => (
+    <button
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={onChange}
+      className={`relative inline-flex w-11 h-6 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ai-accent)] focus-visible:ring-offset-2 ${checked ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-md transform ring-0 transition-transform duration-200 ${checked ? 'translate-x-5' : 'translate-x-0'}`}
+      />
+    </button>
+  )
+
+  /** Setting row with toggle */
+  const SettingRow = ({
+    title, desc, checked, onChange, ariaLabel,
+  }: { title: string; desc: string; checked: boolean; onChange: () => void; ariaLabel: string }) => (
+    <div className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[var(--color-text-primary)] leading-snug">{title}</p>
+        <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5 leading-relaxed">{desc}</p>
+      </div>
+      <Toggle checked={checked} onChange={onChange} ariaLabel={ariaLabel} />
+    </div>
+  )
+
+  const planLabel = (user?.plan ?? 'free').charAt(0).toUpperCase() + (user?.plan ?? 'free').slice(1)
+  const planColors: Record<string, string> = {
+    free: 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border border-[var(--color-border)]',
+    pro: 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20',
+    enterprise: 'bg-amber-500/10 text-amber-600 border border-amber-500/20 dark:text-amber-400',
+  }
+  const planColor = planColors[user?.plan ?? 'free'] ?? planColors.free
+
   return (
     <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6">
-      {/* Page header — aligned with Feed/Trends pattern */}
-      <div className="flex items-center gap-3 mb-8">
-        <div className="w-10 h-10 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
-          <User className="w-5 h-5 text-[var(--color-ai-accent)]" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('profile.title')}</h1>
-          <p className="text-sm text-[var(--color-text-secondary)] mt-0.5">{t('profile.subtitle')}</p>
-        </div>
-        {saved && (
-          <span className="text-xs font-medium text-[var(--color-trust-high)] flex items-center gap-1 shrink-0">
-            <Check className="w-3.5 h-3.5" /> {t('common.saved')}
-          </span>
-        )}
-      </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 pb-16">
 
-      {/* Tab navigation — links to sub-paths */}
-      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
-        {[
-          { key: 'profile' as const, path: '/profile/account', label: t('profile.account'), icon: User },
-          { key: 'preferences' as const, path: '/profile/preferences', label: t('profile.preferences'), icon: Settings },
-          { key: 'plan' as const, path: '/profile/plan', label: t('profile.planUsage'), icon: Crown },
-        ].map(({ key, path, label, icon: Icon }) => (
-          <Link
-            key={key}
-            to={path}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] no-underline ${activeTab === key
-                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
-              }`}
-          >
-            <Icon className="w-3.5 h-3.5" /> {label}
-          </Link>
-        ))}
-      </div>
-
-      {/* ── ACCOUNT TAB ── */}
-      {activeTab === 'profile' && (
-        <div className="space-y-4">
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <div className="flex items-center gap-4 mb-4">
+        {/* ── Profile Hero Card ── */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] mb-6 shadow-[var(--shadow-card)]">
+          {/* gradient accent stripe */}
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40 rounded-t-2xl" />
+          <div className="px-5 pt-6 pb-5">
+            <div className="flex items-center gap-4">
+              {/* Avatar */}
               {user?.avatar_url ? (
-                <img src={user.avatar_url} alt="" className="w-16 h-16 rounded-full object-cover" />
+                <img
+                  src={user.avatar_url}
+                  alt={user.name ?? ''}
+                  className="w-16 h-16 rounded-full object-cover ring-2 ring-[var(--color-ai-accent)]/20 shrink-0"
+                />
               ) : (
-                <div className="w-16 h-16 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
-                  <User className="w-8 h-8 text-[var(--color-ai-accent)]" />
+                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[var(--color-ai-accent)] to-purple-600 flex items-center justify-center text-white text-xl font-bold shrink-0 ring-2 ring-[var(--color-ai-accent)]/20">
+                  {(user?.name || user?.email || '?').charAt(0).toUpperCase()}
                 </div>
               )}
-              <div>
-                <h2 className="font-semibold text-lg text-[var(--color-text-primary)]">
-                  {user?.name || t('profile.anonymous')}
-                </h2>
-                <span className="text-sm text-[var(--color-text-tertiary)] flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5" /> {user?.email}
-                </span>
-                {user?.auth_provider === 'google' && (
-                  <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1 mt-0.5">
-                    <Globe className="w-3 h-3" /> {t('profile.googleAccount')}
+
+              {/* Info */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-lg font-bold text-[var(--color-text-primary)] truncate">
+                    {user?.name || t('profile.anonymous')}
+                  </h1>
+                  <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${planColor}`}>
+                    {user?.plan === 'pro' || user?.plan === 'enterprise' ? <Crown className="w-3 h-3" /> : null}
+                    {planLabel}
                   </span>
-                )}
-              </div>
-            </div>
-
-            {editingProfile ? (
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && saveProfile()}
-                  placeholder={t('profile.namePlaceholder')}
-                  className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-                />
-                <button onClick={saveProfile} className="px-3 py-2 text-sm font-medium bg-[var(--color-ai-accent)] text-white rounded-lg hover:bg-[var(--color-ai-accent)]/90">
-                  {t('common.save')}
-                </button>
-                <button onClick={() => setEditingProfile(false)} className="px-3 py-2 text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]">
-                  {t('common.cancel')}
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => { setEditName(user?.name || ''); setEditingProfile(true) }}
-                className="text-sm text-[var(--color-ai-accent)] hover:underline"
-              >
-                {t('profile.editProfile')}
-              </button>
-            )}
-          </div>
-
-          {/* Email verification */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {user?.email_verified ? (
-                  <>
-                    <CheckCircle2 className="w-4 h-4 text-[var(--color-trust-high)]" />
-                    <span className="text-sm font-medium text-[var(--color-trust-high)]">{t('profile.emailVerified')}</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-4 h-4 text-[var(--color-trust-low)]" />
-                    <span className="text-sm font-medium text-[var(--color-trust-low)]">{t('profile.emailNotVerified')}</span>
-                  </>
-                )}
-              </div>
-              {!user?.email_verified && (
-                <button
-                  onClick={handleResendVerification}
-                  disabled={resendingVerification}
-                  className="text-xs text-[var(--color-ai-accent)] hover:underline disabled:opacity-50"
-                >
-                  {resendingVerification ? <Loader2 className="w-3 h-3 animate-spin" /> : t('profile.resendVerification')}
-                </button>
-              )}
-            </div>
-            {verificationMsg && (
-              <p className="text-xs text-[var(--color-text-tertiary)] mt-2">{verificationMsg}</p>
-            )}
-          </div>
-
-          {/* Password change (only for local accounts) */}
-          {user?.auth_provider !== 'google' && (
-            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-              <h3 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-                <Lock className="w-4 h-4" /> {t('profile.changePassword')}
-              </h3>
-              <div className="space-y-2">
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder={t('profile.currentPassword')}
-                  className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-                />
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder={t('profile.newPassword')}
-                  className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-                />
-                <button
-                  onClick={handleChangePassword}
-                  disabled={changingPassword || !currentPassword || newPassword.length < 8}
-                  className="px-4 py-2 text-sm font-medium bg-[var(--color-ai-accent)] text-white rounded-lg hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50"
-                >
-                  {changingPassword ? <Loader2 className="w-4 h-4 animate-spin" /> : t('profile.changePassword')}
-                </button>
-                {passwordMsg && (
-                  <p className={`text-xs ${passwordMsg.type === 'success' ? 'text-[var(--color-trust-high)]' : 'text-[var(--color-trust-low)]'}`}>
-                    {passwordMsg.text}
+                </div>
+                <p className="text-sm text-[var(--color-text-tertiary)] flex items-center gap-1.5 mt-0.5 truncate">
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  {user?.email}
+                </p>
+                {user?.auth_provider === 'google' && (
+                  <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1 mt-0.5">
+                    <Globe className="w-3 h-3" /> {t('profile.googleAccount')}
                   </p>
                 )}
               </div>
-            </div>
-          )}
 
-          {/* Quick usage card */}
-          {usage && (
-            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-              <h3 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-                <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.aiUsage')}
-              </h3>
-              <div className="text-2xl font-bold text-[var(--color-ai-accent)] mb-1">
-                {usage.credits_balance} {t('profile.creditsUnit')}
-              </div>
-              <p className="text-xs text-[var(--color-text-tertiary)]">
-                {t('profile.aiSummaries')}: {usage.ai_used} &middot; Q&amp;A: {usage.qa_used}
-              </p>
-              <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsResetMonthly')}</p>
-              {usage.credits_balance <= 10 && (
-                <Link to="/contact" state={{ fromApp: true }} className="mt-2 inline-block text-xs font-medium text-[var(--color-ai-accent)] hover:underline">
-                  {t('profile.buyCredits')} &rarr;
-                </Link>
+              {/* Saved indicator */}
+              {saved && (
+                <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8 px-2.5 py-1 rounded-full">
+                  <Check className="w-3.5 h-3.5" /> {t('common.saved')}
+                </span>
               )}
             </div>
-          )}
 
-          {/* Danger Zone – Delete Account */}
-          <div className="mt-4 pt-4 border-t border-[var(--color-border)]">
-            <button
-              onClick={() => setShowDeleteSection(!showDeleteSection)}
-              className="flex items-center gap-2 text-sm text-[var(--color-trust-low)] hover:underline"
+            {/* Usage quick bar */}
+            {usage && (
+              <div className="mt-4 pt-4 border-t border-[var(--color-border)] grid grid-cols-3 gap-3">
+                <div className="text-center">
+                  <p className={`text-xl font-bold tabular-nums ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>{usage.credits_balance ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.creditsUnit')}</p>
+                </div>
+                <div className="text-center">
+                  <p className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.summaries')}</p>
+                </div>
+                <div className="text-center">
+                  <p className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.qaQuestions')}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Tab Navigation ── */}
+        <div className="flex p-1 bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] mb-6 shadow-[var(--shadow-card)]">
+          {[
+            { key: 'profile' as const, path: '/profile/account', label: t('profile.account'), icon: User },
+            { key: 'preferences' as const, path: '/profile/preferences', label: t('profile.preferences'), icon: Sliders },
+            { key: 'plan' as const, path: '/profile/plan', label: t('profile.planUsage'), icon: BarChart3 },
+          ].map(({ key, path, label, icon: Icon }) => (
+            <Link
+              key={key}
+              to={path}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] no-underline ${activeTab === key
+                  ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
+                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)]'
+                }`}
             >
-              <AlertTriangle className="w-4 h-4" />
-              {t('profile.deleteAccount')}
-            </button>
+              <Icon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{label}</span>
+            </Link>
+          ))}
+        </div>
 
-            {showDeleteSection && (
-              <div className="mt-3 bg-[var(--color-trust-low)]/5 border border-[var(--color-trust-low)]/20 rounded-2xl p-5">
-                <h3 className="font-semibold text-[var(--color-trust-low)] flex items-center gap-2 mb-2">
-                  <Trash2 className="w-4 h-4" /> {t('profile.deleteAccount')}
-                </h3>
-                <p className="text-sm text-[var(--color-text-secondary)] mb-4">
-                  {t('profile.deleteAccountDesc')}
-                </p>
+        {/* ── ACCOUNT TAB ── */}
+        {activeTab === 'profile' && (
+          <div className="space-y-4">
+
+            {/* Profile identity card */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-4">
+                <User className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.editProfile')}</h2>
+              </div>
+
+              {editingProfile ? (
                 <div className="space-y-3">
                   <div>
-                    <label className="text-xs text-[var(--color-text-tertiary)] mb-1 block">
+                    <label className="text-xs font-medium text-[var(--color-text-secondary)] block mb-1">
+                      {t('login.name')}
+                    </label>
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && saveProfile()}
+                      placeholder={t('profile.namePlaceholder')}
+                      autoFocus
+                      className="w-full px-3 py-2.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-colors"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={saveProfile}
+                      className="flex-1 px-4 py-2 text-sm font-medium bg-[var(--color-ai-accent)] text-white rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors cursor-pointer"
+                    >
+                      {t('common.save')}
+                    </button>
+                    <button
+                      onClick={() => setEditingProfile(false)}
+                      className="px-4 py-2 text-sm font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                    >
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-[var(--color-text-primary)]">{user?.name || t('profile.anonymous')}</p>
+                    <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('login.name')}</p>
+                  </div>
+                  <button
+                    onClick={() => { setEditName(user?.name || ''); setEditingProfile(true) }}
+                    className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline cursor-pointer"
+                  >
+                    {t('profile.editProfile')}
+                  </button>
+                </div>
+              )}
+
+              {/* Email row */}
+              <div className="mt-4 pt-4 border-t border-[var(--color-border)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  {user?.email_verified ? (
+                    <CheckCircle2 className="w-4 h-4 text-[var(--color-trust-high)] shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-[var(--color-trust-low)] shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate">{user?.email}</p>
+                    <p className={`text-xs mt-0.5 ${user?.email_verified ? 'text-[var(--color-trust-high)]' : 'text-[var(--color-trust-low)]'}`}>
+                      {user?.email_verified ? t('profile.emailVerified') : t('profile.emailNotVerified')}
+                    </p>
+                  </div>
+                </div>
+                {!user?.email_verified && (
+                  <button
+                    onClick={handleResendVerification}
+                    disabled={resendingVerification}
+                    className="text-xs text-[var(--color-ai-accent)] hover:underline disabled:opacity-50 shrink-0 cursor-pointer"
+                  >
+                    {resendingVerification ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : t('profile.resendVerification')}
+                  </button>
+                )}
+              </div>
+              {verificationMsg && (
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-2">{verificationMsg}</p>
+              )}
+            </div>
+
+            {/* Password change (only for local accounts) */}
+            {user?.auth_provider !== 'google' && (
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+                <div className="flex items-center gap-2 mb-4">
+                  <Lock className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                  <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.changePassword')}</h2>
+                </div>
+                <div className="space-y-3">
+                  {/* Current password */}
+                  <div>
+                    <label className="text-xs font-medium text-[var(--color-text-secondary)] block mb-1">
+                      {t('profile.currentPassword')}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showCurrentPassword ? 'text' : 'password'}
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="••••••••"
+                        autoComplete="current-password"
+                        className="w-full px-3 py-2.5 pr-10 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                        aria-label={showCurrentPassword ? t('profile.hidePassword') : t('profile.showPassword')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] cursor-pointer"
+                      >
+                        {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* New password */}
+                  <div>
+                    <label className="text-xs font-medium text-[var(--color-text-secondary)] block mb-1">
+                      {t('profile.newPassword')}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={t('profile.passwordMinLength')}
+                        autoComplete="new-password"
+                        className="w-full px-3 py-2.5 pr-10 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        aria-label={showNewPassword ? t('profile.hidePassword') : t('profile.showPassword')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] cursor-pointer"
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    {newPassword.length > 0 && newPassword.length < 8 && (
+                      <p className="text-xs text-[var(--color-trust-low)] mt-1">{t('profile.passwordMinLength')}</p>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={handleChangePassword}
+                    disabled={changingPassword || !currentPassword || newPassword.length < 8}
+                    className="w-full px-4 py-2.5 text-sm font-medium bg-[var(--color-ai-accent)] text-white rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {changingPassword ? (
+                      <><Loader2 className="w-4 h-4 animate-spin" /> {t('common.loading')}</>
+                    ) : t('profile.changePassword')}
+                  </button>
+
+                  {passwordMsg && (
+                    <div className={`flex items-center gap-2 text-xs px-3 py-2 rounded-lg ${passwordMsg.type === 'success' ? 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]' : 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]'}`}>
+                      {passwordMsg.type === 'success' ? <Check className="w-3.5 h-3.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
+                      {passwordMsg.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Danger Zone */}
+            <div className="rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-[var(--shadow-card)]">
+              <button
+                onClick={() => setShowDeleteSection(!showDeleteSection)}
+                className="w-full flex items-center justify-between px-5 py-4 bg-[var(--color-surface-card)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-trust-low)]">
+                  <AlertTriangle className="w-4 h-4" />
+                  {t('profile.dangerZone')}
+                </span>
+                {showDeleteSection ? <ChevronUp className="w-4 h-4 text-[var(--color-trust-low)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
+              </button>
+
+              {showDeleteSection && (
+                <div className="bg-[var(--color-trust-low)]/5 border-t border-[var(--color-trust-low)]/20 p-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--color-trust-low)] flex items-center gap-2">
+                      <Trash2 className="w-4 h-4" /> {t('profile.deleteAccount')}
+                    </h3>
+                    <p className="text-xs text-[var(--color-text-secondary)] mt-1.5 leading-relaxed">
+                      {t('profile.deleteAccountDesc')}
+                    </p>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-[var(--color-text-tertiary)] block mb-1.5">
                       {t('profile.deleteAccountConfirm')}
                     </label>
                     <input
@@ -432,13 +562,13 @@ export default function ProfilePage() {
                       value={deleteConfirm}
                       onChange={(e) => setDeleteConfirm(e.target.value)}
                       placeholder="DELETE"
-                      className="w-full px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-trust-low)]"
+                      className="w-full px-3 py-2.5 text-sm bg-[var(--color-surface)] border border-[var(--color-trust-low)]/30 rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-trust-low)]/30 focus:border-[var(--color-trust-low)] transition-colors"
                     />
                   </div>
                   <button
                     onClick={handleDeleteAccount}
                     disabled={deleteConfirm !== 'DELETE' || deletingAccount}
-                    className="px-4 py-2 text-sm font-medium bg-[var(--color-trust-low)] text-white rounded-lg hover:opacity-90 disabled:opacity-40 flex items-center gap-2"
+                    className="w-full px-4 py-2.5 text-sm font-medium bg-[var(--color-trust-low)] text-white rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {deletingAccount ? (
                       <><Loader2 className="w-4 h-4 animate-spin" /> {t('profile.deleting')}</>
@@ -447,326 +577,367 @@ export default function ProfilePage() {
                     )}
                   </button>
                 </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── PREFERENCES TAB ── */}
-      {activeTab === 'preferences' && prefs && (
-        <div className="space-y-6">
-          {/* Language selector */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <Globe className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.language')}
-            </h2>
-            <div className="flex gap-2">
-              {[
-                { code: 'en', label: 'English' },
-                { code: 'vi', label: 'Tiếng Việt' },
-              ].map(({ code, label }) => (
-                <button
-                  key={code}
-                  onClick={() => handleLanguageChange(code)}
-                  className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${i18n.language === code
-                    ? 'bg-[var(--color-ai-accent)] text-white'
-                    : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Theme selector */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              {theme === 'dark' ? <Moon className="w-4 h-4 text-[var(--color-ai-accent)]" /> : <Sun className="w-4 h-4 text-[var(--color-ai-accent)]" />}
-              {t('profile.theme')}
-            </h2>
-            <div className="flex gap-2">
-              {[
-                { key: 'light' as const, label: t('profile.themeLight'), icon: Sun },
-                { key: 'dark' as const, label: t('profile.themeDark'), icon: Moon },
-                { key: 'system' as const, label: t('profile.themeSystem'), icon: Monitor },
-              ].map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  onClick={() => handleThemeChange(key)}
-                  className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors ${theme === key
-                    ? 'bg-[var(--color-ai-accent)] text-white'
-                    : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                >
-                  <Icon className="w-4 h-4" /> {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Reading Preferences (font size, density, layout, etc.) */}
-          <div id="reading-preferences">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
-              <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('readingPrefs.sectionTitle')}
-            </h2>
-            <ReadingPreferencesPanel />
-          </div>
-
-          {/* Personalization toggle */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-[var(--color-text-primary)]">{t('profile.personalizedFeed')}</h2>
-                <p className="text-sm text-[var(--color-text-tertiary)] mt-0.5">
-                  {t('profile.personalizedDesc')}
-                </p>
-              </div>
-              <button
-                onClick={() => save({ personalization_enabled: !prefs.personalization_enabled })}
-                className={`relative w-11 h-6 rounded-full transition-colors ${prefs.personalization_enabled ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.personalization_enabled ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {/* Streaming AI responses toggle */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-[var(--color-text-primary)]">{t('profile.streamingResponses')}</h2>
-                <p className="text-sm text-[var(--color-text-tertiary)] mt-0.5">
-                  {t('profile.streamingDesc')}
-                </p>
-              </div>
-              <button
-                onClick={() => save({ prefer_streaming: !prefs.prefer_streaming })}
-                className={`relative w-11 h-6 rounded-full transition-colors ${prefs.prefer_streaming ? 'bg-[var(--color-ai-accent)]' : 'bg-[var(--color-border)]'}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${prefs.prefer_streaming ? 'translate-x-5' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {/* Min trust score */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <Shield className="w-4 h-4 text-[var(--color-trust-high)]" /> {t('profile.minTrustScore')}
-            </h2>
-            <div className="flex items-center gap-3">
-              <input
-                type="range" min="0" max="100" step="5"
-                value={Math.round(prefs.min_trust_score * 100)}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value) / 100
-                  setPrefs({ ...prefs, min_trust_score: val })
-                }}
-                onMouseUp={(e) => save({ min_trust_score: parseInt((e.target as HTMLInputElement).value) / 100 })}
-                onTouchEnd={(e) => save({ min_trust_score: parseInt((e.target as HTMLInputElement).value) / 100 })}
-                className="flex-1 accent-[var(--color-ai-accent)]"
-              />
-              <span className="text-sm font-semibold text-[var(--color-text-primary)] w-12 text-right">
-                {Math.round(prefs.min_trust_score * 100)}%
-              </span>
-            </div>
-            <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
-              {t('profile.minTrustDesc')}
-            </p>
-          </div>
-
-          {/* Preferred topics */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.preferredTopics')}
-            </h2>
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {prefs.preferred_topics.map((topic) => (
-                <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
-                  {topic}
-                  <button onClick={() => removeTopic(topic)} className="hover:text-[var(--color-trust-low)]"><X className="w-3 h-3" /></button>
-                </span>
-              ))}
-              {prefs.preferred_topics.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noPreferredTopics')}</span>
               )}
             </div>
-            {availableSuggestions.length > 0 && (
-              <div className="mb-3">
-                <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">{t('preferences.suggestions')}</p>
-                <div className="flex flex-wrap gap-1">
-                  {availableSuggestions.map((topic) => (
-                    <button key={topic} onClick={() => addTopic(topic)} className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors">
-                      + {topic}
+          </div>
+        )}
+
+        {/* ── PREFERENCES TAB ── */}
+        {activeTab === 'preferences' && prefs && (
+          <div className="space-y-4">
+
+            {/* Appearance: Language + Theme */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-4">
+                <Globe className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.language')}</h2>
+              </div>
+              <div className="flex gap-2">
+                {[
+                  { code: 'en', label: 'English', flag: '🇬🇧' },
+                  { code: 'vi', label: 'Tiếng Việt', flag: '🇻🇳' },
+                ].map(({ code, label, flag }) => (
+                  <button
+                    key={code}
+                    onClick={() => handleLanguageChange(code)}
+                    className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium rounded-xl border transition-all duration-150 cursor-pointer ${i18n.language === code
+                        ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
+                        : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
+                      }`}
+                  >
+                    <span className="text-base">{flag}</span>
+                    {label}
+                    {i18n.language === code && <Check className="w-3.5 h-3.5 ml-auto opacity-80" />}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-4 pt-4 border-t border-[var(--color-border)]">
+                <div className="flex items-center gap-2 mb-3">
+                  {theme === 'dark' ? <Moon className="w-4 h-4 text-[var(--color-ai-accent)]" /> : <Sun className="w-4 h-4 text-[var(--color-ai-accent)]" />}
+                  <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.theme')}</h2>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { key: 'light' as const, label: t('profile.themeLight'), icon: Sun },
+                    { key: 'dark' as const, label: t('profile.themeDark'), icon: Moon },
+                    { key: 'system' as const, label: t('profile.themeSystem'), icon: Monitor },
+                  ].map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      onClick={() => handleThemeChange(key)}
+                      className={`flex flex-col items-center gap-1.5 px-3 py-3 text-xs font-medium rounded-xl border transition-all duration-150 cursor-pointer ${theme === key
+                          ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
+                          : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-text-primary)]'
+                        }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {label}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
-            <div className="flex gap-2">
-              <input
-                type="text" value={newTopic}
-                onChange={(e) => setNewTopic(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addTopic(newTopic)}
-                placeholder={t('preferences.addCustomTopic')}
-                className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-              />
-              <button onClick={() => addTopic(newTopic)} className="p-1.5 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 rounded-lg">
-                <Plus className="w-4 h-4" />
-              </button>
             </div>
-          </div>
 
-          {/* Blocked topics */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <X className="w-4 h-4 text-[var(--color-trust-low)]" /> {t('profile.blockedTopics')}
-            </h2>
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {prefs.blocked_topics.map((topic) => (
-                <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]">
-                  {topic}
-                  <button onClick={() => removeBlockedTopic(topic)} className="hover:text-[var(--color-text-primary)]"><X className="w-3 h-3" /></button>
-                </span>
-              ))}
-              {prefs.blocked_topics.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noBlockedTopics')}</span>
-              )}
+            {/* Reading Preferences */}
+            <div id="reading-preferences" className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-4">
+                <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('readingPrefs.sectionTitle')}</h2>
+              </div>
+              <ReadingPreferencesPanel />
             </div>
-            <div className="flex gap-2">
-              <input
-                type="text" value={newBlockedTopic}
-                onChange={(e) => setNewBlockedTopic(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addBlockedTopic(newBlockedTopic)}
-                placeholder={t('preferences.blockTopic')}
-                className="flex-1 px-3 py-1.5 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)]"
-              />
-              <button onClick={() => addBlockedTopic(newBlockedTopic)} className="p-1.5 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 rounded-lg">
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
 
-          {/* Source visibility */}
-          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <Rss className="w-4 h-4 text-[var(--color-text-tertiary)]" /> {t('profile.sourceVisibility')}
-            </h2>
-            <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('preferences.sourceVisibilityDesc')}</p>
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              {sources.map((s) => {
-                const blocked = prefs.blocked_source_ids.includes(s.id)
-                return (
-                  <div key={s.id} className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-[var(--color-surface)]">
-                    <span className={`text-sm ${blocked ? 'text-[var(--color-text-tertiary)] line-through' : 'text-[var(--color-text-primary)]'}`}>
-                      {s.name || s.url}
-                    </span>
-                    <button
-                      onClick={() => toggleBlockedSource(s.id)}
-                      className={`text-xs px-2.5 py-1 rounded-md font-medium ${blocked ? 'bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)]' : 'bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'}`}
-                    >
-                      {blocked ? t('preferences.blocked') : t('preferences.visible')}
-                    </button>
-                  </div>
-                )
-              })}
-              {sources.length === 0 && (
-                <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noSources')}</span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── PLAN & USAGE TAB ── */}
-      {activeTab === 'plan' && (
-        <div className="space-y-6">
-          {/* Credits balance */}
-          {usage && (
-            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
-              <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-4">
-                <BarChart3 className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('profile.currentUsage')}
-              </h2>
-
-              {/* Credits Balance */}
-              <div className="mb-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{t('profile.creditsBalance')}</span>
-                  </div>
-                  <Link
-                    to="/contact"
-                    state={{ fromApp: true }}
-                    className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline"
-                  >
-                    {t('profile.buyMore')}
-                  </Link>
-                </div>
-                <div className="text-center py-3">
-                  <div className={`text-4xl font-bold ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>
-                    {usage.credits_balance ?? 0}
-                  </div>
-                  <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.creditsAvailable')}</div>
-                </div>
+            {/* Feed Intelligence Settings */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-1">
+                <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.feedIntelligence')}</h2>
+              </div>
+              <div className="divide-y divide-[var(--color-border)]">
+                <SettingRow
+                  title={t('profile.personalizedFeed')}
+                  desc={t('profile.personalizedDesc')}
+                  checked={prefs.personalization_enabled}
+                  onChange={() => save({ personalization_enabled: !prefs.personalization_enabled })}
+                  ariaLabel={t('profile.personalizedFeed')}
+                />
+                <SettingRow
+                  title={t('profile.streamingResponses')}
+                  desc={t('profile.streamingDesc')}
+                  checked={prefs.prefer_streaming ?? true}
+                  onChange={() => save({ prefer_streaming: !prefs.prefer_streaming })}
+                  ariaLabel={t('profile.streamingResponses')}
+                />
               </div>
 
-              {/* Credit costs */}
-              {usage.credit_costs && (
-                <div className="pt-3 border-t border-[var(--color-border)]">
-                  <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.creditCosts')}</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(usage.credit_costs as Record<string, number>).map(([action, cost]) => (
-                      <div key={action} className="flex items-center justify-between px-3 py-1.5 bg-[var(--color-surface)] rounded-lg">
-                        <span className="text-xs text-[var(--color-text-secondary)] capitalize">{action.replace('_', ' ')}</span>
-                        <span className="text-xs font-semibold text-[var(--color-text-primary)]">{cost}</span>
-                      </div>
+              {/* Trust score slider */}
+              <div className="mt-4 pt-4 border-t border-[var(--color-border)]">
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-sm font-medium text-[var(--color-text-primary)] flex items-center gap-1.5">
+                    <Shield className="w-4 h-4 text-[var(--color-trust-high)]" />
+                    {t('profile.minTrustScore')}
+                  </label>
+                  <span className={`text-sm font-bold tabular-nums px-2 py-0.5 rounded-lg ${prefs.min_trust_score >= 0.7 ? 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8' : prefs.min_trust_score >= 0.4 ? 'text-[var(--color-trust-mid)] bg-[var(--color-trust-mid)]/8' : 'text-[var(--color-text-secondary)] bg-[var(--color-surface)]'}`}>
+                    {Math.round(prefs.min_trust_score * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range" min="0" max="100" step="5"
+                  value={Math.round(prefs.min_trust_score * 100)}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value) / 100
+                    setPrefs({ ...prefs, min_trust_score: val })
+                  }}
+                  onMouseUp={(e) => save({ min_trust_score: parseInt((e.target as HTMLInputElement).value) / 100 })}
+                  onTouchEnd={(e) => save({ min_trust_score: parseInt((e.target as HTMLInputElement).value) / 100 })}
+                  className="w-full accent-[var(--color-ai-accent)] h-1.5 rounded-full cursor-pointer"
+                />
+                <p className="text-xs text-[var(--color-text-tertiary)] mt-2">{t('profile.minTrustDesc')}</p>
+              </div>
+            </div>
+
+            {/* Topics */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-4">
+                <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.preferredTopics')}</h2>
+              </div>
+
+              {/* Preferred topics chips */}
+              <div className="flex flex-wrap gap-1.5 mb-3 min-h-[28px]">
+                {prefs.preferred_topics.map((topic) => (
+                  <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20">
+                    {topic}
+                    <button
+                      onClick={() => removeTopic(topic)}
+                      aria-label={`Remove ${topic}`}
+                      className="hover:text-[var(--color-trust-low)] transition-colors cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+                {prefs.preferred_topics.length === 0 && (
+                  <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noPreferredTopics')}</span>
+                )}
+              </div>
+
+              {/* Suggestions */}
+              {availableSuggestions.length > 0 && (
+                <div className="mb-3">
+                  <p className="text-xs text-[var(--color-text-tertiary)] mb-1.5">{t('preferences.suggestions')}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {availableSuggestions.slice(0, 10).map((topic) => (
+                      <button
+                        key={topic}
+                        onClick={() => addTopic(topic)}
+                        className="text-[11px] px-2 py-0.5 rounded-full border border-dashed border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)] transition-colors cursor-pointer"
+                      >
+                        + {topic}
+                      </button>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Usage stats */}
-              <div className="pt-3 mt-3 border-t border-[var(--color-border)]">
-                <div className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('profile.thisMonth')}</div>
-                <div className="flex gap-4">
-                  <div className="text-center flex-1">
-                    <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.summaries')}</div>
+              <div className="flex gap-2">
+                <input
+                  type="text" value={newTopic}
+                  onChange={(e) => setNewTopic(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addTopic(newTopic)}
+                  placeholder={t('preferences.addCustomTopic')}
+                  className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-colors"
+                />
+                <button
+                  onClick={() => addTopic(newTopic)}
+                  aria-label={t('preferences.addCustomTopic')}
+                  className="p-2 text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Blocked topics */}
+              <div className="mt-4 pt-4 border-t border-[var(--color-border)]">
+                <div className="flex items-center gap-2 mb-3">
+                  <X className="w-4 h-4 text-[var(--color-trust-low)]" />
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.blockedTopics')}</h3>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mb-3 min-h-[28px]">
+                  {prefs.blocked_topics.map((topic) => (
+                    <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-trust-low)]/8 text-[var(--color-trust-low)] border border-[var(--color-trust-low)]/20">
+                      {topic}
+                      <button
+                        onClick={() => removeBlockedTopic(topic)}
+                        aria-label={`Unblock ${topic}`}
+                        className="hover:opacity-70 transition-opacity cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {prefs.blocked_topics.length === 0 && (
+                    <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noBlockedTopics')}</span>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text" value={newBlockedTopic}
+                    onChange={(e) => setNewBlockedTopic(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && addBlockedTopic(newBlockedTopic)}
+                    placeholder={t('preferences.blockTopic')}
+                    className="flex-1 px-3 py-2 text-sm bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-trust-low)]/30 focus:border-[var(--color-trust-low)] transition-colors"
+                  />
+                  <button
+                    onClick={() => addBlockedTopic(newBlockedTopic)}
+                    aria-label={t('preferences.blockTopic')}
+                    className="p-2 text-white bg-[var(--color-trust-low)] hover:opacity-90 rounded-xl transition-opacity cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Source visibility */}
+            <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-1">
+                <Rss className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.sourceVisibility')}</h2>
+              </div>
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('preferences.sourceVisibilityDesc')}</p>
+              <div className="space-y-1 max-h-64 overflow-y-auto -mx-1 px-1">
+                {sources.map((s) => {
+                  const blocked = prefs.blocked_source_ids.includes(s.id)
+                  return (
+                    <div
+                      key={s.id}
+                      className={`flex items-center justify-between py-2 px-3 rounded-xl transition-colors ${blocked ? 'bg-[var(--color-trust-low)]/5' : 'hover:bg-[var(--color-surface)]'}`}
+                    >
+                      <span className={`text-sm truncate mr-3 ${blocked ? 'text-[var(--color-text-tertiary)] line-through' : 'text-[var(--color-text-primary)]'}`}>
+                        {s.name || s.url}
+                      </span>
+                      <button
+                        onClick={() => toggleBlockedSource(s.id)}
+                        className={`text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 transition-colors cursor-pointer ${blocked ? 'bg-[var(--color-trust-low)]/10 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/20' : 'bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/20'}`}
+                      >
+                        {blocked ? t('preferences.blocked') : t('preferences.visible')}
+                      </button>
+                    </div>
+                  )
+                })}
+                {sources.length === 0 && (
+                  <p className="text-xs text-[var(--color-text-tertiary)] py-2">{t('preferences.noSources')}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── PLAN & USAGE TAB ── */}
+        {activeTab === 'plan' && (
+          <div className="space-y-4">
+
+            {/* Credits balance hero */}
+            {usage && (
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-[var(--shadow-card)]">
+                {/* Accent stripe */}
+                <div className="h-1 w-full bg-gradient-to-r from-[var(--color-ai-accent)] via-[var(--color-ai-accent)]/60 to-transparent" />
+                <div className="p-5">
+                  <div className="flex items-start justify-between mb-4">
+                    <div>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                        <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.creditsBalance')}</h2>
+                      </div>
+                      <p className="text-xs text-[var(--color-text-tertiary)]">
+                        {usage.resets_at
+                          ? t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })
+                          : t('profile.creditsResetMonthly')}
+                      </p>
+                    </div>
+                    <Link
+                      to="/contact"
+                      state={{ fromApp: true }}
+                      className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/20 transition-colors"
+                    >
+                      {t('profile.buyMore')}
+                    </Link>
                   </div>
-                  <div className="text-center flex-1">
-                    <div className="text-lg font-bold text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)]">{t('profile.qaQuestions')}</div>
+
+                  {/* Large credit counter */}
+                  <div className="flex items-end gap-3 mb-1">
+                    <span className={`text-6xl font-bold tabular-nums leading-none ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>
+                      {usage.credits_balance ?? 0}
+                    </span>
+                    <span className="text-sm text-[var(--color-text-tertiary)] mb-2">{t('profile.creditsAvailable')}</span>
+                  </div>
+
+                  {(usage.credits_balance ?? 0) <= 10 && (
+                    <p className="text-xs font-medium text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 px-3 py-1.5 rounded-lg inline-block mt-1">
+                      {t('profile.lowCredits')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Usage this month */}
+            {usage && (
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+                <div className="flex items-center gap-2 mb-4">
+                  <BarChart3 className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                  <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.thisMonth')}</h2>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-[var(--color-surface)] rounded-xl p-4 text-center">
+                    <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{usage.ai_used ?? 0}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.summaries')}</div>
+                  </div>
+                  <div className="bg-[var(--color-surface)] rounded-xl p-4 text-center">
+                    <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{usage.qa_used ?? 0}</div>
+                    <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.qaQuestions')}</div>
                   </div>
                 </div>
               </div>
+            )}
 
-              <p className="text-xs text-[var(--color-text-tertiary)] mt-2">
-                {usage.resets_at
-                  ? t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })
-                  : t('profile.creditsResetMonthly')}
-              </p>
-            </div>
-          )}
+            {/* Credit costs breakdown */}
+            {usage?.credit_costs && (
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+                <div className="flex items-center gap-2 mb-4">
+                  <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                  <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.creditCosts')}</h2>
+                </div>
+                <div className="space-y-2">
+                  {Object.entries(usage.credit_costs as Record<string, number>).map(([action, cost]) => (
+                    <div key={action} className="flex items-center justify-between py-2 px-3 bg-[var(--color-surface)] rounded-xl">
+                      <span className="text-sm text-[var(--color-text-secondary)] capitalize">{action.replace(/_/g, ' ')}</span>
+                      <span className="text-sm font-semibold text-[var(--color-text-primary)] tabular-nums">
+                        {cost} <span className="text-xs font-normal text-[var(--color-text-tertiary)]">cr</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {/* Buy credits link */}
-          <div className="text-center">
+            {/* CTA */}
             <Link
               to="/contact"
               state={{ fromApp: true }}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+              className="flex items-center justify-center gap-2 w-full py-3.5 px-4 text-sm font-semibold rounded-2xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
               {t('profile.buyCredits')}
             </Link>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Send Feedback */}
-      <FeedbackWidget />
-    </div>
+        {/* Send Feedback */}
+        <FeedbackWidget />
+      </div>
     </div>
   )
 }

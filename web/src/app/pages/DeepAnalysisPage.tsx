@@ -135,8 +135,10 @@ export default function DeepAnalysisPage() {
   const user = useAuthStore((s) => s.user)
   const language = i18n.language?.startsWith('vi') ? 'vi' : 'en'
 
-  // Read navigation state (e.g. from Trends sidebar "Deep Analyze" button)
+  // Read navigation state (e.g. from Trends sidebar "Deep Analyze" button, or BookmarksPage "Analyze" button)
   const navTopic = (location.state as any)?.analysisTopic as string | undefined
+  const navArticleUrl = (location.state as any)?.navArticleUrl as string | undefined
+  const navFromBookmarks = !!(location.state as any)?.showForm && !!navArticleUrl
 
   // State
   const [jobs, setJobs] = useState<AnalysisJob[]>([])
@@ -148,8 +150,8 @@ export default function DeepAnalysisPage() {
   const [copiedJobId, setCopiedJobId] = useState<string | null>(null)
 
   // New job form
-  const [showForm, setShowForm] = useState(() => !!navTopic)
-  const [urlInputs, setUrlInputs] = useState<string[]>([''])
+  const [showForm, setShowForm] = useState(() => !!navTopic || navFromBookmarks)
+  const [urlInputs, setUrlInputs] = useState<string[]>(() => navArticleUrl ? [navArticleUrl] : [''])
   const [topicInput, setTopicInput] = useState(() => navTopic ?? '')
   const [promptInput, setPromptInput] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState<string>('')
