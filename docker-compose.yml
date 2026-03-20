@@ -74,6 +74,54 @@ services:
       exit 0;
       "
 
+  # Celery worker — executes ingestion, digest, and notification tasks
+  celery-worker:
+    build:
+      context: ./backend
+    container_name: duki-news-celery-worker
+    env_file:
+      - ./backend/.env
+    environment:
+      - REDIS_URL=redis://duki-news-redis:6379
+      - DATABASE_URL=postgresql+asyncpg://dukinews:dev_password_change_me@duki-news-postgres:5432/dukinews
+    command: celery -A app.workers.ingestion_worker:celery_app worker --loglevel=info --concurrency=2
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - duki-network
+    restart: unless-stopped
+
+  # Celery beat — triggers scheduled tasks (digest, streaks, re-engagement)
+  celery-beat:
+    build:
+      context: ./backend
+    container_name: duki-news-celery-beat
+    env_file:
+      - ./backend/.env
+    environment:
+      - REDIS_URL=redis://duki-news-redis:6379
+      - DATABASE_URL=postgresql+asyncpg://dukinews:dev_password_change_me@duki-news-postgres:5432/dukinews
+    command: celery -A app.workers.ingestion_worker:celery_app beat --loglevel=info
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    networks:
+      - duki-network
+    restart: unless-stopped
+
 volumes:
   postgres_data:
     driver: local

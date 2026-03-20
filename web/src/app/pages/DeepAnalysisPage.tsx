@@ -614,7 +614,7 @@ export default function DeepAnalysisPage() {
             copied={copiedJobId === selectedJob?.id}
           />
         ) : (
-          <EmptyState t={t} onNew={() => setShowForm(true)} />
+          <EmptyState t={t} onNew={() => setShowForm(true)} onQuickStart={(prompt) => { setTopicInput(prompt); setShowForm(true) }} />
         )}
       </main>
 
@@ -1431,13 +1431,19 @@ function EntityGroup({ icon: Icon, label, items, colorClass }: {
 
 // ── Empty State ────────────────────────────────────────────────────
 
-function EmptyState({ t, onNew }: { t: (key: string) => string; onNew: () => void }) {
+function EmptyState({ t, onNew, onQuickStart }: { t: (key: string) => string; onNew: () => void; onQuickStart: (prompt: string) => void }) {
   const features = [
     { icon: Globe, label: t('reasoning.step.fetching') },
     { icon: Users, label: t('reasoning.step.entities') },
     { icon: BarChart3, label: t('reasoning.step.analyzing') },
     { icon: ShieldCheck, label: t('reasoning.step.crossRef') },
     { icon: Lightbulb, label: t('reasoning.step.insights') },
+  ]
+
+  const prompts = [
+    t('reasoning.prompt1'),
+    t('reasoning.prompt2'),
+    t('reasoning.prompt3'),
   ]
 
   return (
@@ -1461,6 +1467,20 @@ function EmptyState({ t, onNew }: { t: (key: string) => string; onNew: () => voi
             </div>
             {i < features.length - 1 && <ChevronRight className="w-3.5 h-3.5 text-[var(--color-border)]" />}
           </div>
+        ))}
+      </div>
+
+      {/* Quick-start prompts */}
+      <p className="text-xs font-medium text-[var(--color-text-tertiary)] mb-3 uppercase tracking-wide">{t('reasoning.quickStart')}</p>
+      <div className="flex flex-col gap-2 mb-6 w-full max-w-sm">
+        {prompts.map((prompt, i) => (
+          <button
+            key={i}
+            onClick={() => onQuickStart(prompt)}
+            className="text-left px-4 py-2.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-ai-accent)]/30 hover:text-[var(--color-text-primary)] hover:bg-[var(--color-ai-accent)]/4 transition-all duration-150 cursor-pointer"
+          >
+            <span className="text-[var(--color-ai-accent)] mr-2">→</span>{prompt}
+          </button>
         ))}
       </div>
 

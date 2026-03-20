@@ -188,6 +188,7 @@ export default function ArticleModal() {
     const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
     const qaBottomRef = useRef<HTMLDivElement>(null)
     const autoLoadedRef = useRef(false)
+    const autoGuestLoadedRef = useRef(false)
     const summaryLangRef = useRef(summaryLang) // always-current language for stale-result detection
     const dwellStartRef = useRef<number>(Date.now())
     const dwellReportedRef = useRef(false)
@@ -270,6 +271,7 @@ export default function ArticleModal() {
         setGuestSummary(null)
         setGuestSummaryError(false)
         autoLoadedRef.current = false
+        autoGuestLoadedRef.current = false
         const articleP = isAnon ? getPublicArticle(id) : getArticle(id)
         const anchorP = isAnon ? Promise.resolve([]) : getArticleAnchors(id).catch(() => [])
         Promise.all([articleP, anchorP]).then(([data, anchorData]) => {
@@ -315,6 +317,14 @@ export default function ArticleModal() {
             loadSummary('summary')
         }
     }, [article, summaryLang, isAnon, summaryLoading, prefsLoaded])
+
+    // Auto-trigger guest AI summary on article open — AI-first: no button click needed
+    useEffect(() => {
+        if (isAnon && article && !autoGuestLoadedRef.current && !guestSummary && !guestSummaryLoading && guestTrial.canUseSummary()) {
+            autoGuestLoadedRef.current = true
+            handleGuestSummary()
+        }
+    }, [article, isAnon])
 
     // Dwell tracking
     useEffect(() => {
@@ -650,22 +660,30 @@ export default function ArticleModal() {
                                             </div>
                                         )}
 
-                                        {/* Embedding blocked notice */}
+                                        {/* Reader mode notice — shown when embed blocked, soft and informative */}
                                         {iframeStatus === 'blocked' && (
-                                            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-xs text-[var(--color-text-tertiary)]">
-                                                <span>{t('modal.iframeBlocked')}</span>
-                                                <button onClick={() => startIframeLoad()} className="text-[var(--color-ai-accent)] hover:underline font-medium whitespace-nowrap">
-                                                    {t('modal.tryWebView')}
-                                                </button>
+                                            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/15 rounded-xl text-xs text-[var(--color-text-secondary)]">
+                                                <span className="flex items-center gap-1.5">
+                                                    <BookOpen className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0" />
+                                                    {t('modal.readerModeActive')}
+                                                </span>
+                                                <a
+                                                    href={article.canonical_url || article.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="text-[var(--color-ai-accent)] hover:underline font-medium whitespace-nowrap"
+                                                >
+                                                    {t('modal.openFullArticle')}
+                                                </a>
                                             </div>
                                         )}
 
-                                        {/* Inline-load blocked toast notification */}
+                                        {/* Auto-switched to reader mode toast */}
                                         {showBlockedNotice && (
-                                            <div className="flex items-start gap-2 px-3 py-2 bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 rounded-xl text-xs">
-                                                <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
+                                            <div className="flex items-start gap-2 px-3 py-2 bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/15 rounded-xl text-xs">
+                                                <BookOpen className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0 mt-0.5" />
                                                 <div className="flex-1 min-w-0">
-                                                    <p className="text-[var(--color-text-secondary)] font-medium">{t('modal.iframeBlockedNotice')}</p>
+                                                    <p className="text-[var(--color-text-secondary)] font-medium">{t('modal.readerModeSwitched')}</p>
                                                 </div>
                                                 <a
                                                     href={article.canonical_url || article.url}
@@ -796,24 +814,27 @@ export default function ArticleModal() {
                                                 {ANGLES.map(angle => {
                                                     const isLocked = isAnon && angle !== 'summary'
                                                     const isLoaded = !!summaries[angle]
+                                                    const isActive = activeAngle === angle
                                                     const Icon = ANGLE_ICONS[angle]
                                                     return (
                                                         <button key={angle}
-                                                            onClick={() => isLocked ? setGuestTrialModalVariant('angle_locked') : loadSummary(angle)}
-                                                            className={`relative flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg !text-xs font-medium transition-all min-w-0 ${isLocked
-                                                                ? 'text-[var(--color-text-tertiary)] opacity-60 cursor-pointer'
-                                                                : activeAngle === angle
-                                                                    ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                                                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]/50'
+                                                            onClick={() => isLocked ? setActiveAngle(angle) : loadSummary(angle)}
+                                                            className={`relative flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg !text-xs font-medium transition-all min-w-0 ${isActive
+                                                                ? isLocked
+                                                                    ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)]/60 shadow-sm cursor-pointer'
+                                                                    : 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                                                                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]/50 cursor-pointer'
                                                                 }`}
-                                                            aria-pressed={!isLocked && activeAngle === angle}
+                                                            aria-pressed={isActive}
                                                             title={isLocked ? t('guestTrial.angle_locked.title') : t(`article.summaryAngleDesc.${angle}`)}
                                                         >
-                                                            {isLocked
-                                                                ? <Lock className="w-3 h-3 shrink-0" />
-                                                                : <Icon className="w-3 h-3 shrink-0" />
-                                                            }
+                                                            <Icon className="w-3 h-3 shrink-0" />
                                                             <span className="truncate">{t(`article.${angle}`)}</span>
+                                                            {isLocked && (
+                                                                <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-center" aria-hidden="true">
+                                                                    <Lock className="w-1.5 h-1.5 text-[var(--color-text-tertiary)]" />
+                                                                </span>
+                                                            )}
                                                             {isLoaded && !isLocked && (
                                                                 <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--color-trust-high)]" aria-hidden="true" />
                                                             )}
@@ -863,8 +884,39 @@ export default function ArticleModal() {
                                                     </div>
                                                 ) : isAnon ? (
                                                     <div className="py-1">
-                                                        {/* Guest trial summary UI */}
-                                                        {guestSummaryLoading ? (
+                                                        {/* Locked angle — blurred teaser preview */}
+                                                        {activeAngle !== 'summary' ? (
+                                                            <div>
+                                                                <div
+                                                                    className="blur-sm select-none pointer-events-none text-sm leading-[1.7] text-[var(--color-text-primary)] overflow-hidden"
+                                                                    style={{
+                                                                        maxHeight: '6rem',
+                                                                        maskImage: 'linear-gradient(to bottom, black 30%, transparent 100%)',
+                                                                        WebkitMaskImage: 'linear-gradient(to bottom, black 30%, transparent 100%)',
+                                                                        fontFamily: 'var(--font-sans)',
+                                                                    }}
+                                                                    aria-hidden="true"
+                                                                >
+                                                                    {article.extractive_summary || 'This analysis examines the broader context, structural forces, and implications behind this story — examining what mainstream coverage often misses.'}
+                                                                </div>
+                                                                <div className="mt-4 text-center">
+                                                                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] mb-2">
+                                                                        <Lock className="w-2.5 h-2.5" />
+                                                                        {t(`article.${activeAngle}`)} {t('guestTrial.angle_locked.title')}
+                                                                    </div>
+                                                                    <p className="text-xs text-[var(--color-text-secondary)] mb-3 leading-relaxed">{t('guestTrial.angle_locked.body')}</p>
+                                                                    <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
+                                                                        {t('guestTrial.signUpFree')}
+                                                                    </Link>
+                                                                    <p className="mt-2 text-[10px] text-[var(--color-text-tertiary)]">
+                                                                        {t('guestTrial.alreadyHave')}{' '}
+                                                                        <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline">{t('nav.signin')}</Link>
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        ) : (
+                                                        /* Guest trial summary UI */
+                                                        guestSummaryLoading ? (
                                                             <div className="flex items-center gap-3 justify-center py-4">
                                                                 <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
                                                                 <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
@@ -933,7 +985,7 @@ export default function ArticleModal() {
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                        )}
+                                                        ))}
                                                     </div>
                                                 ) : summaryError ? (
                                                     <div className="text-center py-3">
@@ -987,13 +1039,29 @@ export default function ArticleModal() {
 
                                         {/* ── Q&A ── */}
                                         {isAnon ? (
-                                            <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4 text-center">
-                                                <div className="w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto mb-3">
-                                                    <MessageCircle className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" />
+                                            <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4">
+                                                {/* Header — same style as auth users */}
+                                                <div className="flex items-center gap-2 mb-3">
+                                                    <div className="w-6 h-6 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+                                                        <MessageCircle className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                                                    </div>
+                                                    <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('guestTrial.qa.title')}</span>
+                                                    <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
                                                 </div>
-                                                <p className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('guestTrial.qa.title')}</p>
-                                                <p className="text-xs text-[var(--color-text-secondary)] mb-4 leading-relaxed">{t('guestTrial.qa.body')}</p>
-                                                <Link to="/login" state={{ mode: 'register' }} onClick={() => { }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
+                                                {/* Demo question chips — show the value before asking for sign-up */}
+                                                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2">{t('guestTrial.qa.exampleLabel')}</p>
+                                                <div className="flex flex-wrap gap-1.5 mb-4">
+                                                    {([t('guestTrial.qa.demo1'), t('guestTrial.qa.demo2'), t('guestTrial.qa.demo3')] as string[]).map((q, i) => (
+                                                        <button
+                                                            key={i}
+                                                            onClick={() => setGuestTrialModalVariant('qa')}
+                                                            className="!text-xs px-2.5 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-text-secondary)] bg-[var(--color-surface)] hover:border-[var(--color-ai-accent)]/50 hover:text-[var(--color-ai-accent)] transition-colors text-left"
+                                                        >
+                                                            {q}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
                                                     {t('guestTrial.signUpFree')}
                                                 </Link>
                                                 <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">

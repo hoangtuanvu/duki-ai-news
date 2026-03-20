@@ -101,7 +101,7 @@ export default function TrendsPage() {
   const [articlesLoading, setArticlesLoading] = useState(false)
 
   const [summary, setSummary] = useState('')
-  const [summaryLoading, setSummaryLoading] = useState(false)
+  const [summaryLoading, setSummaryLoading] = useState(() => !!user)
   const [summaryStreaming, setSummaryStreaming] = useState(false)
 
   const [topicSummary, setTopicSummary] = useState('')
@@ -187,10 +187,12 @@ export default function TrendsPage() {
     const cached = getCached(cacheKey)
     if (cached) {
       setSummary(cached)
+      setSummaryLoading(false)
       return
     }
 
     if (preferStreaming) {
+      setSummaryLoading(false)
       setSummaryStreaming(true)
       setSummary('')
       let accumulated = ''
@@ -534,11 +536,10 @@ export default function TrendsPage() {
               <button
                 key={trend.id}
                 onClick={() => handleMobileChipTap(trend)}
-                className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full !text-[11px] font-medium border transition-all whitespace-nowrap touch-manipulation min-h-[32px] ${
-                  selectedTrend?.id === trend.id
+                className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full !text-[11px] font-medium border transition-all whitespace-nowrap touch-manipulation min-h-[32px] ${selectedTrend?.id === trend.id
                     ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/40 text-[var(--color-ai-accent)]'
                     : 'bg-[var(--color-surface-card)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-ai-accent)]/30 hover:text-[var(--color-ai-accent)]'
-                }`}
+                  }`}
               >
                 {idx < 3 && <Flame className="w-3 h-3 text-orange-500 shrink-0" />}
                 {translateTopic(trend.topic)}
@@ -602,7 +603,7 @@ export default function TrendsPage() {
 
               {/* ── AI Overall trend summary ────────────────────────────── */}
               {user ? (
-                !insufficientCredits && (summary || summaryLoading || summaryStreaming) && (
+                !insufficientCredits && (
                   <div className="mb-6 rounded-2xl border border-[var(--color-ai-accent)]/20 bg-gradient-to-br from-[var(--color-ai-accent)]/[0.04] to-[var(--color-surface-elevated)] overflow-hidden">
                     {/* Card header */}
                     <div className="px-4 pt-4 pb-3 flex items-center gap-2.5 border-b border-[var(--color-ai-accent)]/10">

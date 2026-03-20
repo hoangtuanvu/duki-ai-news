@@ -142,6 +142,9 @@ export default function DashboardPage() {
     const agentChart = fillWeekDays(data.agent.activity)
     const totalSkillUse = data.agent.skill_usage.reduce((s, u) => s + u.count, 0) || 1
     const weekTotal = readingChart.reduce((s, d) => s + d.value, 0)
+    const agentWeekTotal = agentChart.reduce((s, d) => s + d.value, 0)
+    const hasReadingActivity = weekTotal > 0
+    const hasAgentActivity = agentWeekTotal > 0
 
     return (
         <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)] px-4 sm:px-6 py-6">
@@ -163,7 +166,7 @@ export default function DashboardPage() {
                             <p className="text-sm text-[var(--color-text-secondary)] mt-1">{t('dashboard.subtitle')}</p>
                         </div>
                         <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/15 text-sm font-medium text-[var(--color-ai-accent)]">
+                            <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/15 text-sm font-medium text-[var(--color-ai-accent)]" title={t('dashboard.creditsTooltip')}>
                                 <Zap className="w-4 h-4" />
                                 <span>{data.credits_remaining} {t('dashboard.credits')}</span>
                             </div>
@@ -171,47 +174,71 @@ export default function DashboardPage() {
                     </div>
                 </div>
 
-                {/* Stats cards row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {/* Stats cards row — hide zero-value agent cards for new users */}
+                <div className={`grid gap-3 ${data.agent.total_conversations > 0 || data.agent.total_messages > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
                     <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.articlesRead')} value={data.reading.total_read} accent="blue" change={data.reading.read_this_month > 0 ? `+${data.reading.read_this_month} ${t('dashboard.thisMonth')}` : undefined} />
                     <StatCard icon={<BookOpen className="w-4 h-4" />} label={t('dashboard.thisWeek')} value={data.reading.read_this_week} accent="green" change={weekTotal > 0 ? `${weekTotal} ${t('dashboard.last7Days')}` : undefined} />
-                    <StatCard icon={<MessageSquare className="w-4 h-4" />} label={t('dashboard.conversations')} value={data.agent.total_conversations} accent="purple" />
-                    <StatCard icon={<Bot className="w-4 h-4" />} label={t('dashboard.aiQuestions')} value={data.agent.total_messages} accent="orange" />
+                    {(data.agent.total_conversations > 0 || data.agent.total_messages > 0) && (
+                        <>
+                            <StatCard icon={<MessageSquare className="w-4 h-4" />} label={t('dashboard.conversations')} value={data.agent.total_conversations} accent="purple" />
+                            <StatCard icon={<Bot className="w-4 h-4" />} label={t('dashboard.aiQuestions')} value={data.agent.total_messages} accent="orange" />
+                        </>
+                    )}
                 </div>
 
-                {/* Charts row */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Charts row — only show charts with data; replace empty chart with onboarding prompt */}
+                <div className={`grid grid-cols-1 ${hasReadingActivity && hasAgentActivity ? 'md:grid-cols-2' : ''} gap-4`}>
                     {/* Reading Activity */}
-                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                                <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                                    <BookOpen className="w-3.5 h-3.5 text-blue-500" />
-                                </div>
-                                {t('dashboard.readingActivity')}
-                            </h3>
-                            <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{weekTotal} {t('dashboard.total')}</span>
+                    {hasReadingActivity ? (
+                        <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                                    <div className="w-7 h-7 rounded-lg bg-blue-500/10 flex items-center justify-center">
+                                        <BookOpen className="w-3.5 h-3.5 text-blue-500" />
+                                    </div>
+                                    {t('dashboard.readingActivity')}
+                                </h3>
+                                <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{weekTotal} {t('dashboard.total')}</span>
+                            </div>
+                            <div className="h-28">
+                                <BarChartSimple data={readingChart} color="#3b82f6" />
+                            </div>
                         </div>
-                        <div className="h-28">
-                            <BarChartSimple data={readingChart} color="#3b82f6" />
+                    ) : (
+                        <div className="rounded-2xl border border-[var(--color-border)]/60 border-dashed bg-[var(--color-surface-card)] p-6 flex flex-col items-center justify-center text-center" style={{ boxShadow: 'var(--shadow-card)' }}>
+                            <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center mb-3">
+                                <BookOpen className="w-5 h-5 text-blue-500" />
+                            </div>
+                            <p className="text-sm font-medium text-[var(--color-text-primary)]">{t('dashboard.readingActivity')}</p>
+                            <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('dashboard.startReadingPrompt')}</p>
                         </div>
-                    </div>
+                    )}
 
                     {/* Agent Activity */}
-                    <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
-                                <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                                    <Bot className="w-3.5 h-3.5 text-purple-500" />
-                                </div>
-                                {t('dashboard.agentActivity')}
-                            </h3>
-                            <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{agentChart.reduce((s, d) => s + d.value, 0)} {t('dashboard.total')}</span>
+                    {hasAgentActivity ? (
+                        <div className="rounded-2xl border border-[var(--color-border)]/60 bg-[var(--color-surface-card)] p-5" style={{ boxShadow: 'var(--shadow-card)' }}>
+                            <div className="flex items-center justify-between mb-4">
+                                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] flex items-center gap-2">
+                                    <div className="w-7 h-7 rounded-lg bg-purple-500/10 flex items-center justify-center">
+                                        <Bot className="w-3.5 h-3.5 text-purple-500" />
+                                    </div>
+                                    {t('dashboard.agentActivity')}
+                                </h3>
+                                <span className="text-xs text-[var(--color-text-tertiary)] tabular-nums">{agentWeekTotal} {t('dashboard.total')}</span>
+                            </div>
+                            <div className="h-28">
+                                <BarChartSimple data={agentChart} color="#a855f7" />
+                            </div>
                         </div>
-                        <div className="h-28">
-                            <BarChartSimple data={agentChart} color="#a855f7" />
+                    ) : (
+                        <div className="rounded-2xl border border-[var(--color-border)]/60 border-dashed bg-[var(--color-surface-card)] p-6 flex flex-col items-center justify-center text-center" style={{ boxShadow: 'var(--shadow-card)' }}>
+                            <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center mb-3">
+                                <Bot className="w-5 h-5 text-purple-500" />
+                            </div>
+                            <p className="text-sm font-medium text-[var(--color-text-primary)]">{t('dashboard.agentActivity')}</p>
+                            <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('dashboard.startAgentPrompt')}</p>
                         </div>
-                    </div>
+                    )}
                 </div>
 
                 {/* Bottom row */}

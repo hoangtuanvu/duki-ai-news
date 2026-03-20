@@ -92,6 +92,7 @@ export default function SourcesPage() {
   const [sources, setSources] = useState<Source[]>([])
   const [loadingSources, setLoadingSources] = useState(true)
   const [activeTab, setActiveTab] = useState<SourceTab>('all')
+  const [mainTab, setMainTab] = useState<'my-sources' | 'discover'>('my-sources')
   const [limitStatus, setLimitStatus] = useState<SourceLimitStatus | null>(null)
 
   const [showAdd, setShowAdd] = useState(false)
@@ -122,6 +123,7 @@ export default function SourcesPage() {
     try {
       const data = await getSources()
       setSources(data)
+      if (data.length === 0) setMainTab('discover')
     } catch (err: any) {
       setError(err.message)
     } finally {
@@ -322,6 +324,11 @@ export default function SourcesPage() {
       ? sources.filter((s) => s.is_subscribed && !s.is_owner)
       : sources
 
+  const followedUrls = new Set(sources.map((s) => s.url?.trim().toLowerCase()))
+  const filteredDiscoverItems = discoverItems.filter(
+    (item) => !followedUrls.has(item.url?.trim().toLowerCase())
+  )
+
   return (
     <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
@@ -346,13 +353,6 @@ export default function SourcesPage() {
               </div>
             )}
           </div>
-          <button
-            onClick={() => setShowAdd(!showAdd)}
-            disabled={isAtLimit}
-            className="ml-4 inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
-          >
-            <Plus className="w-4 h-4" /> {t('sources.add')}
-          </button>
         </div>
 
         {/* Page description */}
@@ -386,6 +386,42 @@ export default function SourcesPage() {
             <button onClick={() => setError('')} className="ml-auto p-0.5 hover:opacity-70"><X className="w-3.5 h-3.5" /></button>
           </div>
         )}
+
+        {/* Main tab switcher — My Sources | Discover */}
+        <div className="flex items-center gap-1 mb-6 bg-[var(--color-surface)] rounded-xl p-1">
+          <button
+            onClick={() => setMainTab('my-sources')}
+            className={`flex-1 text-sm font-medium py-2 px-4 rounded-lg transition-colors ${mainTab === 'my-sources'
+              ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-sm'
+              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+            }`}
+          >
+            {t('sources.mySourcesTab')}
+          </button>
+          <button
+            onClick={() => setMainTab('discover')}
+            className={`flex-1 text-sm font-medium py-2 px-4 rounded-lg transition-colors ${mainTab === 'discover'
+              ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-sm'
+              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+            }`}
+          >
+            {t('sources.discoverTab')}
+            {filteredDiscoverItems.length > 0 && <span className="ml-1.5 px-1.5 py-0.5 text-[10px] font-semibold bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)] rounded-full">{filteredDiscoverItems.length}</span>}
+          </button>
+        </div>
+
+        {/* ── MY SOURCES TAB ────────────────────────────────────── */}
+        {mainTab === 'my-sources' && (<>
+        {/* Add button */}
+        <div className="flex justify-end mb-4">
+          <button
+            onClick={() => setShowAdd(!showAdd)}
+            disabled={isAtLimit}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+          >
+            <Plus className="w-4 h-4" /> {t('sources.add')}
+          </button>
+        </div>
 
         {/* Add source form */}
         {showAdd && !isAtLimit && (
@@ -448,9 +484,12 @@ export default function SourcesPage() {
           </div>
         )}
 
+        </>)} {/* End My Sources tab */}
 
-        {/* Suggested for You — unified discover section */}
-        {discoverItems.length > 0 && (
+        {/* ── DISCOVER TAB ── */}
+        {mainTab === 'discover' && (
+          <div>
+          {filteredDiscoverItems.length > 0 ? (
           <div className="mb-8">
             <div className="flex items-center gap-2 mb-1">
               <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
@@ -469,7 +508,7 @@ export default function SourcesPage() {
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {discoverItems.map((item) => {
+              {filteredDiscoverItems.map((item) => {
                 const isAdding = addingDiscover.has(item.id)
                 const accentColor = item._kind === 'network' ? 'var(--color-ai-accent)' : 'var(--color-trust-high)'
                 return (
@@ -540,10 +579,20 @@ export default function SourcesPage() {
               })}
             </div>
           </div>
-        )}
+          ) : (
+            <div className="text-center py-20">
+              <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
+                <Sparkles className="w-8 h-8 text-[var(--color-ai-accent)]" />
+              </div>
+              <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('sources.suggestedForYou')}</h3>
+              <p className="text-sm text-[var(--color-text-tertiary)] max-w-xs mx-auto">{t('sources.suggestedForYouDesc')}</p>
+            </div>
+          )}
+          </div>
+        )} {/* End Discover tab */}
 
-        {/* Tab bar */}
-        {sources.length > 0 && (
+        {/* Sub-tab bar (My Sources tab) */}
+        {mainTab === 'my-sources' && sources.length > 0 && (
           <div className="flex items-center gap-1 mb-4 bg-[var(--color-surface)] rounded-xl p-1">
             {([
               ['all', t('sources.allTab'), sources.length],
@@ -564,8 +613,8 @@ export default function SourcesPage() {
           </div>
         )}
 
-        {/* Sources list */}
-        {loadingSources ? (
+        {/* Sources list (My Sources tab) */}
+        {mainTab === 'my-sources' && (loadingSources ? (
           <div className="space-y-3" aria-busy="true">
             {[1, 2, 3].map((i) => (
               <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 animate-pulse">
@@ -751,7 +800,7 @@ export default function SourcesPage() {
               </div>
             ))}
           </div>
-        )}
+        ))}
       </div>
     </div>
   )

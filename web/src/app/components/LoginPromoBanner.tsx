@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { X, Sparkles, Cloud, Shield, Bell } from 'lucide-react'
+import { X, Sparkles, Globe, Shield, Bell } from 'lucide-react'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import { useTranslation } from 'react-i18next'
 
@@ -37,7 +37,7 @@ export default function LoginPromoBanner() {
                             {t('loginPromo.aiSummaries')}
                         </span>
                         <span className="flex items-center gap-1">
-                            <Cloud className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                            <Globe className="w-3 h-3 text-[var(--color-ai-accent)]" />
                             {t('loginPromo.crossDevice')}
                         </span>
                         <span className="flex items-center gap-1">

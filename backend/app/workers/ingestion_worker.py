@@ -144,6 +144,7 @@ async def _send_daily_digest():
                     else True
                 )
                 if not digest_enabled:
+                    logger.debug("Digest disabled for %s — skipping", user.email)
                     continue
 
                 # Check if current UTC hour matches the user's preferred digest hour
@@ -153,6 +154,10 @@ async def _send_daily_digest():
                     else 7
                 )
                 if now_utc.hour != preferred_hour:
+                    logger.debug(
+                        "Digest skipped for %s: now=%d UTC, preferred=%d UTC",
+                        user.email, now_utc.hour, preferred_hour,
+                    )
                     continue
 
                 # Get article IDs this user has already seen
@@ -181,6 +186,7 @@ async def _send_daily_digest():
                 rows = result.all()
 
                 if not rows:
+                    logger.debug("No unseen articles in last 24h for %s — skipping digest", user.email)
                     continue
 
                 articles = [

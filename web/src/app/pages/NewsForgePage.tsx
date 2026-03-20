@@ -832,8 +832,18 @@ export default function NewsForgePage() {
                 >
                   <PenTool className="w-8 h-8 text-[var(--color-ai-accent)] opacity-60" />
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-2">{t('newsforge.noActive')}</h3>
-                <p className="text-xs text-[var(--color-text-tertiary)] leading-relaxed">{t('newsforge.noActiveDesc')}</p>
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('newsforge.noActive')}</h3>
+                <p className="text-xs text-[var(--color-text-tertiary)] leading-relaxed mb-3">{t('newsforge.noActiveDesc')}</p>
+                <p className="text-[11px] text-[var(--color-ai-accent)] font-medium mb-5">{t('newsforge.persona')}</p>
+                {/* Example output preview */}
+                <div className="w-full text-left bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-3 opacity-60 pointer-events-none select-none">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
+                    <span className="text-[10px] font-semibold text-[var(--color-ai-accent)] uppercase tracking-wide">AI Draft Preview</span>
+                  </div>
+                  <p className="text-xs font-semibold text-[var(--color-text-primary)] mb-1 line-clamp-1">Vietnam's EV Market Accelerates in Q1 2025</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] line-clamp-3 leading-relaxed">Electric vehicle registrations in Vietnam surged 43% year-on-year in Q1 2025, driven by local manufacturer VinFast and favorable government incentives. Analysts cite improved charging infrastructure and falling battery costs as key tailwinds…</p>
+                </div>
               </div>
             )}
           </div>

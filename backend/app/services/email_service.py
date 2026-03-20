@@ -222,6 +222,8 @@ def _send_email(to: str, subject: str, html_content: str) -> None:
             return
         except ImportError:
             logger.warning("google packages not installed; falling back to SMTP")
+        except Exception as gmail_err:
+            logger.warning("Gmail API failed (%s); falling back to SMTP", gmail_err)
     if settings.SMTP_HOST:
         _send_via_smtp(to, subject, html_content)
     else:
@@ -752,8 +754,9 @@ async def send_weekly_reading_report_email(
         for t in top_topics[:5]
     )
 
+    _youre_on = _text(lang, "You're on a", "Bạn đang có")
     streak_line = (
-        f"<p>{_text(lang, "You're on a", 'Bạn đang có')} <span class='highlight'>{current_streak}-{_text(lang, 'day streak', 'ngày liên tiếp')}</span> - {_text(lang, 'keep it up!', 'tiếp tục nhé!')}</p>"
+        f"<p>{_youre_on} <span class='highlight'>{current_streak}-{_text(lang, 'day streak', 'ngày liên tiếp')}</span> - {_text(lang, 'keep it up!', 'tiếp tục nhé!')}</p>"
         if current_streak >= 2
         else ""
     )

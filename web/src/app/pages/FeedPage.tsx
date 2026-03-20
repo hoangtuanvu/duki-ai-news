@@ -9,8 +9,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import TopicFilterBar from '../components/TopicFilterBar'
 import LoginPromoBanner from '../components/LoginPromoBanner'
-import DailyGoalWidget from '../components/DailyGoalWidget'
-import QuickReactions from '../components/QuickReactions'
+import MorningBrief from '../components/MorningBrief'
 import HighlightedText from '../components/HighlightedText'
 import GuestTrialModal, { type GuestTrialVariant } from '../components/GuestTrialModal'
 import {
@@ -993,330 +992,330 @@ export default function FeedPage() {
               </button>
             </div>
 
-          {angleArticle ? (
-            analyzedHistory.some(e => e.id === angleArticle.id) ? (
-              /* Multi-angle analysis panel */
-              <div className="p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Columns3 className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                    <span className="text-[10px] font-bold text-[var(--color-ai-accent)] uppercase tracking-wider">
-                      {selectedTopic
-                        ? `${t('feed.topicAnalysis')} · ${t(`topic.${selectedTopic}`, { defaultValue: selectedTopic })}`
-                        : t('feed.multiAngleAnalysis')}
-                    </span>
-                  </div>
-                  {!selectedTopic && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={handleShareAnalysis}
-                        disabled={!angleSummary || angleSummaryStreaming}
-                        title={t('feed.shareAnalysis')}
-                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => angleArticle && loadAngleSummary(angleArticle.id, selectedAngle, true)}
-                        disabled={angleSummaryStreaming}
-                        title={t('feed.reanalyze')}
-                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${angleSummaryStreaming ? 'animate-spin' : ''}`} />
-                      </button>
-                      <button
-                        onClick={() => { setAngleArticle(null); setAngleSummary(''); }}
-                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+            {angleArticle ? (
+              analyzedHistory.some(e => e.id === angleArticle.id) ? (
+                /* Multi-angle analysis panel */
+                <div className="p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <Columns3 className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                      <span className="text-[10px] font-bold text-[var(--color-ai-accent)] uppercase tracking-wider">
+                        {selectedTopic
+                          ? `${t('feed.topicAnalysis')} · ${t(`topic.${selectedTopic}`, { defaultValue: selectedTopic })}`
+                          : t('feed.multiAngleAnalysis')}
+                      </span>
                     </div>
-                  )}
-                </div>
+                    {!selectedTopic && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={handleShareAnalysis}
+                          disabled={!angleSummary || angleSummaryStreaming}
+                          title={t('feed.shareAnalysis')}
+                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => angleArticle && loadAngleSummary(angleArticle.id, selectedAngle, true)}
+                          disabled={angleSummaryStreaming}
+                          title={t('feed.reanalyze')}
+                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${angleSummaryStreaming ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          onClick={() => { setAngleArticle(null); setAngleSummary(''); }}
+                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
-                {/* Article header */}
-                <div className="mb-3 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
-                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-snug mb-1.5">
-                    {angleArticle.title}
-                  </h3>
-                  <p className="text-[11px] text-[var(--color-text-secondary)]">
-                    {angleArticle.source_name}
-                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
-                  </p>
-                  {angleArticle.trust_score != null && (
-                    <div className="mt-2">
-                      <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1">
-                        {t('feed.sourceTrustScore')}
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-1.5 rounded-full bg-[var(--color-border)] overflow-hidden">
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${Math.round(angleArticle.trust_score * 100)}%`,
-                              backgroundColor: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)',
-                            }}
-                          />
+                  {/* Article header */}
+                  <div className="mb-3 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
+                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-snug mb-1.5">
+                      {angleArticle.title}
+                    </h3>
+                    <p className="text-[11px] text-[var(--color-text-secondary)]">
+                      {angleArticle.source_name}
+                      {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
+                    </p>
+                    {angleArticle.trust_score != null && (
+                      <div className="mt-2">
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1">
+                          {t('feed.sourceTrustScore')}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-[var(--color-border)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${Math.round(angleArticle.trust_score * 100)}%`,
+                                backgroundColor: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)',
+                              }}
+                            />
+                          </div>
+                          <span className="text-xs font-bold" style={{ color: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)' }}>
+                            {Math.round(angleArticle.trust_score * 100)}%
+                          </span>
                         </div>
-                        <span className="text-xs font-bold" style={{ color: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)' }}>
-                          {Math.round(angleArticle.trust_score * 100)}%
-                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Angle tabs */}
+                  <div className="flex gap-1 p-1 rounded-lg bg-[var(--color-surface)] mb-3">
+                    {(['summary', 'context', 'implications', 'counterpoint'] as const).map(angle => (
+                      (angleArticle.angles_available.length === 0 || angleArticle.angles_available.includes(angle)) && (
+                        <button
+                          key={angle}
+                          onClick={() => {
+                            setSelectedAngle(angle)
+                            loadAngleSummary(angleArticle.id, angle)
+                          }}
+                          className={`flex-1 py-1.5 rounded-md !text-[12px] font-semibold transition-all min-w-0 truncate ${selectedAngle === angle
+                            ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
+                            : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                            }`}
+                        >
+                          {t(`feed.angle.${angle}`)}
+                        </button>
+                      )
+                    ))}
+                  </div>
+
+                  {/* Angle content */}
+                  <div className="text-sm text-[var(--color-text-primary)] leading-relaxed">
+                    {angleSummaryStreaming && !angleSummary ? (
+                      <div className="space-y-2 animate-pulse">
+                        <div className="h-3 bg-[var(--color-border)] rounded w-full" />
+                        <div className="h-3 bg-[var(--color-border)] rounded w-5/6" />
+                        <div className="h-3 bg-[var(--color-border)] rounded w-4/6" />
+                      </div>
+                    ) : (
+                      <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_a]:text-[var(--color-ai-accent)] [&_strong]:text-[var(--color-text-primary)] [&_li]:my-0.5 [&_ul]:my-1 [&_ol]:my-1">
+                        <Markdown remarkPlugins={[remarkGfm]}>{angleSummary || ''}</Markdown>
+                        {angleSummaryStreaming && (
+                          <span className="inline-block w-0.5 h-3.5 bg-[var(--color-ai-accent)] ml-0.5 animate-pulse align-text-bottom" />
+                        )}
+                      </div>
+                    )}
+                    {!angleSummary && !angleSummaryStreaming && !user && (
+                      <p className="text-xs text-[var(--color-text-tertiary)] italic">{t('trends.loginRequired')}</p>
+                    )}
+                  </div>
+
+                  {/* Link to full article */}
+                  <Link
+                    to={`/article/${angleArticle.id}`}
+                    state={{ backgroundLocation: location }}
+                    className="mt-4 flex items-center gap-1.5 text-xs font-medium text-[var(--color-ai-accent)] hover:underline"
+                    onClick={() => handleMarkSeen(angleArticle.id)}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    {t('article.readFull', { defaultValue: 'Read full article' })}
+                  </Link>
+
+                  {/* Related articles */}
+                  {(() => {
+                    // Prefer API-fetched related articles stored with the analyzed entry
+                    const historyEntry = analyzedHistory.find(e => e.id === angleArticle.id)
+                    const storedRelated = historyEntry?.related
+                    const feedRelated = (searchResults ?? articles)
+                      .filter(a => a.id !== angleArticle.id && a.topics?.some(t2 => angleArticle.topics?.includes(t2)))
+                      .slice(0, 5)
+                      .map(a => ({ id: a.id, title: a.title, source_name: a.source_name, thumbnail_url: a.thumbnail_url ?? null, published_at: a.published_at, url: a.url ?? null }))
+                    const related = (storedRelated && storedRelated.length > 0) ? storedRelated : feedRelated
+                    if (related.length === 0) return null
+                    return (
+                      <div className="mt-4 pt-4 border-t border-[var(--color-border)]/60">
+                        <h4 className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider mb-2.5">
+                          {t('trends.relatedArticles')}
+                        </h4>
+                        <div className="space-y-2">
+                          {related.map(ra => (
+                            <Link
+                              key={ra.id}
+                              to={`/article/${ra.id}`}
+                              state={{ backgroundLocation: location, articleUrl: ra.url, articleTitle: ra.title }}
+                              className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group"
+                            >
+                              {ra.thumbnail_url && (
+                                <img src={ra.thumbnail_url} alt="" className="w-12 h-9 rounded-lg object-cover shrink-0" />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
+                                  {ra.title}
+                                </p>
+                                <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
+                                  {ra.source_name}
+                                  {ra.published_at && <> · {timeAgo(ra.published_at, t)}</>}
+                                </p>
+                              </div>
+                              <ExternalLink className="w-3 h-3 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] shrink-0 mt-0.5 transition-colors" />
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </div>
+              ) : (
+                /* Not yet analyzed: prompt user to click Analyze */
+                <div className="p-4">
+                  {/* Article header */}
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[10px] font-bold text-[var(--color-ai-accent)] uppercase tracking-wider flex items-center gap-1.5">
+                      <Columns3 className="w-3.5 h-3.5" />
+                      {t('feed.multiAngleAnalysis')}
+                    </span>
+                    <button
+                      onClick={() => setAngleArticle(null)}
+                      className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="mb-4 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
+                    <h3 className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-snug mb-1">
+                      {angleArticle.title}
+                    </h3>
+                    <p className="text-[11px] text-[var(--color-text-secondary)]">
+                      {angleArticle.source_name}
+                      {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
+                    </p>
+                  </div>
+                  {/* How-to prompt */}
+                  <div className="flex flex-col items-center text-center gap-3 py-2">
+                    <div className="w-11 h-11 rounded-2xl bg-[var(--color-ai-accent)]/10 border border-[var(--color-ai-accent)]/20 flex items-center justify-center">
+                      <Columns3 className="w-5 h-5 text-[var(--color-ai-accent)]" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-[var(--color-text-primary)]">{t('feed.notAnalyzedYet')}</h4>
+                      <p className="text-xs text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[180px] mx-auto">{t('feed.analyzeFeatureDesc')}</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 w-full text-left">
+                      <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.summary')}</div>
+                      <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.context')}</div>
+                      <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.implications')}</div>
+                      <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.counterpoint')}</div>
+                    </div>
+                    {user ? (
+                      <button
+                        onClick={() => {
+                          loadAngleSummary(angleArticle.id, 'summary')
+                          markAnalyzeUsed()
+                          addToAnalyzedHistory(angleArticle)
+                        }}
+                        className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-indigo-500 text-white text-sm font-semibold shadow-sm hover:shadow-md hover:opacity-90 transition-all"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        {t('feed.analyzeNow')}
+                      </button>
+                    ) : (
+                      <p className="text-xs text-[var(--color-text-tertiary)] italic">{t('trends.loginRequired')}</p>
+                    )}
+                    <p className="text-[11px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.analyzeClickHint')}</p>
+                  </div>
+                </div>
+              )
+            ) : (
+              /* Default: Smart Digest + Daily Goal */
+              <div className="p-4 space-y-4">
+
+                {/* Feature showcase — Multi-angle Analysis discovery */}
+                {!selectedTopic && !angleArticle && (
+                  <div className="p-1">
+                    <div className="flex flex-col items-center text-center mb-4 pt-2">
+                      <div className="w-12 h-12 rounded-2xl bg-[var(--color-ai-accent)]/10 border border-[var(--color-ai-accent)]/20 flex items-center justify-center mb-3">
+                        <Columns3 className="w-5 h-5 text-[var(--color-ai-accent)]" />
+                      </div>
+                      <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{t('feed.multiAngleAnalysis')}</h3>
+                      <p className="text-xs text-[var(--color-text-secondary)] mt-1 max-w-[200px] leading-relaxed">{t('feed.analyzeFeatureDesc')}</p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 mb-3">
+                      <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                        <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
+                          <BookOpen className="w-3.5 h-3.5" />
+                          <span className="text-[10px] font-bold">{t('feed.angle.summary')}</span>
+                        </div>
+                        <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.summary.desc')}</p>
+                      </div>
+                      <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                        <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
+                          <Newspaper className="w-3.5 h-3.5" />
+                          <span className="text-[10px] font-bold">{t('feed.angle.context')}</span>
+                        </div>
+                        <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.context.desc')}</p>
+                      </div>
+                      <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                        <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
+                          <TrendingUp className="w-3.5 h-3.5" />
+                          <span className="text-[10px] font-bold">{t('feed.angle.implications')}</span>
+                        </div>
+                        <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.implications.desc')}</p>
+                      </div>
+                      <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
+                        <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
+                          <Shield className="w-3.5 h-3.5" />
+                          <span className="text-[10px] font-bold">{t('feed.angle.counterpoint')}</span>
+                        </div>
+                        <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.counterpoint.desc')}</p>
                       </div>
                     </div>
-                  )}
-                </div>
-
-                {/* Angle tabs */}
-                <div className="flex gap-1 p-1 rounded-lg bg-[var(--color-surface)] mb-3">
-                  {(['summary', 'context', 'implications', 'counterpoint'] as const).map(angle => (
-                    (angleArticle.angles_available.length === 0 || angleArticle.angles_available.includes(angle)) && (
-                      <button
-                        key={angle}
-                        onClick={() => {
-                          setSelectedAngle(angle)
-                          loadAngleSummary(angleArticle.id, angle)
-                        }}
-                        className={`flex-1 py-1.5 rounded-md !text-[12px] font-semibold transition-all min-w-0 truncate ${selectedAngle === angle
-                          ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
-                          : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                          }`}
-                      >
-                        {t(`feed.angle.${angle}`)}
-                      </button>
-                    )
-                  ))}
-                </div>
-
-                {/* Angle content */}
-                <div className="text-sm text-[var(--color-text-primary)] leading-relaxed">
-                  {angleSummaryStreaming && !angleSummary ? (
-                    <div className="space-y-2 animate-pulse">
-                      <div className="h-3 bg-[var(--color-border)] rounded w-full" />
-                      <div className="h-3 bg-[var(--color-border)] rounded w-5/6" />
-                      <div className="h-3 bg-[var(--color-border)] rounded w-4/6" />
+                    <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--color-ai-accent)]/5 border border-[var(--color-ai-accent)]/20">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0" />
+                      <p className="text-xs text-[var(--color-text-secondary)] flex-1 leading-relaxed">{t('feed.analyzeClickHint')}</p>
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0 animate-bounce" />
                     </div>
-                  ) : (
-                    <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_a]:text-[var(--color-ai-accent)] [&_strong]:text-[var(--color-text-primary)] [&_li]:my-0.5 [&_ul]:my-1 [&_ol]:my-1">
-                      <Markdown remarkPlugins={[remarkGfm]}>{angleSummary || ''}</Markdown>
-                      {angleSummaryStreaming && (
-                        <span className="inline-block w-0.5 h-3.5 bg-[var(--color-ai-accent)] ml-0.5 animate-pulse align-text-bottom" />
-                      )}
-                    </div>
-                  )}
-                  {!angleSummary && !angleSummaryStreaming && !user && (
-                    <p className="text-xs text-[var(--color-text-tertiary)] italic">{t('trends.loginRequired')}</p>
-                  )}
-                </div>
+                  </div>
+                )}
 
-                {/* Link to full article */}
-                <Link
-                  to={`/article/${angleArticle.id}`}
-                  state={{ backgroundLocation: location }}
-                  className="mt-4 flex items-center gap-1.5 text-xs font-medium text-[var(--color-ai-accent)] hover:underline"
-                  onClick={() => handleMarkSeen(angleArticle.id)}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  {t('article.readFull', { defaultValue: 'Read full article' })}
-                </Link>
-
-                {/* Related articles */}
-                {(() => {
-                  // Prefer API-fetched related articles stored with the analyzed entry
-                  const historyEntry = analyzedHistory.find(e => e.id === angleArticle.id)
-                  const storedRelated = historyEntry?.related
-                  const feedRelated = (searchResults ?? articles)
-                    .filter(a => a.id !== angleArticle.id && a.topics?.some(t2 => angleArticle.topics?.includes(t2)))
-                    .slice(0, 5)
-                    .map(a => ({ id: a.id, title: a.title, source_name: a.source_name, thumbnail_url: a.thumbnail_url ?? null, published_at: a.published_at, url: a.url ?? null }))
-                  const related = (storedRelated && storedRelated.length > 0) ? storedRelated : feedRelated
-                  if (related.length === 0) return null
-                  return (
-                    <div className="mt-4 pt-4 border-t border-[var(--color-border)]/60">
-                      <h4 className="text-[10px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wider mb-2.5">
-                        {t('trends.relatedArticles')}
-                      </h4>
-                      <div className="space-y-2">
-                        {related.map(ra => (
-                          <Link
-                            key={ra.id}
-                            to={`/article/${ra.id}`}
-                            state={{ backgroundLocation: location, articleUrl: ra.url, articleTitle: ra.title }}
-                            className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group"
-                          >
-                            {ra.thumbnail_url && (
-                              <img src={ra.thumbnail_url} alt="" className="w-12 h-9 rounded-lg object-cover shrink-0" />
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
-                                {ra.title}
-                              </p>
-                              <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">
-                                {ra.source_name}
-                                {ra.published_at && <> · {timeAgo(ra.published_at, t)}</>}
-                              </p>
+                {/* Smart Digest — personalized top picks (auth only) */}
+                {!isAnon && digestArticles.length > 0 && (
+                  <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
+                    <button
+                      onClick={() => setShowDigest(!showDigest)}
+                      className="w-full flex items-center justify-between px-5 py-3 text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                        <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.smartDigest')}</span>
+                        <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">{t('feed.topPicks', { count: digestArticles.length })}</span>
+                      </div>
+                      {showDigest ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
+                    </button>
+                    {showDigest && (
+                      <div className="px-4 pb-4 space-y-2">
+                        {digestArticles.map((article) => (
+                          <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
+                            <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
+                              {article.thumbnail_url ? (
+                                <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  <Image className="w-4 h-4 text-[var(--color-border)]" />
+                                </div>
+                              )}
                             </div>
-                            <ExternalLink className="w-3 h-3 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] shrink-0 mt-0.5 transition-colors" />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
+                              <p className="text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] line-clamp-2 leading-snug">{article.title}</p>
+                              {article.recommendation_reasons.length > 0 && (
+                                <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{article.recommendation_reasons[0]}</p>
+                              )}
+                            </div>
                           </Link>
                         ))}
                       </div>
-                    </div>
-                  )
-                })()}
+                    )}
+                  </div>
+                )}
+
               </div>
-            ) : (
-              /* Not yet analyzed: prompt user to click Analyze */
-              <div className="p-4">
-                {/* Article header */}
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-[10px] font-bold text-[var(--color-ai-accent)] uppercase tracking-wider flex items-center gap-1.5">
-                    <Columns3 className="w-3.5 h-3.5" />
-                    {t('feed.multiAngleAnalysis')}
-                  </span>
-                  <button
-                    onClick={() => setAngleArticle(null)}
-                    className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="mb-4 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
-                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] line-clamp-2 leading-snug mb-1">
-                    {angleArticle.title}
-                  </h3>
-                  <p className="text-[11px] text-[var(--color-text-secondary)]">
-                    {angleArticle.source_name}
-                    {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
-                  </p>
-                </div>
-                {/* How-to prompt */}
-                <div className="flex flex-col items-center text-center gap-3 py-2">
-                  <div className="w-11 h-11 rounded-2xl bg-[var(--color-ai-accent)]/10 border border-[var(--color-ai-accent)]/20 flex items-center justify-center">
-                    <Columns3 className="w-5 h-5 text-[var(--color-ai-accent)]" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-[var(--color-text-primary)]">{t('feed.notAnalyzedYet')}</h4>
-                    <p className="text-xs text-[var(--color-text-secondary)] mt-1 leading-relaxed max-w-[180px] mx-auto">{t('feed.analyzeFeatureDesc')}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1 w-full text-left">
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.summary')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.context')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.implications')}</div>
-                    <div className="p-2 rounded-lg text-[10px] font-semibold text-[var(--color-text-secondary)] bg-[var(--color-surface-elevated)] border border-[var(--color-border)]">{t('feed.angle.counterpoint')}</div>
-                  </div>
-                  {user ? (
-                    <button
-                      onClick={() => {
-                        loadAngleSummary(angleArticle.id, 'summary')
-                        markAnalyzeUsed()
-                        addToAnalyzedHistory(angleArticle)
-                      }}
-                      className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-indigo-500 text-white text-sm font-semibold shadow-sm hover:shadow-md hover:opacity-90 transition-all"
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      {t('feed.analyzeNow')}
-                    </button>
-                  ) : (
-                    <p className="text-xs text-[var(--color-text-tertiary)] italic">{t('trends.loginRequired')}</p>
-                  )}
-                  <p className="text-[11px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.analyzeClickHint')}</p>
-                </div>
-              </div>
-            )
-          ) : (
-            /* Default: Smart Digest + Daily Goal */
-            <div className="p-4 space-y-4">
-
-              {/* Feature showcase — Multi-angle Analysis discovery */}
-              {!selectedTopic && !angleArticle && (
-                <div className="p-1">
-                  <div className="flex flex-col items-center text-center mb-4 pt-2">
-                    <div className="w-12 h-12 rounded-2xl bg-[var(--color-ai-accent)]/10 border border-[var(--color-ai-accent)]/20 flex items-center justify-center mb-3">
-                      <Columns3 className="w-5 h-5 text-[var(--color-ai-accent)]" />
-                    </div>
-                    <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{t('feed.multiAngleAnalysis')}</h3>
-                    <p className="text-xs text-[var(--color-text-secondary)] mt-1 max-w-[200px] leading-relaxed">{t('feed.analyzeFeatureDesc')}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 mb-3">
-                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
-                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
-                        <BookOpen className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-bold">{t('feed.angle.summary')}</span>
-                      </div>
-                      <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.summary.desc')}</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
-                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
-                        <Newspaper className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-bold">{t('feed.angle.context')}</span>
-                      </div>
-                      <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.context.desc')}</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
-                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
-                        <TrendingUp className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-bold">{t('feed.angle.implications')}</span>
-                      </div>
-                      <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.implications.desc')}</p>
-                    </div>
-                    <div className="p-2.5 rounded-xl border bg-[var(--color-surface-elevated)] border-[var(--color-border)]">
-                      <div className="flex items-center gap-1.5 mb-1 text-[var(--color-ai-accent)]">
-                        <Shield className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-bold">{t('feed.angle.counterpoint')}</span>
-                      </div>
-                      <p className="text-[9px] text-[var(--color-text-tertiary)] leading-relaxed">{t('feed.angle.counterpoint.desc')}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--color-ai-accent)]/5 border border-[var(--color-ai-accent)]/20">
-                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0" />
-                    <p className="text-xs text-[var(--color-text-secondary)] flex-1 leading-relaxed">{t('feed.analyzeClickHint')}</p>
-                    <ChevronRight className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0 animate-bounce" />
-                  </div>
-                </div>
-              )}
-
-              {/* Smart Digest — personalized top picks (auth only) */}
-              {!isAnon && digestArticles.length > 0 && (
-                <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/6 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl overflow-hidden">
-                  <button
-                    onClick={() => setShowDigest(!showDigest)}
-                    className="w-full flex items-center justify-between px-5 py-3 text-left"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                      <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.smartDigest')}</span>
-                      <span className="text-[11px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md">{t('feed.topPicks', { count: digestArticles.length })}</span>
-                    </div>
-                    {showDigest ? <ChevronUp className="w-4 h-4 text-[var(--color-text-tertiary)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-tertiary)]" />}
-                  </button>
-                  {showDigest && (
-                    <div className="px-4 pb-4 space-y-2">
-                      {digestArticles.map((article) => (
-                        <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
-                          <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
-                            {article.thumbnail_url ? (
-                              <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center">
-                                <Image className="w-4 h-4 text-[var(--color-border)]" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
-                            <p className="text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] line-clamp-2 leading-snug">{article.title}</p>
-                            {article.recommendation_reasons.length > 0 && (
-                              <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{article.recommendation_reasons[0]}</p>
-                            )}
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-            </div>
-          )}
+            )}
           </div>{/* end min-width wrapper */}
         </aside>{/* end RIGHT sidebar */}
 
@@ -1445,6 +1444,14 @@ export default function FeedPage() {
 
           {/* Feed content with padding */}
           <div className="px-4 sm:px-5 py-4 flex-1 min-w-0 max-w-4xl mx-auto w-full">
+            {/* Morning Brief — 5-minute value session (auth only, above fold) */}
+            {!isAnon && digestArticles.length > 0 && !selectedTopic && !searchResults && (
+              <MorningBrief
+                articles={digestArticles.slice(0, 3)}
+                onArticleRead={handleMarkSeen}
+              />
+            )}
+
             <div className="flex items-end justify-between mb-5">
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
@@ -1519,10 +1526,12 @@ export default function FeedPage() {
                 {/* Sort chips — click active to toggle direction */}
                 {(['date', 'trust', 'relevance'] as const).map((key) => {
                   const labels: Record<string, string> = { date: t('feed.sortDate'), trust: t('feed.sortTrust'), relevance: t('feed.sortRelevance') }
+                  const tooltips: Record<string, string | undefined> = { trust: t('feed.trustTooltip') }
                   const isActive = sortBy === key
                   return (
                     <button
                       key={key}
+                      title={tooltips[key]}
                       onClick={() => {
                         if (isActive) {
                           const v = sortOrder === 'desc' ? 'asc' : 'desc'
@@ -1791,11 +1800,14 @@ export default function FeedPage() {
                               </h2>
                             </Link>
 
-                            {/* Summary — hidden in list layout for compact view */}
-                            {article.extractive_summary && feedLayout !== 'list' && contentDensity !== 'compact' && (
-                              <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${contentDensity === 'spacious' ? 'line-clamp-3' : 'line-clamp-2'} leading-relaxed`}>
-                                <HighlightedText text={stripMarkdown(article.extractive_summary)} />
-                              </p>
+                            {/* AI Summary — always visible: AI-first experience */}
+                            {article.extractive_summary && (
+                              <div className="flex items-start gap-1.5 border-l-2 border-[var(--color-ai-accent)]/50 pl-2">
+                                <Sparkles className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0 mt-0.5" />
+                                <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${feedLayout === 'list' || contentDensity === 'compact' ? 'line-clamp-1' : 'line-clamp-2'} leading-relaxed`}>
+                                  <HighlightedText text={stripMarkdown(article.extractive_summary)} />
+                                </p>
+                              </div>
                             )}
 
                             {/* Topic chips + AI badge — hidden in list layout */}
@@ -1850,7 +1862,7 @@ export default function FeedPage() {
                                   addToAnalyzedHistory(article)
                                   setAnalysisPanelOpen(true)
                                 }}
-                                className="inline-flex items-center gap-1.5 !text-xs font-semibold p-2 sm:px-3 sm:py-1.5 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/12 to-indigo-500/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/25 shadow-sm hover:border-[var(--color-ai-accent)]/45 hover:from-[var(--color-ai-accent)]/20 hover:to-indigo-500/14 hover:shadow-md transition-all duration-200 tracking-wide group"
+                                className="inline-flex items-center gap-1.5 !text-xs font-semibold p-2 sm:px-3 sm:py-1.5 rounded-xl bg-[var(--color-ai-accent)] text-white shadow-sm hover:bg-[var(--color-ai-accent)]/90 hover:shadow-md transition-all duration-200 tracking-wide group"
                                 title={t('feed.analyzeArticle')}
                               >
                                 <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
@@ -1863,8 +1875,8 @@ export default function FeedPage() {
                               <button
                                 onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
                                 className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
-                                    ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
-                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8'
+                                  ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8'
                                   }`}
                                 title={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
                                 aria-label={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}

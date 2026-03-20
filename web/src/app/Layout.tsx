@@ -248,8 +248,7 @@ export default function Layout() {
                 to="/feeds"
                 className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--color-ai-accent)]/10 hover:bg-[var(--color-ai-accent)]/16 border border-[var(--color-ai-accent)]/25 text-xs font-semibold text-[var(--color-ai-accent)] transition-colors mr-1"
               >
-                <Zap className="w-3 h-3" />
-                {unseenCount > 99 ? '99+' : unseenCount} {t('nav.unseen')}
+                {unseenCount} {t('nav.newArticles')}
               </NavLink>
             )}
             {/* Language toggle */}
