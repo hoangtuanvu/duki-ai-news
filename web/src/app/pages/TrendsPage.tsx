@@ -9,7 +9,7 @@ import {
   TrendingUp, ArrowRight, Flame, BarChart3, Sparkles,
   FileText, ExternalLink, Lock, Zap, AlertTriangle, RefreshCw,
   ChevronLeft, ChevronRight, Brain, Radio, Newspaper, Activity,
-  ArrowUpRight,
+  ArrowUpRight, PanelLeftClose, PanelLeftOpen, X, Loader2,
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -87,6 +87,13 @@ export default function TrendsPage() {
   const user = useAuthStore((s) => s.user)
   const updateCredits = useAuthStore((s) => s.updateCredits)
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('duki_trends_sidebar') === '1')
+  const toggleSidebar = () => setSidebarCollapsed(prev => {
+    const next = !prev
+    localStorage.setItem('duki_trends_sidebar', next ? '1' : '0')
+    return next
+  })
+
   const [trends, setTrends] = useState<TrendItem[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedTrend, setSelectedTrend] = useState<TrendItem | null>(null)
@@ -108,11 +115,40 @@ export default function TrendsPage() {
   const [summaryLanguage, setSummaryLanguage] = useState<'en' | 'vi'>(
     i18n.language?.startsWith('vi') ? 'vi' : 'en'
   )
+
+  // Keep summaryLanguage in sync with the app-wide language toggle (globe icon in nav)
+  useEffect(() => {
+    const newLang: 'en' | 'vi' = i18n.language?.startsWith('vi') ? 'vi' : 'en'
+    setSummaryLanguage(newLang)
+    setSummary('')
+    setTopicSummary('')
+    streamAbortRef.current?.()
+    topicStreamAbortRef.current?.()
+  }, [i18n.language])
+
   const [refreshing, setRefreshing] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
+  // Mobile topic articles bottom sheet
+  const [mobileTopicSheet, setMobileTopicSheet] = useState<TrendItem | null>(null)
+  const [mobileSheetArticles, setMobileSheetArticles] = useState<ArticlePreview[]>([])
+  const [mobileSheetLoading, setMobileSheetLoading] = useState(false)
+
   const streamAbortRef = useRef<(() => void) | null>(null)
   const topicStreamAbortRef = useRef<(() => void) | null>(null)
+
+  const handleMobileChipTap = async (trend: TrendItem) => {
+    setMobileTopicSheet(trend)
+    setMobileSheetLoading(true)
+    setMobileSheetArticles([])
+    try {
+      const data = await getUnseenArticles(10, 0, 0, 'date', 'desc', undefined, trend.topic)
+      setMobileSheetArticles(data.articles || [])
+    } catch {
+      setMobileSheetArticles([])
+    }
+    setMobileSheetLoading(false)
+  }
 
   /** Translate a topic name using i18n keys with fallback to raw topic */
   const translateTopic = (topic: string) => {
@@ -234,17 +270,7 @@ export default function TrendsPage() {
     setRefreshing(false)
   }
 
-  const handleLanguageChange = (lang: 'en' | 'vi') => {
-    if (lang === summaryLanguage) return
-    setSummaryLanguage(lang)
-    setSummary('')
-    setTopicSummary('')
-    // Clear streaming
-    streamAbortRef.current?.()
-    topicStreamAbortRef.current?.()
-  }
-
-  // Re-load summary when language changes (after state update)
+  // Re-load summary when language or streaming preference changes
   useEffect(() => {
     if (user) loadSummary()
   }, [summaryLanguage, preferStreaming])
@@ -335,26 +361,6 @@ export default function TrendsPage() {
 
   const SUMMARY_MD_CLASSES = 'prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-relaxed [&_p]:my-1.5 [&_li]:leading-relaxed [&_ul]:space-y-1 [&_ol]:space-y-1 [&_strong]:font-semibold [&_strong]:text-[var(--color-text-primary)] [&_a]:text-[var(--color-ai-accent)] [&_ul]:list-none [&_ul]:pl-0 [&_li]:flex [&_li]:gap-2 [&_li]:before:content-["•"] [&_li]:before:text-[var(--color-ai-accent)] [&_li]:before:font-bold [&_li]:before:shrink-0 [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold'
 
-  // ── Language toggle pill ───────────────────────────────────────────────
-  const LanguagePill = ({ size = 'sm' }: { size?: 'sm' | 'md' }) => (
-    <div className={`flex items-center gap-0.5 ${size === 'md' ? 'p-0.5' : 'p-px'} rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)]`}>
-      {(['en', 'vi'] as const).map((lang) => (
-        <button
-          key={lang}
-          onClick={() => handleLanguageChange(lang)}
-          aria-label={`Switch analysis language to ${lang.toUpperCase()}`}
-          aria-pressed={summaryLanguage === lang}
-          className={`${size === 'md' ? 'px-3 py-1.5 !text-xs' : 'px-2 py-1 !text-[10px]'} rounded-md font-semibold transition-all ${summaryLanguage === lang
-            ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
-            : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-            }`}
-        >
-          {lang.toUpperCase()}
-        </button>
-      ))}
-    </div>
-  )
-
   // ── Heat gradient class by rank
   const heatClass = (idx: number) => {
     if (idx === 0) return 'from-orange-500 to-rose-500'
@@ -373,9 +379,9 @@ export default function TrendsPage() {
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
 
       {/* ── LEFT: compact trend sidebar (desktop only) ─────────────────── */}
-      <aside className="w-72 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden" aria-label="Trending topics list">
+      <aside className={`shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`} aria-label="Trending topics list">
         {/* Sidebar header */}
-        <div className="px-3 py-3 border-b border-[var(--color-border)]/60 shrink-0 space-y-2">
+        <div className="px-3 py-3 border-b border-[var(--color-border)]/60 shrink-0 space-y-2 min-w-[18rem]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <div className="w-5 h-5 rounded-md bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center">
@@ -388,6 +394,14 @@ export default function TrendsPage() {
                 </span>
               )}
             </div>
+            <button
+              onClick={toggleSidebar}
+              className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
+              title={t('feed.collapseSidebar')}
+              aria-label={t('feed.collapseSidebar')}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
           </div>
           {lastUpdated && (
             <p className="text-[9px] text-[var(--color-text-tertiary)] tabular-nums">
@@ -467,6 +481,18 @@ export default function TrendsPage() {
         )}
       </aside>
 
+      {/* Sidebar expand strip — shown when collapsed (desktop only) */}
+      {sidebarCollapsed && (
+        <button
+          onClick={toggleSidebar}
+          className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer group"
+          title={t('feed.expandSidebar')}
+          aria-label={t('feed.expandSidebar')}
+        >
+          <PanelLeftOpen className="w-4 h-4 text-[var(--color-text-tertiary)] group-hover:text-[var(--color-ai-accent)] transition-colors" />
+        </button>
+      )}
+
       {/* ── MAIN content ──────────────────────────────────────────────── */}
       <main className="flex-1 min-w-0 overflow-y-auto">
 
@@ -489,20 +515,37 @@ export default function TrendsPage() {
               {selectedTrend ? translateTopic(selectedTrend.topic) : t('trends.title')}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            {user && !selectedTrend && (
-              <button
-                onClick={handleRefresh}
-                disabled={refreshing}
-                aria-label={t('trends.refresh')}
-                className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] disabled:opacity-40 transition-colors"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              </button>
-            )}
-            <LanguagePill size="md" />
-          </div>
+          {user && !selectedTrend && (
+            <button
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-label={t('trends.refresh')}
+              className="p-1.5 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] disabled:opacity-40 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
         </div>
+
+        {/* Mobile horizontal trend chips — quick topic switch */}
+        {!loading && trends.length > 0 && (
+          <div className="lg:hidden flex items-center gap-2 px-3 py-2.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden border-b border-[var(--color-border)]/40 bg-[var(--color-surface-card)]/60 shrink-0">
+            {trends.slice(0, 15).map((trend, idx) => (
+              <button
+                key={trend.id}
+                onClick={() => handleMobileChipTap(trend)}
+                className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full !text-[11px] font-medium border transition-all whitespace-nowrap touch-manipulation min-h-[32px] ${
+                  selectedTrend?.id === trend.id
+                    ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/40 text-[var(--color-ai-accent)]'
+                    : 'bg-[var(--color-surface-card)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-ai-accent)]/30 hover:text-[var(--color-ai-accent)]'
+                }`}
+              >
+                {idx < 3 && <Flame className="w-3 h-3 text-orange-500 shrink-0" />}
+                {translateTopic(trend.topic)}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="max-w-3xl mx-auto px-4 py-5 pb-12">
 
@@ -544,20 +587,17 @@ export default function TrendsPage() {
                   </div>
                   <p className="text-sm text-[var(--color-text-secondary)]">{t('trends.subtitle')}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ml-4">
-                  {user && (
-                    <button
-                      onClick={handleRefresh}
-                      disabled={refreshing}
-                      aria-label={t('trends.refresh')}
-                      className="flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-card)] transition-all disabled:opacity-40"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                      {refreshing ? t('trends.refreshing') : t('trends.refresh')}
-                    </button>
-                  )}
-                  <LanguagePill size="md" />
-                </div>
+                {user && (
+                  <button
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                    aria-label={t('trends.refresh')}
+                    className="flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-xl border border-[var(--color-border)] hover:border-[var(--color-border-hover)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-surface-card)] transition-all disabled:opacity-40"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                    {refreshing ? t('trends.refreshing') : t('trends.refresh')}
+                  </button>
+                )}
               </div>
 
               {/* ── AI Overall trend summary ────────────────────────────── */}
@@ -658,7 +698,13 @@ export default function TrendsPage() {
                       <button
                         key={trend.id}
                         role="listitem"
-                        onClick={() => selectTrend(trend)}
+                        onClick={() => {
+                          if (window.matchMedia('(max-width: 1023px)').matches) {
+                            handleMobileChipTap(trend)
+                          } else {
+                            selectTrend(trend)
+                          }
+                        }}
                         aria-label={`${translateTopic(trend.topic)}, ${trend.article_count} ${t('trends.articles')}`}
                         className={`group text-left rounded-2xl p-4 border transition-all duration-200 hover:shadow-[var(--shadow-card-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 ${isTop
                           ? 'border-orange-500/25 bg-gradient-to-br from-orange-500/[0.04] to-rose-500/[0.02] hover:border-orange-500/40'
@@ -989,6 +1035,85 @@ export default function TrendsPage() {
           )}
         </div>
       </main>
+
+      {/* Mobile Topic Articles Sheet */}
+      {mobileTopicSheet && (
+        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileTopicSheet(null)} />
+          <div className="relative bg-[var(--color-surface-card)] rounded-t-2xl max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-8 h-1 rounded-full bg-[var(--color-border)]" />
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-orange-500/15 to-[var(--color-ai-accent)]/10 flex items-center justify-center">
+                  <Flame className="w-3.5 h-3.5 text-orange-500" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{translateTopic(mobileTopicSheet.topic)}</p>
+                  <p className="text-[10px] text-[var(--color-text-tertiary)]">{mobileTopicSheet.article_count} {t('trends.articles')}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => { navigate('/feeds', { state: { topicFilter: mobileTopicSheet.topic } }); setMobileTopicSheet(null) }}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 transition-opacity min-h-[32px] cursor-pointer"
+                >
+                  {t('trends.viewAllInFeed')}
+                </button>
+                <button
+                  onClick={() => setMobileTopicSheet(null)}
+                  className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+                  aria-label={t('common.close')}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto flex-1 py-2 px-3 space-y-2">
+              {mobileSheetLoading ? (
+                <div className="py-8 flex items-center justify-center">
+                  <Loader2 className="w-5 h-5 text-[var(--color-ai-accent)] animate-spin" />
+                </div>
+              ) : mobileSheetArticles.length === 0 ? (
+                <div className="py-10 flex flex-col items-center gap-2 text-center">
+                  <Newspaper className="w-6 h-6 text-[var(--color-text-tertiary)]" />
+                  <p className="text-sm text-[var(--color-text-tertiary)]">{t('trends.noArticles')}</p>
+                </div>
+              ) : mobileSheetArticles.map((article) => (
+                <Link
+                  key={article.id}
+                  to={`/article/${article.id}`}
+                  state={{ backgroundLocation: location }}
+                  onClick={() => setMobileTopicSheet(null)}
+                  className="flex items-start gap-3 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] hover:border-[var(--color-ai-accent)]/30 transition-all group"
+                >
+                  {article.thumbnail_url && (
+                    <img
+                      src={article.thumbnail_url}
+                      alt=""
+                      width={56}
+                      height={40}
+                      loading="lazy"
+                      className="w-14 h-10 rounded-lg object-cover shrink-0"
+                    />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] line-clamp-2 leading-snug group-hover:text-[var(--color-ai-accent)] transition-colors">
+                      {article.title}
+                    </p>
+                    <p className="text-[10px] text-[var(--color-text-tertiary)] mt-1">
+                      {article.source_name}
+                      {article.published_at && <> · {new Date(article.published_at).toLocaleDateString()}</>}
+                    </p>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-[var(--color-border)] group-hover:text-[var(--color-ai-accent)] transition-colors shrink-0 mt-1" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

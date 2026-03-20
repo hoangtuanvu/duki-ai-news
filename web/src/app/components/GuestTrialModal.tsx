@@ -77,7 +77,7 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
                     onClick={e => e.stopPropagation()}
                 >
                     {/* Gradient accent bar */}
-                    <div className="h-1 w-full bg-gradient-to-r from-[#1E40AF] via-[#DC2626] to-[#1E40AF]" />
+                    <div className="h-1 w-full bg-gradient-to-r from-[var(--color-ai-accent)] via-[var(--color-trust-low)] to-[var(--color-ai-accent)]" />
 
                     {/* Close button */}
                     <button
@@ -90,8 +90,8 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
 
                     <div className="px-6 pt-6 pb-7">
                         {/* Icon badge */}
-                        <div className="mb-4 w-12 h-12 rounded-2xl bg-[#1E40AF]/10 flex items-center justify-center">
-                            <Icon className="w-6 h-6 text-[#1E40AF]" />
+                        <div className="mb-4 w-12 h-12 rounded-2xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+                            <Icon className="w-6 h-6 text-[var(--color-ai-accent)]" />
                         </div>
 
                         {/* Headline */}
@@ -108,8 +108,8 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
                         <ul className="space-y-2.5 mb-6">
                             {(t('guestTrial.benefits', { returnObjects: true }) as string[]).map((benefit, i) => (
                                 <li key={i} className="flex items-start gap-2.5 text-sm text-[var(--color-text-secondary)]">
-                                    <span className="mt-0.5 w-4 h-4 rounded-full bg-[#1E40AF]/10 flex items-center justify-center shrink-0">
-                                        <span className="w-1.5 h-1.5 rounded-full bg-[#1E40AF]" />
+                                    <span className="mt-0.5 w-4 h-4 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
                                     </span>
                                     {benefit}
                                 </li>
@@ -129,7 +129,7 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
                             to="/login"
                             state={{ mode: 'register' }}
                             onClick={onClose}
-                            className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[#1E40AF] text-white text-sm font-semibold hover:bg-[#1E40AF]/90 transition-colors"
+                            className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[var(--color-ai-accent)] text-white text-sm font-semibold hover:bg-[var(--color-ai-accent)]/90 transition-colors"
                         >
                             {t('guestTrial.signUpFree')}
                             <ArrowRight className="w-4 h-4" />
@@ -141,7 +141,7 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
                             <Link
                                 to="/login"
                                 onClick={onClose}
-                                className="text-[#1E40AF] hover:underline font-medium"
+                                className="text-[var(--color-ai-accent)] hover:underline font-medium"
                             >
                                 {t('nav.signin')}
                             </Link>

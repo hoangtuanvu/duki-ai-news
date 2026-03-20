@@ -12,7 +12,7 @@ export default function TermsPage() {
       <nav className="sticky top-0 z-50 bg-[var(--color-surface)]/90 backdrop-blur-xl border-b border-[var(--color-border)]">
         <div className="max-w-3xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/landing" className="flex items-center gap-2.5 text-[var(--color-text-primary)] font-bold text-base no-underline">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--color-ai-accent)] to-[#1D4ED8] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] flex items-center justify-center">
               <Newspaper className="w-4 h-4 text-white" />
             </div>
             <span>Duki<span className="text-[var(--color-ai-accent)]">News</span></span>

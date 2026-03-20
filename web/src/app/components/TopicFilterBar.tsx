@@ -62,9 +62,9 @@ export default function TopicFilterBar({ topics, selectedTopic, onSelectTopic }:
                 {/* "All" pill */}
                 <button
                     onClick={() => onSelectTopic(null)}
-                    className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === null
+                    className={`shrink-0 px-4 py-2 !text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === null
                         ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
-                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
+                        : 'bg-[var(--color-surface-card)] !text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
                         }`}
                 >
                     {t('topicFilter.all')}
@@ -74,14 +74,14 @@ export default function TopicFilterBar({ topics, selectedTopic, onSelectTopic }:
                     <button
                         key={topic.name}
                         onClick={() => onSelectTopic(selectedTopic === topic.name ? null : topic.name)}
-                        className={`shrink-0 px-4 py-2 text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === topic.name
+                        className={`shrink-0 px-4 py-2 !text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === topic.name
                             ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
                             : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
                             }`}
                     >
                         {t(`topic.${topic.name}`, topic.name)}
                         {topic.article_count > 0 && (
-                            <span className={`ml-1.5 text-[10px] font-normal ${selectedTopic === topic.name ? 'text-white/70' : 'text-[var(--color-text-tertiary)]'
+                            <span className={`ml-1.5 !text-[10px] font-normal ${selectedTopic === topic.name ? 'text-white/70' : 'text-[var(--color-text-tertiary)]'
                                 }`}>
                                 {topic.article_count}
                             </span>

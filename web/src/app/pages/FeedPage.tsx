@@ -12,6 +12,7 @@ import LoginPromoBanner from '../components/LoginPromoBanner'
 import DailyGoalWidget from '../components/DailyGoalWidget'
 import QuickReactions from '../components/QuickReactions'
 import HighlightedText from '../components/HighlightedText'
+import GuestTrialModal, { type GuestTrialVariant } from '../components/GuestTrialModal'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   EyeOff, Sparkles, AlertTriangle, Rss, CheckCircle2,
@@ -19,7 +20,7 @@ import {
   X, CheckSquare, BookOpen, Image,
   ThumbsUp, ThumbsDown, Ban, Heart, ChevronDown, ChevronUp, Zap,
   TrendingUp, Star, Newspaper, MoreVertical, LayoutGrid, List, Columns3, Settings2,
-  ExternalLink, Share2, History, Trash2
+  ExternalLink, Share2, History, Trash2, PanelLeftClose, PanelLeftOpen, PanelRightClose, ChevronLeft
 } from 'lucide-react'
 
 interface Article {
@@ -574,6 +575,20 @@ export default function FeedPage() {
   const [showOtherTopics, setShowOtherTopics] = useState(false)
   const angleAbortRef = useRef<(() => void) | null>(null)
 
+  // Collapsible sidebar + sliding analysis panel
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('duki_sidebar_collapsed') === '1')
+  const [analysisPanelOpen, setAnalysisPanelOpen] = useState(false)
+
+  // Guest-gate modal
+  const [guestTrialModal, setGuestTrialModal] = useState<GuestTrialVariant | null>(null)
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed(prev => {
+      const next = !prev
+      localStorage.setItem('duki_sidebar_collapsed', next ? '1' : '0')
+      return next
+    })
+  }, [])
+
   // First-use discovery tip for Analyze feature (localStorage-controlled)
   const [showAnalyzeTip, setShowAnalyzeTip] = useState(() => !localStorage.getItem('duki_analyze_tip_seen'))
   const [analyzeSeen, setAnalyzeSeen] = useState(() => !!localStorage.getItem('duki_analyze_used'))
@@ -668,13 +683,24 @@ export default function FeedPage() {
         lang,
         force,
       )
-    } catch { if (!aborted) setAngleSummaryStreaming(false) }
+    } catch (err) {
+      if (!aborted) {
+        setAngleSummaryStreaming(false)
+        const msg = err instanceof Error ? err.message : ''
+        if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('authentication')) {
+          showFeedbackToast(t('feed.analyzeLoginRequired'), 'warn')
+          setGuestTrialModal('angle_locked')
+        } else if (msg && !msg.toLowerCase().includes('abort')) {
+          showFeedbackToast(t('feed.analyzeError'), 'warn')
+        }
+      }
+    }
     angleAbortRef.current = null
-  }, [i18n.language])
+  }, [i18n.language, showFeedbackToast, t])
 
-  // When topic changes, find best article and load its summary
+  // When topic changes, find best article and load its summary (auth users only)
   useEffect(() => {
-    if (!selectedTopic || articles.length === 0) {
+    if (isAnon || !selectedTopic || articles.length === 0) {
       setAngleArticle(null)
       setAngleSummary('')
       setAngleSummaryStreaming(false)
@@ -685,7 +711,8 @@ export default function FeedPage() {
     setAngleArticle(best)
     setSelectedAngle('summary')
     loadAngleSummary(best.id, 'summary')
-  }, [selectedTopic, articles]) // eslint-disable-line react-hooks/exhaustive-deps
+    setAnalysisPanelOpen(true)
+  }, [selectedTopic, articles, isAnon]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const displayArticles = (searchResults ?? articles).filter((a) => {
     if (filterMultiAngle && a.angles_available.length === 0) return false
@@ -765,15 +792,23 @@ export default function FeedPage() {
       )}
 
       {/* Three-column layout: topics | feed | extras */}
-      <div className="flex h-[calc(100vh-4rem)] overflow-hidden bg-[var(--color-surface)]">
+      <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
 
-        {/* LEFT: Topics + Filters sidebar — desktop only */}
-        <aside className="w-72 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden">
+        {/* LEFT: Topics + Filters sidebar — desktop only, collapsible */}
+        <aside className={`shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
           {/* My Topics header */}
-          <div className="px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0">
+          <div className="px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0 flex items-center justify-between min-w-[18rem]">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)]">
               {t('feed.myTopics')}
             </p>
+            <button
+              onClick={toggleSidebar}
+              className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
+              title={t('feed.collapseSidebar')}
+              aria-label={t('feed.collapseSidebar')}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Topic list — scrollable */}
@@ -879,6 +914,7 @@ export default function FeedPage() {
                         setAngleArticle(target)
                         setSelectedAngle('summary')
                         loadAngleSummary(entry.id, 'summary')
+                        setAnalysisPanelOpen(true)
                       }}
                       className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface-card)] transition-colors group cursor-pointer"
                     >
@@ -930,8 +966,32 @@ export default function FeedPage() {
           </div> */}
         </aside>
 
-        {/* RIGHT: Multi-angle analysis (when topic selected) OR Smart Digest + Daily Goal */}
-        <aside className="w-100 shrink-0 border-l border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden xl:flex flex-col overflow-y-auto" style={{ order: 2 }}>
+        {/* Sidebar expand button — shown when sidebar is collapsed (desktop only) */}
+        {sidebarCollapsed && (
+          <button
+            onClick={toggleSidebar}
+            className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer group"
+            title={t('feed.expandSidebar')}
+            aria-label={t('feed.expandSidebar')}
+          >
+            <PanelLeftOpen className="w-4 h-4 text-[var(--color-text-tertiary)] group-hover:text-[var(--color-ai-accent)] transition-colors" />
+          </button>
+        )}
+
+        {/* RIGHT: Multi-angle analysis — slides open on Analyze click */}
+        <aside className={`shrink-0 border-l border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden xl:flex flex-col overflow-y-auto transition-all duration-300 ease-in-out ${analysisPanelOpen ? 'w-100' : 'w-0 !border-l-0'}`} style={{ order: 2 }}>
+          <div className="min-w-[25rem]">
+            {/* Close button header */}
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)]/60 shrink-0">
+              <button
+                onClick={() => setAnalysisPanelOpen(false)}
+                className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
+                title={t('feed.closeAnalysis')}
+                aria-label={t('feed.closeAnalysis')}
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
 
           {angleArticle ? (
             analyzedHistory.some(e => e.id === angleArticle.id) ? (
@@ -1257,7 +1317,95 @@ export default function FeedPage() {
 
             </div>
           )}
+          </div>{/* end min-width wrapper */}
         </aside>{/* end RIGHT sidebar */}
+
+        {/* Mobile analysis panel overlay — shown below xl when analysis panel is open */}
+        {analysisPanelOpen && (
+          <div className="xl:hidden fixed inset-0 z-40 flex flex-col bg-[var(--color-surface)]" style={{ order: 99 }}>
+            {/* Mobile panel header */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]/60 shrink-0 safe-area-top">
+              <div className="flex items-center gap-2">
+                <Columns3 className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <span className="text-xs font-bold text-[var(--color-ai-accent)] uppercase tracking-wider">{t('feed.multiAngleAnalysis')}</span>
+              </div>
+              <button
+                onClick={() => setAnalysisPanelOpen(false)}
+                className="p-2 rounded-xl text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                aria-label={t('feed.closeAnalysis')}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {/* Mobile panel content */}
+            <div className="flex-1 overflow-y-auto p-4">
+              {angleArticle ? (
+                analyzedHistory.some(e => e.id === angleArticle.id) ? (
+                  <div>
+                    {/* Article info */}
+                    <div className="flex items-start gap-3 mb-4 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/40">
+                      {angleArticle.thumbnail_url && (
+                        <img src={angleArticle.thumbnail_url} alt="" className="w-14 h-10 rounded-lg object-cover shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <p className="!text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{angleArticle.source_name}</p>
+                        <p className="!text-sm font-medium text-[var(--color-text-primary)] line-clamp-2 leading-snug">{angleArticle.title}</p>
+                      </div>
+                    </div>
+                    {/* Angle tabs */}
+                    <div className="flex gap-1.5 mb-4 overflow-x-auto pb-1">
+                      {(['summary', 'context', 'implications', 'counterpoint'] as const).map(angle => (
+                        <button
+                          key={angle}
+                          onClick={() => { setSelectedAngle(angle); loadAngleSummary(angleArticle.id, angle) }}
+                          className={`px-3 py-2 rounded-xl !text-xs font-semibold whitespace-nowrap transition-all min-h-[44px] ${selectedAngle === angle
+                            ? 'bg-[var(--color-ai-accent)] text-white shadow-sm'
+                            : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40'
+                            }`}
+                        >
+                          {t(`feed.angle.${angle}`)}
+                        </button>
+                      ))}
+                    </div>
+                    {/* Summary content */}
+                    <div className="prose prose-sm max-w-none text-[var(--color-text-secondary)]">
+                      {angleSummaryStreaming && !angleSummary ? (
+                        <div className="space-y-2">
+                          <div className="skeleton h-3 rounded w-full" />
+                          <div className="skeleton h-3 rounded w-5/6" />
+                          <div className="skeleton h-3 rounded w-4/6" />
+                        </div>
+                      ) : angleSummary ? (
+                        <Markdown remarkPlugins={[remarkGfm]}>{angleSummary}</Markdown>
+                      ) : (
+                        <p className="text-sm text-[var(--color-text-tertiary)]">{t('feed.selectAngle')}</p>
+                      )}
+                      {angleSummaryStreaming && angleSummary && (
+                        <span className="inline-block w-1.5 h-4 bg-[var(--color-ai-accent)] animate-pulse rounded-sm ml-0.5 align-text-bottom" />
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <Sparkles className="w-8 h-8 mx-auto text-[var(--color-ai-accent)] mb-3" />
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] mb-2">{angleArticle.title}</p>
+                    <button
+                      onClick={() => { loadAngleSummary(angleArticle.id, 'summary'); addToAnalyzedHistory(angleArticle); markAnalyzeUsed() }}
+                      className="px-5 py-2.5 rounded-xl bg-[var(--color-ai-accent)] text-white text-sm font-semibold shadow-sm min-h-[44px]"
+                    >
+                      {t('feed.analyzeNow')}
+                    </button>
+                  </div>
+                )
+              ) : (
+                <div className="text-center py-12">
+                  <Columns3 className="w-8 h-8 mx-auto text-[var(--color-text-tertiary)] mb-3 opacity-40" />
+                  <p className="text-sm text-[var(--color-text-tertiary)]">{t('feed.analyzeClickHint')}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* CENTER: Main feed column — order-1 so it appears between left and right sidebars */}
         <div className="flex-1 flex flex-col min-w-0 overflow-y-auto" style={{ order: 1 }}>
@@ -1267,7 +1415,7 @@ export default function FeedPage() {
             <button
               onClick={loadArticles}
               className="w-full flex items-center justify-center gap-2.5 py-3 text-sm font-semibold text-white transition-all duration-200 active:scale-[0.98] shadow-sm shrink-0"
-              style={{ background: 'linear-gradient(135deg, var(--color-ai-accent), color-mix(in srgb, var(--color-ai-accent) 60%, #7c3aed))' }}
+              style={{ background: 'linear-gradient(135deg, var(--color-ai-accent), var(--color-unseen-dot))' }}
             >
               <span className="relative flex items-center justify-center w-6 h-6 rounded-full bg-white/25 text-xs font-bold shrink-0">
                 <span className="absolute inset-0 rounded-full bg-white/20 animate-ping" />
@@ -1296,18 +1444,18 @@ export default function FeedPage() {
           )}
 
           {/* Feed content with padding */}
-          <div className="px-4 sm:px-5 py-4 flex-1 min-w-0">
-            <div className="flex items-end justify-between mb-6">
+          <div className="px-4 sm:px-5 py-4 flex-1 min-w-0 max-w-4xl mx-auto w-full">
+            <div className="flex items-end justify-between mb-5">
               <div>
-                <h1 className="text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
-                <p className="text-sm text-[var(--color-text-tertiary)] mt-1 flex items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
+                <p className="text-xs sm:text-sm text-[var(--color-text-tertiary)] mt-0.5 flex items-center gap-2">
                   {!isAnon && totalUnseen > 0 && <UnseenDot />}
                   {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
-                {/* Layout toggles — card / list / magazine */}
-                <div className="flex items-center gap-0.5 bg-[var(--color-surface)] rounded-lg p-0.5 border border-[var(--color-border)]">
+              <div className="flex items-center gap-1">
+                {/* Layout toggles — desktop only */}
+                <div className="hidden sm:flex items-center gap-0.5 bg-[var(--color-surface)] rounded-lg p-0.5 border border-[var(--color-border)]">
                   {([
                     { key: 'card' as const, Icon: LayoutGrid, label: t('readingPrefs.layout_card') },
                     { key: 'list' as const, Icon: List, label: t('readingPrefs.layout_list') },
@@ -1317,7 +1465,7 @@ export default function FeedPage() {
                       key={key}
                       onClick={() => setFeedLayout(key)}
                       title={label}
-                      className={`p-1.5 rounded-md transition-all ${feedLayout === key
+                      className={`p-1.5 rounded-md transition-all min-w-[32px] min-h-[32px] flex items-center justify-center ${feedLayout === key
                         ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
                         : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
                         }`}
@@ -1326,10 +1474,9 @@ export default function FeedPage() {
                     </button>
                   ))}
                 </div>
-                {/* Link to Reading Preferences */}
                 <Link
                   to="/preferences"
-                  className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
+                  className="hidden sm:flex p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors items-center justify-center"
                   title={t('readingPrefs.sectionTitle')}
                 >
                   <Settings2 className="w-4 h-4" />
@@ -1356,7 +1503,7 @@ export default function FeedPage() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                   placeholder={t('feed.search')}
-                  className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/30 focus:border-[var(--color-ai-accent)] transition-all"
+                  className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/20 focus:border-[var(--color-ai-accent)] transition-all min-h-[44px]"
                 />
                 {searchQuery && (
                   <button
@@ -1402,7 +1549,7 @@ export default function FeedPage() {
 
                 {/* Source filter */}
                 {sources.length > 0 && (
-                  <div className="relative">
+                  <div className="relative shrink-0">
                     <select
                       value={filterSource}
                       onChange={(e) => setFilterSource(e.target.value)}
@@ -1429,7 +1576,7 @@ export default function FeedPage() {
                       setSortOrder('desc')
                       if (isAnon) setLocalSortPref('date', 'desc')
                     }}
-                    className="ml-auto !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
+                    className="shrink-0 ml-2 !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
                   >
                     {t('feed.clearFilters')}
                   </button>
@@ -1484,18 +1631,21 @@ export default function FeedPage() {
 
             {loading && articles.length === 0 ? (
               <div className="space-y-3" aria-busy="true" aria-label="Loading articles">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)]/60 p-4 sm:p-5">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)]/40 p-4 sm:p-5" style={{ animationDelay: `${i * 80}ms` }}>
                     <div className="flex gap-3.5">
-                      <div className="skeleton w-[88px] h-[88px] sm:w-[108px] sm:h-[88px] rounded-xl shrink-0 hidden sm:block" />
-                      <div className="flex-1 space-y-2.5">
-                        <div className="skeleton h-3 rounded w-28" />
-                        <div className="skeleton h-5 rounded w-5/6" />
+                      <div className="skeleton w-[72px] h-[72px] sm:w-[100px] sm:h-[80px] rounded-xl shrink-0 hidden sm:block" />
+                      <div className="flex-1 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <div className="skeleton h-2.5 rounded-full w-16" />
+                          <div className="skeleton h-2.5 rounded-full w-12" />
+                        </div>
+                        <div className="skeleton h-4 rounded-lg w-[85%]" />
                         <div className="skeleton h-3.5 rounded w-full" />
-                        <div className="skeleton h-3.5 rounded w-4/5" />
+                        <div className="skeleton h-3.5 rounded w-3/4" />
                         <div className="flex gap-1.5 mt-1">
                           <div className="skeleton h-5 w-14 rounded-full" />
-                          <div className="skeleton h-5 w-16 rounded-full" />
+                          <div className="skeleton h-5 w-12 rounded-full" />
                         </div>
                       </div>
                     </div>
@@ -1514,7 +1664,7 @@ export default function FeedPage() {
             ) : (
               <>
                 {showAnalyzeTip && (
-                  <div className="mb-4 hidden xl:flex items-start gap-3 rounded-2xl border border-[var(--color-ai-accent)]/25 bg-gradient-to-r from-[var(--color-ai-accent)]/8 to-transparent p-3.5">
+                  <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[var(--color-ai-accent)]/25 bg-gradient-to-r from-[var(--color-ai-accent)]/8 to-transparent p-3.5">
                     <div className="w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0">
                       <Columns3 className="w-4 h-4 text-[var(--color-ai-accent)]" />
                     </div>
@@ -1538,9 +1688,9 @@ export default function FeedPage() {
                     <article
                       key={article.id}
                       data-article-id={article.id}
-                      className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-lg' : 'rounded-2xl'} border transition-all duration-200 overflow-hidden ${selectedIds.has(article.id)
+                      className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-xl' : 'rounded-2xl'} border transition-all duration-250 overflow-hidden ${selectedIds.has(article.id)
                         ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                        : 'border-[var(--color-border)]/60 hover:border-[var(--color-ai-accent)]/40 hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)]'
+                        : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] hover:-translate-y-[2px]'
                         }`}
                       onClick={selectMode ? () => toggleSelect(article.id) : undefined}
                       style={{
@@ -1609,7 +1759,7 @@ export default function FeedPage() {
                               )}
                               <button
                                 onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
-                                className={`inline-flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
+                                className={`inline-flex items-center gap-0.5 !text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
                                   ? 'text-[var(--color-trust-high)]'
                                   : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
                                   }`}
@@ -1685,24 +1835,26 @@ export default function FeedPage() {
                               <Link
                                 to={`/article/${article.id}`}
                                 state={{ backgroundLocation: location }}
-                                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
+                                className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
                               >
                                 {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
                               </Link>
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation()
+                                  if (isAnon) { setGuestTrialModal('angle_locked'); return }
                                   setAngleArticle(article)
                                   setSelectedAngle('summary')
                                   loadAngleSummary(article.id, 'summary')
                                   markAnalyzeUsed()
                                   addToAnalyzedHistory(article)
+                                  setAnalysisPanelOpen(true)
                                 }}
-                                className="hidden xl:inline-flex items-center gap-1.5 !text-xs font-semibold px-3 py-1.5 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/12 to-indigo-500/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/25 shadow-sm hover:border-[var(--color-ai-accent)]/45 hover:from-[var(--color-ai-accent)]/20 hover:to-indigo-500/14 hover:shadow-md transition-all duration-200 tracking-wide group"
+                                className="inline-flex items-center gap-1.5 !text-xs font-semibold p-2 sm:px-3 sm:py-1.5 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)]/12 to-indigo-500/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/25 shadow-sm hover:border-[var(--color-ai-accent)]/45 hover:from-[var(--color-ai-accent)]/20 hover:to-indigo-500/14 hover:shadow-md transition-all duration-200 tracking-wide group"
                                 title={t('feed.analyzeArticle')}
                               >
                                 <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
-                                {t('feed.analyze')}
+                                <span className="hidden sm:inline">{t('feed.analyze')}</span>
                               </button>
                             </div>
 
@@ -1776,6 +1928,14 @@ export default function FeedPage() {
           </div>{/* end Feed content */}
         </div>{/* end CENTER */}
       </div>{/* end three-column layout */}
+
+      {/* Guest-gate modal */}
+      {guestTrialModal && (
+        <GuestTrialModal
+          variant={guestTrialModal}
+          onClose={() => setGuestTrialModal(null)}
+        />
+      )}
     </>
   )
 }

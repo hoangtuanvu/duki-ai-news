@@ -146,7 +146,9 @@ export default function ArticleModal() {
     const recordRead = useLocalPrefsStore(s => s.recordRead)
 
     // Layout: 'split' (default on lg+), 'content', 'ai'
-    const [layout, setLayout] = useState<'split' | 'content' | 'ai'>('split')
+    const [layout, setLayout] = useState<'split' | 'content' | 'ai'>(() =>
+        typeof window !== 'undefined' && window.innerWidth < 768 ? 'ai' : 'split'
+    )
 
     // Article state
     const [article, setArticle] = useState<ArticleData | null>(null)
@@ -192,7 +194,9 @@ export default function ArticleModal() {
     const [prefsLoaded, setPrefsLoaded] = useState(isAnon) // anon users skip getPreferences
 
     // Iframe / reader view state for left panel
-    const [iframeView, setIframeView] = useState<'web' | 'reader'>('web')
+    const [iframeView, setIframeView] = useState<'web' | 'reader'>(() =>
+        typeof window !== 'undefined' && window.innerWidth < 768 ? 'reader' : 'web'
+    )
     const [iframeStatus, setIframeStatus] = useState<'loading' | 'loaded' | 'blocked'>('loading')
     const [showBlockedNotice, setShowBlockedNotice] = useState(false)
     const iframeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -460,8 +464,8 @@ export default function ArticleModal() {
                     <div className="flex items-center gap-2 min-w-0">
                         {article && (
                             <>
-                                <span className="text-xs font-semibold text-[var(--color-ai-accent)] truncate max-w-[260px]">{article.source_name}</span>
-                                {article.trust_score != null && <TrustGauge score={article.trust_score} />}
+                                <span className="text-xs font-semibold text-[var(--color-ai-accent)] truncate max-w-[180px] sm:max-w-[260px]">{article.source_name}</span>
+                                {article.trust_score != null && <span className="hidden sm:flex items-center"><TrustGauge score={article.trust_score} /></span>}
                             </>
                         )}
                     </div>
@@ -494,10 +498,10 @@ export default function ArticleModal() {
 
                         {/* Mobile tab toggle */}
                         <div className="flex md:hidden items-center gap-1 bg-[var(--color-surface)] rounded-lg p-1">
-                            <button onClick={() => setLayout('content')} className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${layout !== 'ai' ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)]'}`}>
+                            <button onClick={() => setLayout('content')} className={`px-3 py-1 rounded-md !text-xs font-medium transition-colors ${layout !== 'ai' ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)]'}`}>
                                 {t('modal.contentTab')}
                             </button>
-                            <button onClick={() => setLayout('ai')} className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${layout === 'ai' ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)]'}`}>
+                            <button onClick={() => setLayout('ai')} className={`px-3 py-1 rounded-md !text-xs font-medium transition-colors ${layout === 'ai' ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm' : 'text-[var(--color-text-tertiary)]'}`}>
                                 {t('modal.aiTab')}
                             </button>
                         </div>
@@ -879,7 +883,7 @@ export default function ArticleModal() {
                                                                 </div>
                                                                 <div className="mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
                                                                     <p className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('guestTrial.unlockAngles')}</p>
-                                                                    <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1E40AF] rounded-lg hover:opacity-90 transition-opacity">
+                                                                    <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
                                                                         {t('guestTrial.signUpFree')}
                                                                     </Link>
                                                                 </div>
@@ -903,7 +907,7 @@ export default function ArticleModal() {
                                                                         <p className="text-xs text-[var(--color-text-tertiary)] mb-4">{t('guestTrial.tryCTADesc')}</p>
                                                                         <button
                                                                             onClick={handleGuestSummary}
-                                                                            className="flex items-center gap-2 mx-auto px-4 py-2.5 text-sm font-semibold text-white bg-[#1E40AF] rounded-xl hover:bg-[#1E40AF]/90 transition-colors"
+                                                                            className="flex items-center gap-2 mx-auto px-4 py-2.5 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors"
                                                                         >
                                                                             <Sparkles className="w-4 h-4" />
                                                                             {t('guestTrial.generateSummary')}
@@ -914,7 +918,7 @@ export default function ArticleModal() {
                                                                         <Lock className="w-5 h-5 text-[var(--color-text-tertiary)] mx-auto mb-2" />
                                                                         <p className="text-sm font-medium mb-1">{t('guestTrial.limitReachedShort')}</p>
                                                                         <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('guestTrial.limitReachedDesc')}</p>
-                                                                        <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#1E40AF] rounded-lg">
+                                                                        <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg">
                                                                             {t('guestTrial.signUpFree')}
                                                                         </Link>
                                                                     </div>
@@ -984,17 +988,17 @@ export default function ArticleModal() {
                                         {/* ── Q&A ── */}
                                         {isAnon ? (
                                             <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4 text-center">
-                                                <div className="w-9 h-9 rounded-xl bg-[#1E40AF]/10 flex items-center justify-center mx-auto mb-3">
-                                                    <MessageCircle className="w-4.5 h-4.5 text-[#1E40AF]" />
+                                                <div className="w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center mx-auto mb-3">
+                                                    <MessageCircle className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" />
                                                 </div>
                                                 <p className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('guestTrial.qa.title')}</p>
                                                 <p className="text-xs text-[var(--color-text-secondary)] mb-4 leading-relaxed">{t('guestTrial.qa.body')}</p>
-                                                <Link to="/login" state={{ mode: 'register' }} onClick={() => { }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1E40AF] rounded-lg hover:opacity-90 transition-opacity">
+                                                <Link to="/login" state={{ mode: 'register' }} onClick={() => { }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
                                                     {t('guestTrial.signUpFree')}
                                                 </Link>
                                                 <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">
                                                     {t('guestTrial.alreadyHave')}{' '}
-                                                    <Link to="/login" className="text-[#1E40AF] hover:underline">{t('nav.signin')}</Link>
+                                                    <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline">{t('nav.signin')}</Link>
                                                 </p>
                                             </div>
                                         ) : (

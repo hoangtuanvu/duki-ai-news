@@ -356,7 +356,7 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
 
       {/* Modal — bottom-right anchored */}
       <div
-        className={`fixed bottom-20 right-6 z-50 ${modalWidth} ${modalHeight} max-h-[90vh] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl flex flex-col overflow-hidden transition-all duration-200`}
+        className={`fixed z-50 inset-x-3 bottom-[72px] top-14 sm:inset-x-auto sm:top-auto sm:bottom-20 sm:right-6 sm:${modalWidth} sm:${modalHeight} sm:max-h-[90vh] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl flex flex-col overflow-hidden transition-all duration-200`}
         style={{
           boxShadow: '0 8px 40px -8px rgba(0,0,0,0.25), 0 2px 16px -4px rgba(99,102,241,0.15)',
         }}
@@ -492,8 +492,8 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
                   <div className={`rounded-2xl px-3 py-2 text-[13px] leading-relaxed ${msg.role === 'user'
                     ? 'bg-[var(--color-ai-accent)] text-white rounded-br-md'
                     : msg.requiresLogin
-                    ? 'bg-[var(--color-surface)] border border-[var(--color-ai-accent)]/20 rounded-bl-md'
-                    : 'bg-[var(--color-surface)] border border-[var(--color-border)]/60 text-[var(--color-text-primary)] rounded-bl-md'
+                      ? 'bg-[var(--color-surface)] border border-[var(--color-ai-accent)]/20 rounded-bl-md'
+                      : 'bg-[var(--color-surface)] border border-[var(--color-border)]/60 text-[var(--color-text-primary)] rounded-bl-md'
                     }`}>
                     {msg.requiresLogin ? (
                       <div className="space-y-2.5">

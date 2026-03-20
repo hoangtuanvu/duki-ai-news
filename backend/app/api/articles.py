@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, asc, or_, literal, cast
 from sqlalchemy.dialects.postgresql import JSONB
 from app.database import get_db
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_optional_user
 from app.models.user import User
 from app.models.article import Article, ArticleStatus
 from app.models.summary import Summary, SummaryAngle
@@ -897,10 +897,15 @@ async def get_article_summary_stream(
     angle: str = Query("summary"),
     language: str = Query("en"),
     force: bool = Query(False, description="Bypass cache and regenerate summary"),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Stream an AI summary for an article via SSE."""
+    if current_user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required to use AI analysis",
+        )
     try:
         summary_angle = SummaryAngle(angle)
     except ValueError:

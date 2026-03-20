@@ -45,6 +45,8 @@ import {
   ExternalLink,
   Maximize2,
   ArrowRight,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 
 const MARKDOWN_CLASSES = [
@@ -141,6 +143,12 @@ export default function DeepAnalysisPage() {
   const navFromBookmarks = !!(location.state as any)?.showForm && !!navArticleUrl
 
   // State
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('duki_deep_sidebar') === '1')
+  const toggleSidebar = () => setSidebarCollapsed(prev => {
+    const next = !prev
+    localStorage.setItem('duki_deep_sidebar', next ? '1' : '0')
+    return next
+  })
   const [jobs, setJobs] = useState<AnalysisJob[]>([])
   const [selectedJob, setSelectedJob] = useState<AnalysisJob | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -156,6 +164,7 @@ export default function DeepAnalysisPage() {
   const [promptInput, setPromptInput] = useState('')
   const [selectedTemplate, setSelectedTemplate] = useState<string>('')
   const [submitting, setSubmitting] = useState(false)
+  const [mobileJobsOpen, setMobileJobsOpen] = useState(false)
 
   const pollRef = useRef<NodeJS.Timeout | null>(null)
 
@@ -429,17 +438,27 @@ export default function DeepAnalysisPage() {
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
-      {/* ── Left sidebar: Jobs list ── */}
-      <aside className="w-72 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] flex flex-col">
+      {/* ── Left sidebar: Jobs list (collapsible) ── */}
+      <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
         {/* Sidebar header */}
-        <div className="p-4 border-b border-[var(--color-border)]">
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
-              <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
+        <div className="p-4 border-b border-[var(--color-border)] min-w-[18rem]">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
+                <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
+              </div>
+              <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                {t('reasoning.welcomeTitle')}
+              </span>
             </div>
-            <span className="text-sm font-semibold text-[var(--color-text-primary)]">
-              {t('reasoning.welcomeTitle')}
-            </span>
+            <button
+              onClick={toggleSidebar}
+              className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
+              title={t('feed.collapseSidebar')}
+              aria-label={t('feed.collapseSidebar')}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
           </div>
           <button
             onClick={() => { setShowForm(true); setSelectedJob(null) }}
@@ -521,8 +540,51 @@ export default function DeepAnalysisPage() {
         </div>
       </aside>
 
+      {/* Sidebar expand strip — shown when collapsed (desktop only) */}
+      {sidebarCollapsed && (
+        <button
+          onClick={toggleSidebar}
+          className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer group"
+          title={t('feed.expandSidebar')}
+          aria-label={t('feed.expandSidebar')}
+        >
+          <PanelLeftOpen className="w-4 h-4 text-[var(--color-text-tertiary)] group-hover:text-[var(--color-ai-accent)] transition-colors" />
+        </button>
+      )}
+
       {/* ── Main content ── */}
       <main className="flex-1 overflow-y-auto bg-[var(--color-bg)]">
+        {/* Mobile header — new analysis + my jobs buttons */}
+        <div className="lg:hidden sticky top-0 z-10 px-4 py-2.5 border-b border-[var(--color-border)]/60 bg-[var(--color-bg)]/95 backdrop-blur-sm flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
+              <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
+            </div>
+            <span className="!text-sm font-bold text-[var(--color-text-primary)]">{t('reasoning.welcomeTitle')}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {jobs.length > 0 && (
+              <button
+                onClick={() => setMobileJobsOpen(true)}
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] min-h-[36px] cursor-pointer"
+                aria-label={t('reasoning.myJobs')}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {t('reasoning.myJobs')}
+                <span className="inline-flex items-center justify-center w-4 h-4 !text-[10px] font-bold rounded-full bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]">
+                  {jobs.length > 9 ? '9+' : jobs.length}
+                </span>
+              </button>
+            )}
+            <button
+              onClick={() => { setShowForm(true); setSelectedJob(null) }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 min-h-[36px] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t('reasoning.newAnalysis')}
+            </button>
+          </div>
+        </div>
         {showForm ? (
           <NewAnalysisForm
             t={t}
@@ -555,6 +617,75 @@ export default function DeepAnalysisPage() {
           <EmptyState t={t} onNew={() => setShowForm(true)} />
         )}
       </main>
+
+      {/* Mobile Jobs Bottom Sheet */}
+      {mobileJobsOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileJobsOpen(false)} />
+          <div className="relative bg-[var(--color-surface-card)] rounded-t-2xl max-h-[72vh] flex flex-col shadow-2xl">
+            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+              <div className="w-8 h-1 rounded-full bg-[var(--color-border)]" />
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
+              <div className="flex items-center gap-2">
+                <Brain className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('reasoning.myJobs')}</span>
+                {jobs.length > 0 && <span className="text-xs text-[var(--color-text-tertiary)]">{jobs.length}</span>}
+              </div>
+              <button
+                onClick={() => setMobileJobsOpen(false)}
+                className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+                aria-label={t('common.close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1 py-1">
+              {jobsLoading ? (
+                <div className="flex items-center justify-center py-10">
+                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-secondary)]" />
+                </div>
+              ) : jobs.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-10 px-4 text-center">
+                  <Activity className="w-8 h-8 text-[var(--color-border)]" />
+                  <p className="text-sm text-[var(--color-text-secondary)]">{t('reasoning.noJobs')}</p>
+                </div>
+              ) : jobs.map(job => (
+                <div
+                  key={job.id}
+                  onClick={() => { selectJob(job.id); setMobileJobsOpen(false) }}
+                  className={`group relative flex items-start gap-2.5 px-3 py-3 cursor-pointer border-b border-[var(--color-border)]/40 hover:bg-[var(--color-surface)] transition-colors duration-150 ${selectedJob?.id === job.id ? 'bg-[var(--color-surface)]' : ''}`}
+                >
+                  {selectedJob?.id === job.id && (
+                    <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--color-ai-accent)] rounded-r" />
+                  )}
+                  <div className="mt-0.5 shrink-0">{statusIcon(job.status)}</div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate leading-snug">
+                      {job.title || job.input_topic || job.input_urls?.[0] || t('reasoning.untitled')}
+                    </p>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)] mt-0.5 flex-wrap">
+                      {job.input_topic
+                        ? <span className="flex items-center gap-0.5"><Search className="w-2.5 h-2.5" />{t('reasoning.topicLabel')}</span>
+                        : <span className="flex items-center gap-0.5"><Link2 className="w-2.5 h-2.5" />{job.input_urls?.length || 0} URL{(job.input_urls?.length || 0) !== 1 ? 's' : ''}</span>
+                      }
+                      <span className="text-[var(--color-border)]">·</span>
+                      <span>{timeAgo(job.created_at)}</span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); handleDelete(job.id) }}
+                    aria-label="Delete"
+                    className="shrink-0 p-1.5 hover:bg-[var(--color-trust-low)]/10 rounded-lg transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-[var(--color-trust-low)]" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -597,9 +728,9 @@ function NewAnalysisForm({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-2xl mx-auto px-6 py-8">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-5 sm:py-8">
         {/* Header */}
-        <div className="flex items-start justify-between mb-8">
+        <div className="flex items-start justify-between mb-5 sm:mb-8">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
               <Brain className="w-5 h-5 text-[var(--color-ai-accent)]" />
@@ -836,45 +967,43 @@ function JobDetail({ job, t, isLoading, onRetry, onExport, onDraftNewsForge, cop
   return (
     <div className="flex flex-col h-full">
       {/* ── Sticky header ── */}
-      <div className="sticky top-0 z-10 bg-[var(--color-bg)] border-b border-[var(--color-border)]">
-        <div className="px-6 pt-5 pb-0">
+      <div className="sticky top-14 lg:top-0 z-10 bg-[var(--color-bg)] border-b border-[var(--color-border)]">
+        <div className="px-4 sm:px-6 pt-3 sm:pt-5 pb-0">
           {/* Title row */}
-          <div className="flex items-start justify-between gap-4 mb-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="mt-0.5 shrink-0 w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
-                <Brain className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" style={{ width: '1.125rem', height: '1.125rem' }} />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-base font-bold text-[var(--color-text-primary)] leading-snug">
-                  {job.insights?.title || job.title || t('reasoning.untitled')}
-                </h1>
-                <div className="flex items-center flex-wrap gap-2 text-[11px] text-[var(--color-text-secondary)] mt-1">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    {job.created_at ? new Date(job.created_at).toLocaleString() : ''}
+          <div className="flex items-start gap-2.5 mb-2">
+            <div className="hidden sm:flex mt-0.5 shrink-0 w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/10 items-center justify-center">
+              <Brain className="w-4.5 h-4.5 text-[var(--color-ai-accent)]" style={{ width: '1.125rem', height: '1.125rem' }} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-sm sm:text-base font-bold text-[var(--color-text-primary)] leading-snug">
+                {job.insights?.title || job.title || t('reasoning.untitled')}
+              </h1>
+              <div className="flex items-center gap-2 text-[11px] text-[var(--color-text-secondary)] mt-1 overflow-x-auto pb-0.5 scrollbar-hide flex-nowrap">
+                <span className="flex items-center gap-1 shrink-0">
+                  <Clock className="w-3 h-3" />
+                  {job.created_at ? new Date(job.created_at).toLocaleString() : ''}
+                </span>
+                {job.input_topic && (
+                  <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] shrink-0">
+                    <Search className="w-2.5 h-2.5" />
+                    {job.input_topic}
                   </span>
-                  {job.input_topic && (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)]">
-                      <Search className="w-2.5 h-2.5" />
-                      {job.input_topic}
-                    </span>
-                  )}
-                  {job.template && (
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 font-medium">
-                      {job.template}
-                    </span>
-                  )}
-                  {confidencePct !== null && (
-                    <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] border border-[var(--color-trust-high)]/20 font-medium">
-                      <Activity className="w-2.5 h-2.5" />
-                      {confidencePct}%
-                    </span>
-                  )}
-                </div>
+                )}
+                {job.template && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 font-medium shrink-0">
+                    {job.template}
+                  </span>
+                )}
+                {confidencePct !== null && (
+                  <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] border border-[var(--color-trust-high)]/20 font-medium shrink-0">
+                    <Activity className="w-2.5 h-2.5" />
+                    {confidencePct}%
+                  </span>
+                )}
               </div>
             </div>
-            {/* Action buttons */}
-            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+            {/* Desktop action buttons */}
+            <div className="hidden sm:flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
               {(job.status === 'failed' || job.status === 'completed') && (
                 <button
                   onClick={() => onRetry(job.id)}
@@ -907,26 +1036,88 @@ function JobDetail({ job, t, isLoading, onRetry, onExport, onDraftNewsForge, cop
               )}
             </div>
           </div>
+          {/* Mobile action buttons row */}
+          <div className="flex sm:hidden items-center gap-2 mb-3 overflow-x-auto pb-1 scrollbar-hide">
+            {(job.status === 'failed' || job.status === 'completed') && (
+              <button
+                onClick={() => onRetry(job.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 !text-xs rounded-lg border border-amber-500/30 bg-amber-500/8 text-amber-600 dark:text-amber-400 hover:bg-amber-500/15 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {t('reasoning.retry')}
+              </button>
+            )}
+            {job.status === 'completed' && (
+              <button
+                onClick={() => onExport(job.id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 !text-xs rounded-lg border transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap ${copied
+                  ? 'border-[var(--color-trust-high)]/30 bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)]'
+                  : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)]'
+                  }`}
+              >
+                {copied ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? t('reasoning.copied') : t('reasoning.copyMd')}
+              </button>
+            )}
+            {job.status === 'completed' && job.insights && (
+              <button
+                onClick={onDraftNewsForge}
+                className="flex items-center gap-1.5 px-3 py-1.5 !text-xs rounded-lg border border-[var(--color-ai-accent)]/25 bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/15 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {t('reasoning.draftShort')}
+              </button>
+            )}
+          </div>
 
-          {/* Pipeline progress */}
-          <PipelineProgress job={job} t={t} isRunning={isRunning} />
+          {/* Pipeline progress — desktop: full box; mobile: compact bar when running, error chip when failed, hidden when done */}
+          <div className="hidden sm:block">
+            <PipelineProgress job={job} t={t} isRunning={isRunning} />
+          </div>
+          {isRunning && (
+            <div className="sm:hidden mb-2 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-ai-accent)] shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-medium text-[var(--color-ai-accent)] truncate">
+                    {t(`reasoning.step.${job.current_step || 'fetching'}`)}
+                  </span>
+                  <span className="text-[11px] text-[var(--color-text-secondary)] shrink-0 ml-2">
+                    {job.steps_completed}/{job.total_steps}
+                  </span>
+                </div>
+                <div className="h-1.5 bg-[var(--color-border)] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent)]/70 rounded-full transition-all duration-700"
+                    style={{ width: `${Math.max(8, (job.steps_completed / job.total_steps) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+          {!isRunning && job.status === 'failed' && (
+            <div className="sm:hidden mb-2 flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-trust-low)]/8 border border-[var(--color-trust-low)]/20">
+              <AlertTriangle className="w-3.5 h-3.5 text-[var(--color-trust-low)] shrink-0" />
+              <span className="text-xs text-[var(--color-trust-low)]">{t('reasoning.failed')}</span>
+            </div>
+          )}
 
           {/* Tabs */}
           {tabs.length > 1 && (
-            <div className="flex gap-0.5 mt-4 -mb-px">
+            <div className="flex gap-0.5 mt-3 sm:mt-4 -mb-px overflow-x-auto scrollbar-hide">
               {tabs.map(tab => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 transition-all duration-150 cursor-pointer whitespace-nowrap ${effectiveTab === tab.id
+                  className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 !text-xs font-medium border-b-2 transition-all duration-150 cursor-pointer whitespace-nowrap ${effectiveTab === tab.id
                     ? 'border-[var(--color-ai-accent)] text-[var(--color-ai-accent)]'
                     : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
                 >
                   <tab.icon className="w-3.5 h-3.5" />
                   {tab.label}
                   {tab.count !== undefined && (
-                    <span className={`text-[10px] px-1.5 py-0 rounded-full font-semibold ${effectiveTab === tab.id ? 'bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]' : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)]'}`}>
-                      {tab.count}
+                    <span className={`!text-[10px] px-1.5 py-0 rounded-full font-semibold ${effectiveTab === tab.id ? 'bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]' : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)]'}`}>
+                      {/* {tab.count} */}
                     </span>
                   )}
                 </button>
@@ -938,7 +1129,7 @@ function JobDetail({ job, t, isLoading, onRetry, onExport, onDraftNewsForge, cop
 
       {/* ── Tab content ── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto px-6 py-6 space-y-5">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
           {/* Error */}
           {job.error_message && (
             <div className="p-4 rounded-xl bg-[var(--color-trust-low)]/8 border border-[var(--color-trust-low)]/20 text-[var(--color-trust-low)] text-sm flex items-start gap-3">
@@ -1256,9 +1447,6 @@ function EmptyState({ t, onNew }: { t: (key: string) => string; onNew: () => voi
         <Brain className="w-8 h-8 text-[var(--color-ai-accent)]" />
       </div>
 
-      <h2 className="text-xl font-bold text-[var(--color-text-primary)] mb-2">
-        {t('reasoning.welcomeTitle')}
-      </h2>
       <p className="text-sm text-[var(--color-text-secondary)] max-w-md leading-relaxed mb-8">
         {t('reasoning.welcomeDesc')}
       </p>

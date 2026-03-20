@@ -91,13 +91,13 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-[var(--color-surface)] flex">
       {/* Left panel — brand + value prop */}
-      <div className="hidden lg:flex lg:w-1/2 bg-[#0F1117] flex-col justify-between p-12">
+      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] flex-col justify-between p-12">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--color-ai-accent)] flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
             <Newspaper className="w-5 h-5 text-white" />
           </div>
           <span className="font-bold text-xl text-white tracking-tight">
-            Duki<span className="text-[var(--color-ai-accent)]">News</span>
+            Duki<span className="text-white/80">News</span>
           </span>
         </div>
 
@@ -105,7 +105,7 @@ export default function LoginPage() {
           <h1 className="text-4xl font-bold text-white leading-tight" style={{ lineHeight: '1.15' }}>
             {t('login.tagline').split('.')[0]}.<br />{t('login.tagline').split('.').slice(1).join('.').trim() || ''}
           </h1>
-          <p className="text-lg text-[#9CA3AF] max-w-md" style={{ lineHeight: '1.6' }}>
+          <p className="text-lg text-white/70 max-w-md" style={{ lineHeight: '1.6' }}>
             {t('login.subtitle')}
           </p>
           <div className="flex gap-6 pt-2">
@@ -116,13 +116,13 @@ export default function LoginPage() {
             ].map((item) => (
               <div key={item.label} className="flex flex-col gap-1">
                 <span className="text-sm font-semibold text-white">{item.label}</span>
-                <span className="text-xs text-[#6B7280]">{item.desc}</span>
+                <span className="text-xs text-white/60">{item.desc}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="text-xs text-[#4B5563]">{t('login.provenance')}</p>
+        <p className="text-xs text-white/40">{t('login.provenance')}</p>
       </div>
 
       {/* Right panel — form */}

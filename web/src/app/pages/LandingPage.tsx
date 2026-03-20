@@ -245,7 +245,7 @@ export default function LandingPage() {
                 <div key={a.title} style={{ border: '1px solid var(--color-border)', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
                   <div style={{ fontSize: 12, fontWeight: 600 }}>{a.title}</div>
                   <div style={{ fontSize: 11, color: 'var(--color-text-tertiary)', marginTop: 4 }}>
-                    {a.source} · 🛡️ {a.trust} · {a.time}
+                    {a.source} · <Shield className="w-3 h-3" style={{ display: 'inline', verticalAlign: 'text-bottom' }} /> {a.trust} · {a.time}
                   </div>
                 </div>
               ))}
@@ -380,7 +380,7 @@ const LP_CSS = `
 
   /* ── Gradient text ───────────────────────────────────────── */
   .lp-gradient-text {
-    background: linear-gradient(135deg, var(--color-ai-accent), #818CF8);
+    background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -424,7 +424,7 @@ const LP_CSS = `
   }
   .lp-logo-icon {
     width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
-    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+    background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
     display: flex; align-items: center; justify-content: center;
   }
   .lp-nav-links { display: flex; gap: 28px; }
@@ -473,7 +473,7 @@ const LP_CSS = `
     border: none; transition: filter .2s, transform .2s, border-color .2s, color .2s;
   }
   .lp-btn-primary {
-    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+    background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
     color: white;
     box-shadow: 0 4px 12px color-mix(in srgb, var(--color-ai-accent) 40%, transparent);
   }
@@ -517,7 +517,7 @@ const LP_CSS = `
     filter: blur(80px); opacity: .12; pointer-events: none;
   }
   .lp-blob-1 { width:500px;height:500px;background:var(--color-ai-accent);top:-100px;right:-100px;animation:lp-float 8s ease-in-out infinite; }
-  .lp-blob-2 { width:400px;height:400px;background:#818CF8;bottom:-80px;left:-80px;animation:lp-float 10s ease-in-out infinite 2s; }
+  .lp-blob-2 { width:400px;height:400px;background:var(--color-ai-accent);bottom:-80px;left:-80px;animation:lp-float 10s ease-in-out infinite 2s; }
   .lp-blob-3 { width:300px;height:300px;background:var(--color-trust-high);top:40%;left:50%;animation:lp-float 12s ease-in-out infinite 4s; }
   .lp-hero-inner {
     position: relative;
@@ -651,7 +651,7 @@ const LP_CSS = `
   }
   .lp-step-num {
     width: 44px; height: 44px; border-radius: 50%;
-    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+    background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
     color: white; display: flex; align-items: center; justify-content: center;
     font-size: 17px; font-weight: 700; margin: 0 auto 14px;
   }
@@ -695,7 +695,7 @@ const LP_CSS = `
 
   /* ── CTA section ─────────────────────────────────────────── */
   .lp-cta {
-    background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+    background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
     color: white; text-align: center; padding: 100px 0;
   }
   .lp-cta-title {
@@ -781,7 +781,7 @@ const LP_CSS = `
     .lp-nav-mobile-cta {
       display: block; margin: 12px 24px 16px;
       padding: 12px 20px; border-radius: 9999px;
-      background: linear-gradient(135deg, var(--color-ai-accent), #4338CA);
+      background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
       color: white; font-size: 14px; font-weight: 600;
       text-align: center; text-decoration: none;
     }

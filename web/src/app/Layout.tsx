@@ -185,15 +185,15 @@ export default function Layout() {
     }`
 
   return (
-    <div className="min-h-screen bg-[var(--color-surface)]">
-      {/* Top nav — glassmorphism floating pill style */}
-      <header className="sticky top-0 z-40 flex items-center justify-center px-4 pt-3 pb-1" style={{ height: '64px' }}>
+    <div className="min-h-dvh bg-[var(--color-surface)]">
+      {/* Top nav — glassmorphism floating pill */}
+      <header className="sticky top-0 z-40 flex items-center justify-center px-3 sm:px-4 pt-2 sm:pt-3 pb-1" style={{ height: '60px' }}>
         <div
-          className="flex h-12 items-center justify-between w-full max-w-screen-xl px-3 sm:px-4 rounded-2xl gap-4"
+          className="flex h-11 sm:h-12 items-center justify-between w-full max-w-screen-xl px-3 sm:px-4 rounded-2xl gap-3 sm:gap-4"
           style={{
             background: 'var(--color-surface-glass)',
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
+            backdropFilter: 'blur(24px) saturate(1.2)',
+            WebkitBackdropFilter: 'blur(24px) saturate(1.2)',
             border: '1px solid var(--color-surface-glass-border)',
             boxShadow: 'var(--shadow-nav)',
           }}
@@ -283,141 +283,187 @@ export default function Layout() {
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-2 h-2 bg-[var(--color-trust-low)] rounded-full" />
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 flex items-center justify-center bg-[var(--color-trust-low)] text-white text-[10px] font-bold rounded-full leading-none">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-[360px] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl z-50 overflow-hidden flex flex-col" style={{ maxHeight: '480px', boxShadow: 'var(--shadow-elevated)' }}>
-                  {selectedNotif ? (
-                    /* Detail view */
-                    <>
-                      <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/50 shrink-0">
-                        <button
-                          onClick={() => setSelectedNotif(null)}
-                          className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
-                          aria-label="Back to notifications"
-                        >
-                          <ArrowLeft className="w-4 h-4" />
-                        </button>
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <NotifIcon type={selectedNotif.type} />
-                          <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{selectedNotif.title}</span>
-                        </div>
-                      </div>
-                      <div className="overflow-y-auto p-4 space-y-3 flex-1">
-                        <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
-                          <span className="capitalize font-medium text-[var(--color-text-secondary)]">{selectedNotif.type?.replace(/_/g, ' ')}</span>
-                          <span>·</span>
-                          <span>{notifTimeAgo(selectedNotif.created_at, t)}</span>
-                        </p>
-                        <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
-                        <div className="flex items-center gap-2 mt-2">
-                          {selectedNotif.action_url && (
-                            <button
-                              onClick={() => handleNotifAction(selectedNotif.action_url)}
-                              className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-                            >
-                              View details &rarr;
-                            </button>
-                          )}
+                <>
+                  {/* Mobile backdrop */}
+                  <div
+                    className="sm:hidden fixed inset-0 z-[48] bg-black/40"
+                    style={{ backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)' }}
+                    onClick={() => setNotifOpen(false)}
+                    aria-hidden="true"
+                  />
+
+                  {/* Notification panel — bottom sheet on mobile, dropdown on desktop */}
+                  <div
+                    className="fixed inset-x-0 bottom-0 z-[49] flex flex-col rounded-t-2xl overflow-hidden sm:absolute sm:inset-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[360px] sm:rounded-2xl sm:z-50"
+                    style={{
+                      maxHeight: '85vh',
+                      background: 'var(--color-surface-card)',
+                      border: '1px solid rgba(var(--color-border-rgb, 0,0,0), 0.12)',
+                      boxShadow: 'var(--shadow-elevated)',
+                    }}
+                  >
+                    {/* Mobile drag handle */}
+                    <div className="sm:hidden flex-none flex justify-center pt-2.5 pb-1 shrink-0">
+                      <div className="w-10 h-1 rounded-full bg-[var(--color-border)]" />
+                    </div>
+
+                    {selectedNotif ? (
+                      /* Detail view */
+                      <>
+                        <div className="flex items-center gap-2 px-4 py-3.5 sm:py-3 border-b border-[var(--color-border)] bg-[var(--color-surface)]/50 shrink-0">
                           <button
-                            onClick={() => handleDismissNotif(selectedNotif.id)}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                            onClick={() => setSelectedNotif(null)}
+                            className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
+                            aria-label={t('notifications.back')}
                           >
-                            <Trash2 className="w-3 h-3" /> {t('layout.dismiss')}
+                            <ArrowLeft className="w-4 h-4" />
+                          </button>
+                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                            <NotifIcon type={selectedNotif.type} />
+                            <span className="text-sm font-semibold text-[var(--color-text-primary)] truncate">{selectedNotif.title}</span>
+                          </div>
+                          <button
+                            onClick={() => setNotifOpen(false)}
+                            className="sm:hidden p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors cursor-pointer"
+                            aria-label={t('common.close')}
+                          >
+                            <X className="w-4 h-4" />
                           </button>
                         </div>
-                      </div>
-                    </>
-                  ) : (
-                    /* List view */
-                    <>
-                      <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-surface)]/50">
-                        <div className="flex items-center gap-2">
-                          <Bell className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                          <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
-                          {unreadCount > 0 && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)] text-white min-w-[18px] text-center">
-                              {unreadCount > 99 ? '99+' : unreadCount}
+                        <div className="overflow-y-auto p-4 space-y-3 flex-1" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+                          <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1.5 flex-wrap">
+                            <span className="capitalize font-medium text-[var(--color-text-secondary)]">
+                              {t(`notifications.type.${selectedNotif.type}`, { defaultValue: selectedNotif.type?.replace(/_/g, ' ') })}
                             </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {unreadCount > 0 && (
-                            <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors cursor-pointer">
-                              {t('notifications.markAllRead')}
-                            </button>
-                          )}
-                          {notifications.length > 0 && (
-                            <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors cursor-pointer">
-                              {t('layout.clearAll')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="overflow-y-auto flex-1">
-                        {notifications.length === 0 ? (
-                          <div className="px-4 py-10 text-center">
-                            <div className="w-10 h-10 rounded-full bg-[var(--color-surface)] flex items-center justify-center mx-auto mb-3">
-                              <Bell className="w-5 h-5 text-[var(--color-text-tertiary)]" />
-                            </div>
-                            <p className="text-sm text-[var(--color-text-tertiary)]">{t('notifications.empty')}</p>
-                          </div>
-                        ) : (
-                          // Sort: unread first by relevance type, then by date
-                          [...notifications]
-                            .sort((a, b) => {
-                              // Priority: breaking_news > ai_news_digest > usage_warning > others
-                              const priority: Record<string, number> = { breaking_news: 4, ai_news_digest: 3, usage_warning: 2, plan_update: 1 }
-                              if (!a.is_read && b.is_read) return -1
-                              if (a.is_read && !b.is_read) return 1
-                              const ap = priority[a.type] ?? 0
-                              const bp = priority[b.type] ?? 0
-                              if (ap !== bp) return bp - ap
-                              return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-                            })
-                            .map((notif) => (
+                            <span>·</span>
+                            <span>{notifTimeAgo(selectedNotif.created_at, t)}</span>
+                          </p>
+                          <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
+                          <div className="flex items-center gap-2 pt-1 flex-wrap">
+                            {selectedNotif.action_url && (
                               <button
-                                key={notif.id}
-                                onClick={() => handleNotifClick(notif)}
-                                className={`group w-full text-left px-4 py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 cursor-pointer ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
+                                onClick={() => handleNotifAction(selectedNotif.action_url)}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer"
                               >
-                                <div className="flex items-start gap-3">
-                                  <div className="mt-0.5">
-                                    <NotifIcon type={notif.type} />
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-start justify-between gap-2">
-                                      <p className={`text-sm leading-snug line-clamp-1 ${!notif.is_read ? 'font-semibold text-[var(--color-text-primary)]' : 'font-medium text-[var(--color-text-secondary)]'}`}>
-                                        {notif.title}
-                                      </p>
-                                      <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 mt-0.5">{notifTimeAgo(notif.created_at, t)}</span>
-                                    </div>
-                                    {notif.body && (
-                                      <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    {!notif.is_read && (
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
-                                    )}
-                                    <button
-                                      onClick={(e) => handleDismissNotif(notif.id, e)}
-                                      className="p-1 rounded hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                                      title={t('layout.dismiss')}
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                </div>
+                                {t('layout.viewDetails')}
                               </button>
-                            ))
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
+                            )}
+                            <button
+                              onClick={() => handleDismissNotif(selectedNotif.id)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> {t('layout.dismiss')}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      /* List view */
+                      <>
+                        <div className="flex items-center justify-between px-4 py-3.5 sm:py-3 border-b border-[var(--color-border)] shrink-0 bg-[var(--color-surface)]/50">
+                          <div className="flex items-center gap-2">
+                            <Bell className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                            <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('notifications.title')}</span>
+                            {unreadCount > 0 && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[var(--color-ai-accent)] text-white min-w-[18px] text-center">
+                                {unreadCount > 99 ? '99+' : unreadCount}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            {unreadCount > 0 && (
+                              <button onClick={handleMarkAllRead} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors cursor-pointer whitespace-nowrap">
+                                {t('notifications.markAllRead')}
+                              </button>
+                            )}
+                            {notifications.length > 0 && (
+                              <button onClick={handleClearAll} className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors cursor-pointer whitespace-nowrap">
+                                {t('layout.clearAll')}
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setNotifOpen(false)}
+                              className="sm:hidden p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] transition-colors cursor-pointer -mr-1"
+                              aria-label={t('common.close')}
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="overflow-y-auto flex-1" style={{ maxHeight: 'calc(85vh - 60px)' }}>
+                          {notifications.length === 0 ? (
+                            <div className="px-4 py-12 text-center">
+                              <div className="w-12 h-12 rounded-full bg-[var(--color-surface)] flex items-center justify-center mx-auto mb-3">
+                                <Bell className="w-6 h-6 text-[var(--color-text-tertiary)]" />
+                              </div>
+                              <p className="text-sm font-medium text-[var(--color-text-secondary)]">{t('notifications.empty')}</p>
+                              <p className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('notifications.emptyHint')}</p>
+                            </div>
+                          ) : (
+                            // Sort: unread first by relevance type, then by date
+                            [...notifications]
+                              .sort((a, b) => {
+                                // Priority: breaking_news > ai_news_digest > usage_warning > others
+                                const priority: Record<string, number> = { breaking_news: 4, ai_news_digest: 3, usage_warning: 2, plan_update: 1 }
+                                if (!a.is_read && b.is_read) return -1
+                                if (a.is_read && !b.is_read) return 1
+                                const ap = priority[a.type] ?? 0
+                                const bp = priority[b.type] ?? 0
+                                if (ap !== bp) return bp - ap
+                                return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+                              })
+                              .map((notif) => (
+                                <button
+                                  key={notif.id}
+                                  onClick={() => handleNotifClick(notif)}
+                                  className={`group w-full text-left px-4 py-3.5 sm:py-3 border-b border-[var(--color-border)]/60 hover:bg-[var(--color-surface)] transition-colors last:border-0 cursor-pointer ${!notif.is_read ? 'bg-[var(--color-ai-accent)]/[0.04]' : ''}`}
+                                >
+                                  <div className="flex items-start gap-3">
+                                    <div className="mt-0.5 shrink-0">
+                                      <NotifIcon type={notif.type} />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <p className={`text-sm leading-snug line-clamp-1 ${!notif.is_read ? 'font-semibold text-[var(--color-text-primary)]' : 'font-medium text-[var(--color-text-secondary)]'}`}>
+                                          {notif.title}
+                                        </p>
+                                        <span className="text-[10px] text-[var(--color-text-tertiary)] shrink-0 mt-0.5">{notifTimeAgo(notif.created_at, t)}</span>
+                                      </div>
+                                      {notif.body && (
+                                        <p className="text-xs text-[var(--color-text-tertiary)] line-clamp-2 mt-0.5 leading-relaxed">{notif.body}</p>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0 ml-1">
+                                      {!notif.is_read && (
+                                        <span className="w-2 h-2 rounded-full bg-[var(--color-ai-accent)] shrink-0" />
+                                      )}
+                                      <button
+                                        onClick={(e) => handleDismissNotif(notif.id, e)}
+                                        className="p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
+                                        title={t('layout.dismiss')}
+                                        aria-label={t('layout.dismiss')}
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </button>
+                              ))
+                          )}
+                          {/* Safe-area bottom spacer on mobile */}
+                          <div className="sm:hidden h-[env(safe-area-inset-bottom,0px)]" />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </>
               )}
             </div>}
 
@@ -517,74 +563,59 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* Floating AI Agent button — opens chat modal */}
-      {user && (
-        <button
-          onClick={() => setAgentModalOpen(true)}
-          className="fixed bottom-6 right-6 z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white flex items-center justify-center hover:opacity-90 hover:scale-105 transition-all duration-200 hidden sm:flex cursor-pointer"
-          style={{ boxShadow: '0 4px 20px -4px rgba(99,102,241,0.55)' }}
-          aria-label={t('nav.agent')}
-          title={t('nav.agent')}
-        >
-          <Bot className="w-5 h-5" />
-        </button>
-      )}
+      {/* Floating AI Agent button — always visible; auth gate is inside the modal */}
+      <button
+        onClick={() => setAgentModalOpen(true)}
+        className="fixed z-30 right-4 bottom-24 sm:right-6 sm:bottom-6 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white flex items-center justify-center hover:opacity-90 hover:scale-105 transition-all duration-200 cursor-pointer"
+        style={{ boxShadow: '0 4px 20px -4px rgba(99,102,241,0.55)' }}
+        aria-label={t('nav.agent')}
+        title={t('nav.agent')}
+      >
+        <Bot className="w-5 h-5" />
+      </button>
 
       {/* Agent Chat Modal — rendered for all users; shows guest teaser for non-auth */}
       <AgentModal isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} />
 
-      {/* Mobile bottom nav — slim, glassmorphism */}
+      {/* Mobile bottom nav — glass, safe area aware */}
       <nav
-        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-2 pt-0.5"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 px-2"
         style={{
           background: 'var(--color-surface-glass)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
+          backdropFilter: 'blur(24px) saturate(1.2)',
+          WebkitBackdropFilter: 'blur(24px) saturate(1.2)',
           borderTop: '1px solid var(--color-surface-glass-border)',
+          paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))',
         }}
         role="navigation"
         aria-label="Mobile navigation"
       >
-        <div className="flex justify-around items-end py-1">
+        <div className="flex justify-around items-center pt-1.5 pb-0.5">
           {(user ? [
-            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
-            { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
-            { to: '__agent__', icon: Bot, label: t('nav.agent'), featured: true },
-            { to: '/bookmarks', icon: Bookmark, label: t('nav.saved'), featured: false },
-            { to: '/profile', icon: Settings, label: t('nav.settings'), featured: false },
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
+            { to: '/newsforge', icon: PenTool, label: t('nav.newsforge') },
+            { to: '/deep-analysis', icon: Microscope, label: t('nav.deepAnalysisShort') },
+            { to: '/bookmarks', icon: Bookmark, label: t('nav.saved') },
           ] : [
-            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true, featured: false },
-            { to: '/trends', icon: TrendingUp, label: t('nav.trends'), featured: false },
-            { to: '__agent__', icon: Bot, label: t('nav.agent'), featured: true },
-            { to: '/landing', icon: Zap, label: t('nav.about'), featured: false },
-            { to: '/login', icon: LogOut, label: t('nav.signin'), featured: false },
-          ] as Array<{ to: string; icon: React.ElementType; label: string; end?: boolean; featured: boolean }>).map(({ to, icon: Icon, label, end, featured }) => (
-            to === '__agent__' ? (
-              <button
-                key="agent-btn"
-                onClick={() => setAgentModalOpen(true)}
-                className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold min-w-[52px] pb-0.5"
-                aria-label={label}
-              >
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] mb-0.5" style={{ boxShadow: '0 4px 16px -4px rgba(99,102,241,0.55)' }}>
-                  <Icon className="w-[18px] h-[18px] text-white" />
-                </div>
-                <span className="text-[var(--color-ai-accent)]">{label}</span>
-              </button>
-            ) : (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[48px] transition-colors duration-150 pb-0.5 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'}`
-                }
-                aria-label={label}
-              >
-                <Icon className="w-5 h-5" />
-                <span>{label}</span>
-              </NavLink>
-            )
+            { to: '/feeds', icon: Newspaper, label: t('nav.feed'), end: true },
+            { to: '/trends', icon: TrendingUp, label: t('nav.trends') },
+            { to: '/newsforge', icon: PenTool, label: t('nav.newsforge') },
+            { to: '/deep-analysis', icon: Microscope, label: t('nav.deepAnalysisShort') },
+            { to: '/login', icon: LogOut, label: t('nav.signin') },
+          ] as Array<{ to: string; icon: React.ElementType; label: string; end?: boolean }>).map(({ to, icon: Icon, label, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium min-w-[44px] min-h-[44px] transition-colors duration-200 active:scale-95 ${isActive ? 'text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)]'}`
+              }
+              aria-label={label}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-[56px] text-center leading-tight">{label}</span>
+            </NavLink>
           ))}
         </div>
       </nav>
