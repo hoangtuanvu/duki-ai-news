@@ -1,0 +1,122 @@
+import uuid
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi import HTTPException
+
+from tests.conftest import _make_user
+
+
+class _ScalarResult:
+    def __init__(self, value):
+        self._value = value
+
+    def scalar_one_or_none(self):
+        return self._value
+
+
+class TestAuthBusinessRegistration:
+    @pytest.mark.asyncio
+    async def test_register_marks_company_email_as_business(self, monkeypatch):
+        from app.api.auth import register
+        from app.schemas.auth import UserCreate
+
+        monkeypatch.setattr("app.api.auth.settings.EMAIL_VERIFICATION_ENABLED", False)
+        monkeypatch.setattr("app.api.auth.settings.SMTP_HOST", "")
+        monkeypatch.setattr("app.api.auth.settings.GMAIL_REFRESH_TOKEN", "")
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(None))
+        db.flush = AsyncMock()
+
+        captured = {}
+
+        def _capture_add(user):
+            captured["user"] = user
+
+        db.add = _capture_add
+
+        with patch(
+            "app.services.notification_service.create_welcome_notification",
+            new_callable=AsyncMock,
+        ) as mock_welcome:
+            res = await register(
+                UserCreate(
+                    email="Founder@AcmeAI.com",
+                    password="password123",
+                    name="Founder",
+                ),
+                db,
+            )
+
+        user = captured["user"]
+        assert user.email == "founder@acmeai.com"
+        assert user.is_business_account is True
+        assert user.business_domain == "acmeai.com"
+        assert user.business_verification_token
+        assert user.business_verification_expires is not None
+        assert res["user"]["is_business_account"] is True
+        mock_welcome.assert_awaited_once()
+
+
+class TestAdminDeleteUser:
+    @pytest.mark.asyncio
+    async def test_non_admin_cannot_delete_user(self):
+        from app.api import admin as admin_api
+
+        non_admin = _make_user()
+        non_admin.is_admin = False
+
+        db = AsyncMock()
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_api.admin_delete_user(
+                user_id=str(uuid.uuid4()),
+                current_user=non_admin,
+                db=db,
+            )
+
+        assert exc.value.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_admin_cannot_delete_self(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+
+        db = AsyncMock()
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_api.admin_delete_user(
+                user_id=str(admin_user.id),
+                current_user=admin_user,
+                db=db,
+            )
+
+        assert exc.value.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_admin_delete_user_calls_account_service(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+
+        target_user = _make_user(user_id=uuid.uuid4())
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+
+        with patch(
+            "app.services.account_service.delete_user_account", new_callable=AsyncMock
+        ) as mock_delete:
+            result = await admin_api.admin_delete_user(
+                user_id=str(target_user.id),
+                current_user=admin_user,
+                db=db,
+            )
+
+        assert result["status"] == "ok"
+        assert result["deleted_user_id"] == str(target_user.id)
+        mock_delete.assert_awaited_once_with(target_user.id, db)

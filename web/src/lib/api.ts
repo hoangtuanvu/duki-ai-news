@@ -643,6 +643,12 @@ export async function adminUpdateUser(userId: string, data: { plan?: string; is_
   })
 }
 
+export async function adminDeleteUser(userId: string) {
+  return api(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+  })
+}
+
 // Admin - Notifications
 export async function adminSendNotification(data: { user_id?: string; title: string; body: string; type?: string }) {
   return api('/api/v1/admin/notifications/send', {

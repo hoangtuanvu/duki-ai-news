@@ -340,6 +340,33 @@ async def admin_update_user(
     }
 
 
+@router.delete("/users/{user_id}")
+async def admin_delete_user(
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete a user account and related data (admin only)."""
+    _require_admin(current_user)
+
+    target_id = UUID(user_id)
+    if target_id == current_user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="Admin cannot delete their own account from this endpoint",
+        )
+
+    result = await db.execute(select(User).where(User.id == target_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    from app.services.account_service import delete_user_account
+
+    await delete_user_account(target_id, db)
+    return {"status": "ok", "deleted_user_id": str(target_id)}
+
+
 # ── Notifications (send to users) ──
 
 

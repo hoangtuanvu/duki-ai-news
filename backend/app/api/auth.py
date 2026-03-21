@@ -117,13 +117,18 @@ def _user_response(user: User) -> dict:
 
 @router.post("/register")
 async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
-    existing = await db.execute(select(User).where(User.email == body.email))
+    email = body.email.strip().lower()
+    existing = await db.execute(select(User).where(User.email == email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
+    is_business = _is_business_email(email)
+    business_domain = email.rsplit("@", 1)[-1].lower() if is_business else None
+    business_token = secrets.token_urlsafe(32) if is_business else None
+
     verification_token = secrets.token_urlsafe(32)
     user = User(
-        email=body.email,
+        email=email,
         password_hash=_hash_password(body.password),
         name=body.name,
         auth_provider=AuthProvider.LOCAL.value,
@@ -135,6 +140,12 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             datetime.now(timezone.utc) + timedelta(hours=24)
             if settings.EMAIL_VERIFICATION_ENABLED
             else None
+        ),
+        is_business_account=is_business,
+        business_domain=business_domain,
+        business_verification_token=business_token,
+        business_verification_expires=(
+            datetime.now(timezone.utc) + timedelta(hours=72) if is_business else None
         ),
     )
     db.add(user)
@@ -152,6 +163,21 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
+
+    # Send business verification email for company-domain signups.
+    if is_business and (settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST):
+        try:
+            from app.services import email_service
+
+            await email_service.send_business_verification_email(
+                user.email,
+                business_token,
+                user.name,
+                user.business_domain,
+                user.locale,
+            )
+        except Exception as e:
+            logger.error("Failed to send business verification email: %s", e)
 
     # Send welcome notification
     from app.services import notification_service
@@ -293,7 +319,7 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
         await db.flush()
 
         # Send business verification email if applicable
-        if is_business and settings.SMTP_HOST:
+        if is_business and (settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST):
             try:
                 from app.services import email_service
 
@@ -506,7 +532,7 @@ async def resend_business_verification(
     )
     await db.flush()
 
-    if settings.SMTP_HOST:
+    if settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST:
         try:
             from app.services import email_service
 
@@ -648,48 +674,8 @@ async def delete_account(
     db: AsyncSession = Depends(get_db),
 ):
     """Permanently delete the authenticated user's account and all related data."""
-    from sqlalchemy import delete as sa_delete
-    from app.models.bookmark import Bookmark
-    from app.models.seen import UserArticleSeen
-    from app.models.generation_job import GenerationJob
-    from app.models.user_preference import UserPreference
-    from app.models.subscription import UserSourceSubscription
-    from app.models.reading_streak import ReadingStreak
-    from app.models.notification import Notification
+    from app.services.account_service import delete_user_account
 
-    uid = current_user.id
-    # Delete related data (order matters for FK constraints)
-    from sqlalchemy import update as sa_update
-    from app.models.source import Source
-    from app.models.feedback import Feedback
-    from app.models.analysis_job import AnalysisJob
-    from app.models.chat import ChatSession
-
-    # Null out editor_id on generation jobs where this user was the editor
-    # (these are OTHER users' jobs, so we keep the job but remove the editor ref)
-    await db.execute(
-        sa_update(GenerationJob)
-        .where(GenerationJob.editor_id == uid)
-        .values(editor_id=None)
-    )
-    await db.execute(sa_delete(Bookmark).where(Bookmark.user_id == uid))
-    await db.execute(sa_delete(UserArticleSeen).where(UserArticleSeen.user_id == uid))
-    await db.execute(sa_delete(GenerationJob).where(GenerationJob.user_id == uid))
-    await db.execute(sa_delete(UserPreference).where(UserPreference.user_id == uid))
-    await db.execute(
-        sa_delete(UserSourceSubscription).where(UserSourceSubscription.user_id == uid)
-    )
-    await db.execute(sa_delete(ReadingStreak).where(ReadingStreak.user_id == uid))
-    await db.execute(sa_delete(Notification).where(Notification.user_id == uid))
-    await db.execute(sa_delete(Feedback).where(Feedback.user_id == uid))
-    await db.execute(sa_delete(AnalysisJob).where(AnalysisJob.user_id == uid))
-    await db.execute(sa_delete(ChatSession).where(ChatSession.user_id == uid))
-    # Detach sources owned by this user (keep source records, remove ownership)
-    await db.execute(
-        sa_update(Source).where(Source.user_id == uid).values(user_id=None)
-    )
-    # Delete the user
-    await db.execute(sa_delete(User).where(User.id == uid))
-    await db.flush()
+    await delete_user_account(current_user.id, db)
 
     return {"message": "Account deleted successfully"}

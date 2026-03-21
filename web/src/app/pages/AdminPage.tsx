@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   adminGetSources, adminAddSource, adminDeleteSource,
   adminTriggerIngest, adminSeedSources, adminGetStats, makeAdmin,
-  adminGetUsers, adminUpdateUser, adminSendNotification, adminSendAiDigest,
+  adminGetUsers, adminUpdateUser, adminDeleteUser, adminSendNotification, adminSendAiDigest,
   adminSendEmail, AdminEmailSendPayload,
 } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
@@ -55,6 +55,7 @@ export default function AdminPage() {
   const [adminUsers, setAdminUsers] = useState<any[]>([])
   const [userSearch, setUserSearch] = useState('')
   const [usersLoading, setUsersLoading] = useState(false)
+  const [deletingUserIds, setDeletingUserIds] = useState<Set<string>>(new Set())
 
   // Notification state
   const [notifTitle, setNotifTitle] = useState('')
@@ -240,6 +241,23 @@ export default function AdminPage() {
       setAdminUsers((prev) => prev.map((u) => u.id === userId ? { ...u, is_admin: !isAdmin } : u))
     } catch (err: any) {
       setError(err.message)
+    }
+  }
+
+  const handleDeleteUser = async (userId: string) => {
+    if (!confirm(t('admin.confirmDeleteUser'))) return
+    setDeletingUserIds((prev) => new Set(prev).add(userId))
+    try {
+      await adminDeleteUser(userId)
+      setAdminUsers((prev) => prev.filter((u) => u.id !== userId))
+    } catch (err: any) {
+      setError(err.message || t('admin.deleteUserFailed'))
+    } finally {
+      setDeletingUserIds((prev) => {
+        const next = new Set(prev)
+        next.delete(userId)
+        return next
+      })
     }
   }
 
@@ -538,6 +556,16 @@ export default function AdminPage() {
                         className={`text-xs px-2 py-1 rounded-lg font-medium ${u.is_admin ? 'bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]' : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'}`}
                       >
                         <Shield className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(u.id)}
+                        disabled={deletingUserIds.has(u.id) || u.id === user?.id}
+                        className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-trust-low)] disabled:opacity-40"
+                        title={u.id === user?.id ? t('admin.deleteSelfBlocked') : t('admin.deleteUser')}
+                      >
+                        {deletingUserIds.has(u.id)
+                          ? <Loader2 className="w-4 h-4 animate-spin" />
+                          : <Trash2 className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
