@@ -612,6 +612,9 @@ export default {
   'profile.qaQuestions': 'Hỏi đáp',
   'profile.buyCredits': 'Lấy thêm tín dụng',
   'profile.creditsResetMonthly': 'Tín dụng miễn phí được đặt lại vào ngày 1 hàng tháng.',
+  'profile.topUpCredits': 'Nạp thêm',
+  'profile.freeCreditsMonth': '{{total}} tín dụng miễn phí / tháng — nâng cấp để có thêm',
+  'profile.currentPlanLabel': 'Gói hiện tại',
 
   // Admin
   'admin.title': 'Quản trị',

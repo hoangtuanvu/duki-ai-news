@@ -275,34 +275,37 @@ export default function ProfilePage() {
 
   return (
     <div className="h-[calc(100vh-3.5rem)] overflow-y-auto bg-[var(--color-surface)]">
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 pb-16">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-6 pb-16">
 
         {/* ── Profile Hero Card ── */}
         <div className="relative overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-card)] mb-6 shadow-[var(--shadow-card)]">
-          {/* gradient accent stripe */}
-          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40 rounded-t-2xl" />
-          <div className="px-5 pt-6 pb-5">
-            <div className="flex items-center gap-4">
-              {/* Avatar */}
+          {/* Gradient header band */}
+          <div className="h-[68px] bg-gradient-to-br from-[var(--color-ai-accent)]/20 via-purple-500/10 to-transparent">
+            <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40 rounded-t-2xl" />
+          </div>
+
+          <div className="px-5 pb-5 -mt-8">
+            <div className="flex items-end gap-4 mb-4">
+              {/* Avatar — elevated over the gradient band */}
               {user?.avatar_url ? (
                 <img
                   src={user.avatar_url}
                   alt={user.name ?? ''}
-                  className="w-16 h-16 rounded-full object-cover ring-2 ring-[var(--color-ai-accent)]/20 shrink-0"
+                  className="w-16 h-16 rounded-2xl object-cover ring-4 ring-[var(--color-surface-card)] shrink-0 shadow-md"
                 />
               ) : (
-                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[var(--color-ai-accent)] to-purple-600 flex items-center justify-center text-white text-xl font-bold shrink-0 ring-2 ring-[var(--color-ai-accent)]/20">
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-purple-600 flex items-center justify-center text-white text-2xl font-bold shrink-0 ring-4 ring-[var(--color-surface-card)] shadow-md">
                   {(user?.name || user?.email || '?').charAt(0).toUpperCase()}
                 </div>
               )}
 
               {/* Info */}
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 pb-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-lg font-bold text-[var(--color-text-primary)] truncate">
                     {user?.name || t('profile.anonymous')}
                   </h1>
-                  <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${planColor}`}>
+                  <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${planColor}`}>
                     {user?.plan === 'pro' || user?.plan === 'enterprise' ? <Crown className="w-3 h-3" /> : null}
                     {planLabel}
                   </span>
@@ -320,26 +323,26 @@ export default function ProfilePage() {
 
               {/* Saved indicator */}
               {saved && (
-                <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8 px-2.5 py-1 rounded-full">
+                <span className="shrink-0 self-end mb-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8 px-2.5 py-1 rounded-full">
                   <Check className="w-3.5 h-3.5" /> {t('common.saved')}
                 </span>
               )}
             </div>
 
-            {/* Usage quick bar */}
+            {/* Usage quick stats */}
             {usage && (
-              <div className="mt-4 pt-4 border-t border-[var(--color-border)] grid grid-cols-3 gap-3">
-                <div className="text-center">
-                  <p className={`text-xl font-bold tabular-nums ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>{usage.credits_balance ?? 0}</p>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.creditsUnit')}</p>
+              <div className="pt-4 border-t border-[var(--color-border)] grid grid-cols-3 divide-x divide-[var(--color-border)]">
+                <div className="text-center px-3 first:pl-0 last:pr-0">
+                  <p className={`text-2xl font-bold tabular-nums leading-tight ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>{usage.credits_balance ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5 font-medium">{t('profile.creditsUnit')}</p>
                 </div>
-                <div className="text-center">
-                  <p className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</p>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.summaries')}</p>
+                <div className="text-center px-3">
+                  <p className="text-2xl font-bold tabular-nums leading-tight text-[var(--color-text-primary)]">{usage.ai_used ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5 font-medium">{t('profile.summaries')}</p>
                 </div>
-                <div className="text-center">
-                  <p className="text-xl font-bold tabular-nums text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</p>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">{t('profile.qaQuestions')}</p>
+                <div className="text-center px-3 first:pl-0 last:pr-0">
+                  <p className="text-2xl font-bold tabular-nums leading-tight text-[var(--color-text-primary)]">{usage.qa_used ?? 0}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5 font-medium">{t('profile.qaQuestions')}</p>
                 </div>
               </div>
             )}
@@ -362,7 +365,7 @@ export default function ProfilePage() {
                 }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{label}</span>
+              <span>{label}</span>
             </Link>
           ))}
         </div>
@@ -940,47 +943,96 @@ export default function ProfilePage() {
         {activeTab === 'plan' && (
           <div className="space-y-4">
 
-            {/* Credits balance hero */}
-            {usage && (
-              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden shadow-[var(--shadow-card)]">
-                {/* Accent stripe */}
-                <div className="h-1 w-full bg-gradient-to-r from-[var(--color-ai-accent)] via-[var(--color-ai-accent)]/60 to-transparent" />
-                <div className="p-5">
-                  <div className="flex items-start justify-between mb-4">
-                    <div>
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                        <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.creditsBalance')}</h2>
-                      </div>
-                      <p className="text-xs text-[var(--color-text-tertiary)]">
-                        {usage.resets_at
-                          ? t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })
-                          : t('profile.creditsResetMonthly')}
-                      </p>
+            {/* Current Plan Card */}
+            <div className={`relative overflow-hidden bg-[var(--color-surface-card)] rounded-2xl border shadow-[var(--shadow-card)] ${user?.plan === 'enterprise' ? 'border-amber-500/30' :
+                user?.plan === 'pro' ? 'border-[var(--color-ai-accent)]/30' :
+                  'border-[var(--color-border)]'
+              }`}>
+              <div className={`absolute inset-x-0 top-0 h-[3px] rounded-t-2xl ${user?.plan === 'enterprise' ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-amber-300/40' :
+                  user?.plan === 'pro' ? 'bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40' :
+                    'bg-gradient-to-r from-[var(--color-border)] to-transparent'
+                }`} />
+              <div className="p-5 pt-6">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${user?.plan === 'enterprise' ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400' :
+                        user?.plan === 'pro' ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' :
+                          'bg-[var(--color-surface)] text-[var(--color-text-secondary)]'
+                      }`}>
+                      {(user?.plan === 'pro' || user?.plan === 'enterprise') ? <Crown className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
                     </div>
+                    <div>
+                      <p className="text-[11px] font-semibold text-[var(--color-text-tertiary)] uppercase tracking-wider mb-0.5">{t('pricing.currentPlan')}</p>
+                      <h2 className="text-xl font-bold text-[var(--color-text-primary)] leading-none">{planLabel}</h2>
+                    </div>
+                  </div>
+                  {(!user?.plan || user?.plan === 'free') && (
                     <Link
-                      to="/contact"
-                      state={{ fromApp: true }}
-                      className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/20 transition-colors"
+                      to="/pricing"
+                      className="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors shadow-sm"
                     >
-                      {t('profile.buyMore')}
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {t('profile.upgrade')}
                     </Link>
-                  </div>
-
-                  {/* Large credit counter */}
-                  <div className="flex items-end gap-3 mb-1">
-                    <span className={`text-6xl font-bold tabular-nums leading-none ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'}`}>
-                      {usage.credits_balance ?? 0}
-                    </span>
-                    <span className="text-sm text-[var(--color-text-tertiary)] mb-2">{t('profile.creditsAvailable')}</span>
-                  </div>
-
-                  {(usage.credits_balance ?? 0) <= 10 && (
-                    <p className="text-xs font-medium text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 px-3 py-1.5 rounded-lg inline-block mt-1">
-                      {t('profile.lowCredits')}
-                    </p>
                   )}
                 </div>
+              </div>
+            </div>
+
+            {/* Credits Balance + Progress */}
+            {usage && (
+              <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                    <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.creditsBalance')}</h2>
+                  </div>
+                  <Link
+                    to="/pricing"
+                    className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/20 transition-colors"
+                  >
+                    {t('profile.topUpCredits')}
+                  </Link>
+                </div>
+
+                {/* Big credit number */}
+                <div className="flex items-baseline gap-2 mb-4">
+                  <span className={`text-5xl font-bold tabular-nums leading-none ${(usage.credits_balance ?? 0) <= 10 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-ai-accent)]'
+                    }`}>
+                    {usage.credits_balance ?? 0}
+                  </span>
+                  <span className="text-sm text-[var(--color-text-tertiary)]">{t('profile.creditsAvailable')}</span>
+                </div>
+
+                {/* Progress bar visible for free plan */}
+                {(!user?.plan || user?.plan === 'free') && (
+                  <div className="space-y-1.5 mb-3">
+                    <div className="w-full h-2 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${(usage.credits_balance ?? 0) <= 10
+                            ? 'bg-[var(--color-trust-low)]'
+                            : 'bg-gradient-to-r from-[var(--color-ai-accent)] to-purple-500'
+                          }`}
+                        style={{ width: `${Math.min(100, Math.max(2, ((usage.credits_balance ?? 0) / 50) * 100))}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-[var(--color-text-tertiary)]">
+                      {t('profile.freeCreditsMonth', { total: 50 })}
+                    </p>
+                  </div>
+                )}
+
+                {(usage.credits_balance ?? 0) <= 10 && (
+                  <p className="text-xs font-medium text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 px-3 py-1.5 rounded-lg inline-block mb-3">
+                    {t('profile.lowCredits')}
+                  </p>
+                )}
+
+                <p className="text-xs text-[var(--color-text-tertiary)]">
+                  {usage.resets_at
+                    ? t('profile.resets', { date: new Date(usage.resets_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) })
+                    : t('profile.creditsResetMonthly')}
+                </p>
               </div>
             )}
 
@@ -992,42 +1044,48 @@ export default function ProfilePage() {
                   <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.thisMonth')}</h2>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-[var(--color-surface)] rounded-xl p-4 text-center">
+                  <div className="bg-[var(--color-surface)] rounded-xl p-4">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                      <span className="text-xs font-medium text-[var(--color-text-tertiary)]">{t('profile.summaries')}</span>
+                    </div>
                     <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{usage.ai_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.summaries')}</div>
                   </div>
-                  <div className="bg-[var(--color-surface)] rounded-xl p-4 text-center">
+                  <div className="bg-[var(--color-surface)] rounded-xl p-4">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <Zap className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                      <span className="text-xs font-medium text-[var(--color-text-tertiary)]">{t('profile.qaQuestions')}</span>
+                    </div>
                     <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{usage.qa_used ?? 0}</div>
-                    <div className="text-xs text-[var(--color-text-tertiary)] mt-1">{t('profile.qaQuestions')}</div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Credit costs breakdown */}
+            {/* Credit costs reference table */}
             {usage?.credit_costs && (
               <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
                 <div className="flex items-center gap-2 mb-4">
                   <Zap className="w-4 h-4 text-[var(--color-ai-accent)]" />
                   <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{t('profile.creditCosts')}</h2>
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-1">
                   {Object.entries(usage.credit_costs as Record<string, number>).map(([action, cost]) => (
-                    <div key={action} className="flex items-center justify-between py-2 px-3 bg-[var(--color-surface)] rounded-xl">
+                    <div key={action} className="flex items-center justify-between py-2.5 px-3 bg-[var(--color-surface)] rounded-xl">
                       <span className="text-sm text-[var(--color-text-secondary)] capitalize">{action.replace(/_/g, ' ')}</span>
-                      <span className="text-sm font-semibold text-[var(--color-text-primary)] tabular-nums">
-                        {cost} <span className="text-xs font-normal text-[var(--color-text-tertiary)]">cr</span>
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-[var(--color-text-primary)] tabular-nums">{cost}</span>
+                        <span className="text-xs text-[var(--color-text-tertiary)]">{t('profile.creditsUnit')}</span>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* CTA */}
+            {/* Top-up CTA */}
             <Link
-              to="/contact"
-              state={{ fromApp: true }}
+              to="/pricing"
               className="flex items-center justify-center gap-2 w-full py-3.5 px-4 text-sm font-semibold rounded-2xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors shadow-sm"
             >
               <Sparkles className="w-4 h-4" />

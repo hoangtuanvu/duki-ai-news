@@ -612,6 +612,9 @@ export default {
   'profile.qaQuestions': 'Q&A',
   'profile.buyCredits': 'Get More Credits',
   'profile.creditsResetMonthly': 'Free credits reset on the 1st of each month.',
+  'profile.topUpCredits': 'Top up',
+  'profile.freeCreditsMonth': '{{total}} free credits / month — upgrade for more',
+  'profile.currentPlanLabel': 'Current plan',
 
   // Admin
   'admin.title': 'Admin',
