@@ -58,6 +58,38 @@ class TestAuthLocalRegistration:
         assert res["user"]["is_business_account"] is False
         mock_welcome.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    async def test_register_returns_503_when_verification_email_fails(self, monkeypatch):
+        from app.api.auth import register
+        from app.schemas.auth import UserCreate
+
+        monkeypatch.setattr("app.api.auth.settings.EMAIL_VERIFICATION_ENABLED", True)
+        monkeypatch.setattr("app.api.auth.settings.SMTP_HOST", "smtp.example.com")
+        monkeypatch.setattr("app.api.auth.settings.GMAIL_REFRESH_TOKEN", "")
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(None))
+        db.flush = AsyncMock()
+        db.add = lambda *_args, **_kwargs: None
+
+        with patch(
+            "app.services.email_service.send_verification_email",
+            new_callable=AsyncMock,
+            side_effect=TimeoutError("timed out"),
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await register(
+                    UserCreate(
+                        email="user@example.com",
+                        password="password123",
+                        name="User",
+                    ),
+                    db,
+                )
+
+        assert exc.value.status_code == 503
+        assert "Email delivery is currently unavailable" in str(exc.value.detail)
+
 
 class TestAdminDeleteUser:
     @pytest.mark.asyncio

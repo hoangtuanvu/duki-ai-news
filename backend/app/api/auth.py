@@ -153,6 +153,10 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is currently unavailable. Please try again later.",
+            ) from e
 
     # Send welcome notification
     from app.services import notification_service
@@ -423,6 +427,10 @@ async def resend_verification(
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is currently unavailable. Please try again later.",
+            ) from e
 
     return {"message": "Verification email sent"}
 
@@ -462,6 +470,10 @@ async def resend_verification_public(
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is currently unavailable. Please try again later.",
+            ) from e
 
     return {"message": "Verification email sent"}
 
@@ -520,6 +532,10 @@ async def resend_business_verification(
             )
         except Exception as e:
             logger.error("Failed to send business verification email: %s", e)
+            raise HTTPException(
+                status_code=503,
+                detail="Email delivery is currently unavailable. Please try again later.",
+            ) from e
 
     return {"message": "Business verification email sent"}
 

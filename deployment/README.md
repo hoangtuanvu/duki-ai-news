@@ -259,6 +259,27 @@ docker compose -f docker-compose.prod.yml exec minio \
 
 ## 11. Monitoring & Logs
 
+## 12. Email Delivery Troubleshooting
+
+If you see logs like:
+
+```text
+Gmail API auth failed (invalid_grant ...); falling back to SMTP
+Failed to send verification email: timed out
+```
+
+Use this checklist:
+
+1. Regenerate `GMAIL_REFRESH_TOKEN` with `scripts/get_gmail_token.py`, update `.env`, then restart `api`.
+2. If Gmail API is not required, set `GMAIL_REFRESH_TOKEN=` (empty) to force SMTP only.
+3. If SMTP on port `587` times out, switch to SSL mode by setting `SMTP_PORT=465`.
+4. Verify `SMTP_USER` + `SMTP_PASSWORD` use a valid Gmail App Password.
+5. Restart services after env updates:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --force-recreate api celery-worker celery-beat
+```
+
 ```bash
 # All service logs (follow)
 docker compose -f docker-compose.prod.yml logs -f

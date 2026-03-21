@@ -221,13 +221,42 @@ def _send_via_gmail_api(to: str, subject: str, html_content: str) -> None:
 def _send_via_smtp(to: str, subject: str, html_content: str) -> None:
     """Send using SMTP (App Password fallback)."""
     msg = _build_mime(to, subject, html_content, settings.SMTP_FROM)
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        if settings.SMTP_USER and settings.SMTP_PASSWORD:
-            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-        server.send_message(msg)
+    timeout_seconds = 15
+
+    def _send_on_port(port: int) -> None:
+        if int(port) == 465:
+            with smtplib.SMTP_SSL(
+                settings.SMTP_HOST, port, timeout=timeout_seconds
+            ) as server:
+                server.ehlo()
+                if settings.SMTP_USER and settings.SMTP_PASSWORD:
+                    server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(
+                settings.SMTP_HOST, port, timeout=timeout_seconds
+            ) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                if settings.SMTP_USER and settings.SMTP_PASSWORD:
+                    server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+                server.send_message(msg)
+
+    primary_port = int(settings.SMTP_PORT)
+    fallback_port = 465 if primary_port == 587 else 587 if primary_port == 465 else None
+
+    try:
+        _send_on_port(primary_port)
+    except TimeoutError:
+        if fallback_port is None:
+            raise
+        logger.warning(
+            "SMTP timed out on port %s; retrying with port %s",
+            primary_port,
+            fallback_port,
+        )
+        _send_on_port(fallback_port)
 
 
 def _send_email(to: str, subject: str, html_content: str) -> None:
