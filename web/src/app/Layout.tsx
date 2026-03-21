@@ -602,10 +602,10 @@ export default function Layout() {
             />
           )}
 
-          {/* FAB button — 56px circle on mobile, extended pill on desktop */}
+          {/* FAB button — fixed 56px circle on all breakpoints */}
           <button
             onClick={handleAgentOpen}
-            className="relative flex items-center justify-center gap-2.5 w-14 h-14 rounded-full sm:w-auto sm:h-12 sm:rounded-2xl sm:px-5 text-white text-sm font-semibold cursor-pointer hover:scale-105 active:scale-90 sm:active:scale-95 transition-all duration-200"
+            className="relative flex items-center justify-center w-14 h-14 rounded-full text-white cursor-pointer hover:scale-105 active:scale-90 transition-all duration-200"
             style={{
               background: 'linear-gradient(135deg, var(--color-ai-accent) 0%, var(--color-ai-accent-dark) 100%)',
               boxShadow: agentModalOpen
@@ -616,9 +616,7 @@ export default function Layout() {
             aria-expanded={agentModalOpen}
             title={t('nav.agent')}
           >
-            <Bot className="w-6 h-6 sm:w-5 sm:h-5 shrink-0" />
-            <span className="hidden sm:block whitespace-nowrap">{t('nav.agent')}</span>
-            <Sparkles className="hidden sm:block w-3.5 h-3.5 opacity-70" />
+            <Bot className="w-6 h-6 shrink-0" />
           </button>
         </div>
       </div>

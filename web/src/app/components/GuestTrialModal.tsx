@@ -127,26 +127,26 @@ export default function GuestTrialModal({ variant, onClose }: Props) {
                             </div>
                         )}
 
-                        {/* Primary CTA */}
+                        {/* Primary CTA — Log in (existing users get more credits faster) */}
                         <Link
                             to="/login"
-                            state={{ mode: 'register' }}
                             onClick={onClose}
                             className="flex items-center justify-center gap-2 w-full py-3.5 px-5 rounded-xl bg-[var(--color-ai-accent)] text-white text-sm font-semibold hover:bg-[var(--color-ai-accent)]/90 transition-colors"
                         >
-                            {t('guestTrial.signUpFree')}
+                            {t('guestTrial.loginToContinue')}
                             <ArrowRight className="w-4 h-4" />
                         </Link>
 
-                        {/* Secondary: sign in */}
+                        {/* Secondary: sign up for new users */}
                         <p className="mt-3 text-center text-xs text-[var(--color-text-tertiary)]">
-                            {t('guestTrial.alreadyHave')}{' '}
+                            {t('guestTrial.noAccount')}{' '}
                             <Link
                                 to="/login"
+                                state={{ mode: 'register' }}
                                 onClick={onClose}
                                 className="text-[var(--color-ai-accent)] hover:underline font-medium"
                             >
-                                {t('nav.signin')}
+                                {t('guestTrial.signUpFree')}
                             </Link>
                         </p>
 

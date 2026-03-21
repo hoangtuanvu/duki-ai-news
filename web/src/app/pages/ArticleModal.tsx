@@ -412,7 +412,7 @@ export default function ArticleModal() {
             let acc = ''
             await askAboutArticleStream(id, q, chunk => { acc += chunk; streamSucceeded = true; setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: acc }; return u }) }, () => { }, err => {
                 const isLimit = err.includes('limit') || err.includes('429')
-                if (isLimit) { hitLimit = true; setUsageLimitHit(true) }
+                if (isLimit) { hitLimit = true; setUsageLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
                 setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? t('article.limitReachedFull') : t('article.sorryTryAgain') }; return u })
             }, summaryLang)
         } catch {
@@ -853,8 +853,12 @@ export default function ArticleModal() {
                                                     <div className="text-center py-3">
                                                         <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
                                                         <p className="text-sm font-medium mb-1">{t('article.usageLimitReached')}</p>
-                                                        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('article.upgradeForMore')}</p>
-                                                        <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
+                                                        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{isAnon ? t('article.guestLimitReached') : t('article.upgradeForMore')}</p>
+                                                        {isAnon ? (
+                                                            <Link to="/login" className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('guestTrial.loginToContinue')}</Link>
+                                                        ) : (
+                                                            <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
+                                                        )}
                                                     </div>
                                                 ) : isAnon ? (
                                                     <div className="py-2 text-center">
@@ -1023,9 +1027,9 @@ export default function ArticleModal() {
                                                     <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
                                                     <div>
                                                         <p className="text-sm font-medium">{t('article.usageLimitReached')}</p>
-                                                        <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
+                                                        <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{isAnon ? t('article.guestLimitReached') : t('article.upgradeForMore')}</p>
                                                         {isAnon ? (
-                                                            <Link to="/login" state={{ mode: 'register' }} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1 block">{t('guestTrial.signUpFree')}</Link>
+                                                            <Link to="/login" className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1 block">{t('guestTrial.loginToContinue')}</Link>
                                                         ) : (
                                                             <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1">{t('article.viewPricing')}</button>
                                                         )}
