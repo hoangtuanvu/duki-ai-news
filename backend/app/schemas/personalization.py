@@ -8,6 +8,7 @@ class UserPreferenceResponse(BaseModel):
     blocked_topics: list[str] = []
     preferred_source_ids: list[str] = []
     blocked_source_ids: list[str] = []
+    topic_priorities: dict[str, int] = {}
     personalization_enabled: bool = True
     min_trust_score: float = 0.0
     prefer_streaming: bool = False
@@ -35,6 +36,7 @@ class UserPreferenceUpdate(BaseModel):
     blocked_topics: Optional[list[str]] = None
     preferred_source_ids: Optional[list[str]] = None
     blocked_source_ids: Optional[list[str]] = None
+    topic_priorities: Optional[dict[str, int]] = None
     personalization_enabled: Optional[bool] = None
     min_trust_score: Optional[float] = Field(None, ge=0.0, le=1.0)
     prefer_streaming: Optional[bool] = None

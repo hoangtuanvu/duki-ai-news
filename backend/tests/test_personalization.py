@@ -163,6 +163,7 @@ def _build_app_with_mocks(current_user, pref, article=None):
     async def mock_db():
         db = AsyncMock()
         db.flush = AsyncMock()
+        db.commit = AsyncMock()
         db.execute = AsyncMock()
         # Default: article lookup returns the provided article (or None)
         result_mock = MagicMock()
@@ -380,6 +381,47 @@ async def test_update_preferences_applies_changes():
 
 
 @pytest.mark.asyncio
+async def test_get_preferences_includes_topic_priorities():
+    """GET /preferences returns topic priority map for interests hub."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, topic_priorities={"AI": 3, "Finance": 1})
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/preferences")
+
+    assert resp.status_code == 200
+    assert resp.json()["topic_priorities"] == {"AI": 3, "Finance": 1}
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_normalizes_topic_priorities():
+    """PUT /preferences clamps topic priorities into 1..3."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id)
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"topic_priorities": {"AI": 9, "Finance": 0, "Climate": 2}},
+            )
+
+    assert resp.status_code == 200
+    assert pref.topic_priorities == {"AI": 3, "Finance": 1, "Climate": 2}
+
+
+@pytest.mark.asyncio
 async def test_dwell_time_short_not_update_embedding():
     """Dwell time < 10s should NOT update interest embedding."""
     from httpx import AsyncClient, ASGITransport
@@ -419,6 +461,41 @@ async def test_dwell_time_short_not_update_embedding():
 
     assert resp.status_code == 200
     assert update_called == []  # embedding should NOT be updated for <10s dwell
+
+
+@pytest.mark.asyncio
+async def test_suggested_topics_uses_chat_messages_signal():
+    """Suggested topics should include inferred topics from recent user questions."""
+    from httpx import AsyncClient, ASGITransport
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=[], blocked_topics=[])
+
+    db = AsyncMock()
+    topic_rows = MagicMock()
+    topic_rows.all = MagicMock(return_value=[])
+    chat_rows = MagicMock()
+    chat_rows.all = MagicMock(return_value=[("Any new AI chip war updates?",)])
+    db.execute = AsyncMock(side_effect=[topic_rows, chat_rows])
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_db] = lambda: db
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.get("/api/v1/personalization/suggested-topics")
+
+    assert resp.status_code == 200
+    suggestions = resp.json()["suggestions"]
+    assert any(item["topic"] == "AI" for item in suggestions)
 
 
 @pytest.mark.asyncio
@@ -973,3 +1050,295 @@ async def test_suggested_sources_cache_hit_skips_db():
     assert resp.status_code == 200
     data = resp.json()
     assert data["suggestions"][0]["name"] == "Cached Source"
+
+
+# ===========================================================================
+# Tests: topic insertion — regression against race-condition fix
+# (update_preferences must db.commit() before returning so the next request
+#  from the same client sees the persisted topics immediately)
+# ===========================================================================
+
+def _build_app_with_commit_check(current_user, pref):
+    """Like _build_app_with_mocks but tracks whether db.commit() was called."""
+    from fastapi import FastAPI
+    from app.api import personalization as pers_module
+    from app.api.deps import get_current_user
+    from app.database import get_db
+
+    commit_calls = []
+
+    app = FastAPI()
+    app.include_router(pers_module.router, prefix="/api/v1/personalization")
+
+    async def mock_db():
+        db = AsyncMock()
+        db.flush = AsyncMock()
+        db.commit = AsyncMock(side_effect=lambda: commit_calls.append(True))
+        db.execute = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none = MagicMock(return_value=None)
+        db.execute.return_value = result_mock
+        yield db
+
+    app.dependency_overrides[get_current_user] = lambda: current_user
+    app.dependency_overrides[get_db] = mock_db
+    app._commit_calls = commit_calls  # expose for assertion
+    return app
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_calls_commit_not_just_flush():
+    """update_preferences must call db.commit() to avoid race-condition with
+    subsequent GET /preferences from the same client (e.g. after onboarding)."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=[])
+
+    app = _build_app_with_commit_check(user, pref)
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"preferred_topics": ["AI", "Finance", "Climate"]},
+            )
+
+    assert resp.status_code == 200
+    # Commit must be called so the transaction is visible to subsequent requests
+    assert app._commit_calls, "db.commit() was not called — topics may not be persisted before response"
+    assert pref.preferred_topics == ["AI", "Finance", "Climate"]
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_topics_visible_in_response():
+    """The response body must include the newly set topics immediately."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=["AI"])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"preferred_topics": ["AI", "Robotics", "Space"]},
+            )
+
+    assert resp.status_code == 200
+    returned_topics = resp.json()["preferred_topics"]
+    assert "AI" in returned_topics
+    assert "Robotics" in returned_topics
+    assert "Space" in returned_topics
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_empty_list_clears_topics():
+    """Setting preferred_topics to [] removes all followed topics."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=["AI", "Finance"])
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"preferred_topics": []},
+            )
+
+    assert resp.status_code == 200
+    assert pref.preferred_topics == []
+    assert resp.json()["preferred_topics"] == []
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_with_topic_priorities_saved():
+    """Topic priorities are saved alongside preferred_topics."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(user_id=user.id, preferred_topics=[], topic_priorities={})
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={
+                    "preferred_topics": ["AI", "Finance"],
+                    "topic_priorities": {"AI": 3, "Finance": 2},
+                },
+            )
+
+    assert resp.status_code == 200
+    assert pref.preferred_topics == ["AI", "Finance"]
+    assert pref.topic_priorities == {"AI": 3, "Finance": 2}
+
+
+@pytest.mark.asyncio
+async def test_update_preferences_partial_update_preserves_other_fields():
+    """Sending only preferred_topics does not overwrite blocked_topics."""
+    from httpx import AsyncClient, ASGITransport
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+    pref = _make_user_pref(
+        user_id=user.id,
+        preferred_topics=["AI"],
+        blocked_topics=["Politics"],
+    )
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)):
+        app = _build_app_with_mocks(user, pref)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.put(
+                "/api/v1/personalization/preferences",
+                json={"preferred_topics": ["AI", "Finance"]},
+            )
+
+    assert resp.status_code == 200
+    # blocked_topics must not be cleared
+    assert "Politics" in pref.blocked_topics
+    assert "Finance" in pref.preferred_topics
+
+
+# ===========================================================================
+# Tests: analyze_interest_profile endpoint
+# ===========================================================================
+
+@pytest.mark.asyncio
+async def test_analyze_profile_returns_expected_shape():
+    """analyze-profile returns topic_distribution, suggest_add, suggest_remove, insight."""
+    from httpx import AsyncClient, ASGITransport
+    from unittest.mock import AsyncMock, MagicMock, patch
+    import uuid
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+
+    pref = _make_user_pref(
+        user_id=user.id,
+        preferred_topics=["AI", "Finance"],
+    )
+
+    # DB returns empty result sets (no reading history)
+    def _make_empty_result():
+        r = MagicMock()
+        r.all = MagicMock(return_value=[])
+        r.one = MagicMock(return_value=(0, 0))
+        r.scalar_one_or_none = MagicMock(return_value=None)
+        r.scalar = MagicMock(return_value=0)
+        return r
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.api.personalization._chat_json", AsyncMock(return_value={"insight": "You love tech!"})):
+        app = _build_app_with_mocks(user, pref)
+        app.dependency_overrides.update(_build_app_with_mocks(user, pref).dependency_overrides)
+
+        # Override db to return empty results
+        from app.api.deps import get_current_user
+        from app.database import get_db
+
+        async def mock_db_empty():
+            db = AsyncMock()
+            db.flush = AsyncMock()
+            db.commit = AsyncMock()
+            db.execute = AsyncMock(return_value=_make_empty_result())
+            yield db
+
+        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_db] = mock_db_empty
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post("/api/v1/personalization/analyze-profile")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "topic_distribution" in data
+    assert "suggest_add" in data
+    assert "suggest_remove" in data
+    assert "insight" in data
+    assert "total_articles_analyzed" in data
+    # With no reading history, distribution should be empty
+    assert isinstance(data["topic_distribution"], list)
+    assert isinstance(data["suggest_add"], list)
+    assert isinstance(data["suggest_remove"], list)
+
+
+@pytest.mark.asyncio
+async def test_analyze_profile_suggest_remove_low_read_topics():
+    """Topics followed but not read should appear in suggest_remove."""
+    from httpx import AsyncClient, ASGITransport
+    from unittest.mock import AsyncMock, MagicMock, patch
+    import uuid
+
+    user = MagicMock()
+    user.id = uuid.uuid4()
+
+    # User follows AI and Finance, but only reads AI articles
+    pref = _make_user_pref(
+        user_id=user.id,
+        preferred_topics=["AI", "Politics"],  # Politics barely read
+    )
+
+    # Simulate reading history: only AI topics
+    def _make_result_with_topics():
+        r = MagicMock()
+        r.all = MagicMock(return_value=[(["AI", "Technology"], 60)])
+        return r
+
+    def _make_empty_result():
+        r = MagicMock()
+        r.all = MagicMock(return_value=[])
+        return r
+
+    call_count = 0
+
+    async def mock_execute(*args, **kwargs):
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            return _make_result_with_topics()  # seen articles with topics
+        return _make_empty_result()  # chat messages
+
+    with patch("app.services.personalization_service.get_or_create_preferences", AsyncMock(return_value=pref)), \
+         patch("app.api.personalization._chat_json", AsyncMock(return_value={"insight": ""})):
+        from app.api.deps import get_current_user
+        from app.database import get_db
+        from app.api import personalization as pers_module
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(pers_module.router, prefix="/api/v1/personalization")
+
+        async def mock_db():
+            db = AsyncMock()
+            db.flush = AsyncMock()
+            db.commit = AsyncMock()
+            db.execute = AsyncMock(side_effect=mock_execute)
+            yield db
+
+        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_db] = mock_db
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.post("/api/v1/personalization/analyze-profile")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    # Politics was followed but has 0 reads — should appear in suggest_remove
+    assert "Politics" in data["suggest_remove"]
+

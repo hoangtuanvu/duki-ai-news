@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react'
-import { getPreferences, updatePreferences, getSources, deleteSource, getActivitySummary, getSuggestedTopics, getReadingStreak } from '../../lib/api'
+import { getPreferences, updatePreferences, getSources, deleteSource, getActivitySummary, getReadingStreak } from '../../lib/api'
 import { useTranslation } from 'react-i18next'
 import { Settings, Plus, X, Loader2, Shield, Tag, Rss, Check, BarChart2, Zap, TrendingUp, Trash2, Bell, BellOff, Mail } from 'lucide-react'
 import ReadingStreakWidget from '../components/ReadingStreakWidget'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
+import InterestProfilerPanel from '../components/InterestProfilerPanel'
 
 interface Preferences {
   preferred_topics: string[]
   blocked_topics: string[]
   preferred_source_ids: string[]
   blocked_source_ids: string[]
+  topic_priorities: Record<string, number>
   personalization_enabled: boolean
   min_trust_score: number
   // Email notification preferences
+  highlight_keywords: string[]
   email_digest_enabled: boolean
   email_digest_hour: number
   email_breaking_news_enabled: boolean
@@ -55,20 +58,17 @@ export default function PreferencesPage() {
   const [newTopic, setNewTopic] = useState('')
   const [newBlockedTopic, setNewBlockedTopic] = useState('')
   const [activity, setActivity] = useState<ActivityData | null>(null)
-  const [suggestedFromActivity, setSuggestedFromActivity] = useState<{ topic: string; read_count: number }[]>([])
   const [streakData, setStreakData] = useState<any>(null)
   useEffect(() => {
     Promise.all([
       getPreferences(),
       getSources().catch(() => []),
       getActivitySummary(30).catch(() => null),
-      getSuggestedTopics().catch(() => null),
       getReadingStreak().catch(() => null),
-    ]).then(([p, s, a, sugg, streak]) => {
-      setPrefs(p)
+    ]).then(([p, s, a, streak]) => {
+      setPrefs({ topic_priorities: {}, ...p })
       setSources(s.map((src: any) => ({ id: src.id, name: src.name, url: src.url, is_owner: src.is_owner ?? false })))
       if (a) setActivity(a)
-      if (sugg?.suggestions) setSuggestedFromActivity(sugg.suggestions)
       if (streak) setStreakData(streak)
     }).finally(() => setLoading(false))
   }, [])
@@ -99,14 +99,31 @@ export default function PreferencesPage() {
     if (!prefs || !topic.trim()) return
     const trimmed = topic.trim()
     if (prefs.preferred_topics.includes(trimmed)) return
-    save({ preferred_topics: [...prefs.preferred_topics, trimmed] })
+    const nextPriorities = { ...(prefs.topic_priorities || {}) }
+    if (!nextPriorities[trimmed]) nextPriorities[trimmed] = 2
+    save({ preferred_topics: [...prefs.preferred_topics, trimmed], topic_priorities: nextPriorities })
     setNewTopic('')
-    setSuggestedFromActivity((prev) => prev.filter((s) => s.topic !== trimmed))
   }
 
   const removeTopic = (topic: string) => {
     if (!prefs) return
-    save({ preferred_topics: prefs.preferred_topics.filter((tp) => tp !== topic) })
+    const nextPriorities = { ...(prefs.topic_priorities || {}) }
+    delete nextPriorities[topic]
+    save({ preferred_topics: prefs.preferred_topics.filter((tp) => tp !== topic), topic_priorities: nextPriorities })
+  }
+
+  const setTopicPriority = (topic: string, priority: number) => {
+    if (!prefs) return
+    const nextPriorities = { ...(prefs.topic_priorities || {}), [topic]: priority }
+    save({ topic_priorities: nextPriorities })
+  }
+
+  const applyInterestKeywords = () => {
+    if (!prefs) return
+    const priorityMap = prefs.topic_priorities || {}
+    const sortedTopics = [...prefs.preferred_topics].sort((a, b) => (priorityMap[b] ?? 2) - (priorityMap[a] ?? 2))
+    const keywords = sortedTopics.slice(0, 8)
+    save({ highlight_keywords: keywords })
   }
 
   const addBlockedTopic = (topic: string) => {
@@ -229,29 +246,11 @@ export default function PreferencesPage() {
         {/* Reading Streak */}
         <ReadingStreakWidget data={streakData} />
 
-        {/* Suggested topics based on reading patterns */}
-        {suggestedFromActivity.length > 0 && (
-          <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/5 to-transparent border border-[var(--color-ai-accent)]/20 rounded-2xl p-5">
-            <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
-              <TrendingUp className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('preferences.discoveredForYou')}
-            </h2>
-            <p className="text-xs text-[var(--color-text-tertiary)] mb-3">
-              {t('preferences.discoveredDesc')}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {suggestedFromActivity.map(({ topic, read_count }) => (
-                <button
-                  key={topic}
-                  onClick={() => addTopic(topic)}
-                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-full bg-[var(--color-ai-accent)]/6 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20 hover:bg-[var(--color-ai-accent)]/15 transition-colors"
-                >
-                  <Plus className="w-3 h-3" /> {topic}
-                  <span className="text-[10px] opacity-60 ml-0.5">{read_count}×</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* AI Interest Profiler */}
+        <InterestProfilerPanel
+          onAddTopic={addTopic}
+          onRemoveTopic={removeTopic}
+        />
 
         {/* Personalization toggle */}
         <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
@@ -302,6 +301,14 @@ export default function PreferencesPage() {
           <h2 className="font-semibold text-[var(--color-text-primary)] flex items-center gap-2 mb-3">
             <Tag className="w-4 h-4 text-[var(--color-ai-accent)]" /> {t('preferences.preferredTopics')}
           </h2>
+          <div className="mb-3 flex justify-end">
+            <button
+              onClick={applyInterestKeywords}
+              className="text-xs font-medium px-3 py-1 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
+            >
+              {t('preferences.applyInterestsToKeywords')}
+            </button>
+          </div>
           <div className="flex flex-wrap gap-1.5 mb-3">
             {prefs.preferred_topics.map((topic) => (
               <span key={topic} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)]">
@@ -313,6 +320,40 @@ export default function PreferencesPage() {
               <span className="text-xs text-[var(--color-text-tertiary)]">{t('preferences.noPreferredTopics')}</span>
             )}
           </div>
+
+          {prefs.preferred_topics.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('preferences.topicPriorityDesc')}</p>
+              <div className="space-y-2">
+                {prefs.preferred_topics.map((topic) => {
+                  const current = prefs.topic_priorities?.[topic] ?? 2
+                  return (
+                    <div key={`priority-${topic}`} className="flex items-center justify-between gap-3 p-2 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+                      <span className="text-xs font-medium text-[var(--color-text-primary)]">{topic}</span>
+                      <div className="inline-flex items-center gap-1">
+                        {([
+                          { value: 1, label: t('preferences.priorityLow') },
+                          { value: 2, label: t('preferences.priorityMedium') },
+                          { value: 3, label: t('preferences.priorityHigh') },
+                        ] as const).map((opt) => (
+                          <button
+                            key={`${topic}-${opt.value}`}
+                            onClick={() => setTopicPriority(topic, opt.value)}
+                            className={`text-[10px] px-2 py-1 rounded-md border transition-colors ${current === opt.value
+                              ? 'border-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]'
+                              : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                              }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Suggested topics */}
           {availableSuggestions.length > 0 && (

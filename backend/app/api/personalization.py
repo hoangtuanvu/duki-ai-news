@@ -1,7 +1,7 @@
 from uuid import UUID
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
@@ -11,6 +11,7 @@ from app.models.user import User
 from app.models.article import Article
 from app.models.seen import UserArticleSeen
 from app.models.source import Source
+from app.models.chat import ChatMessage, ChatRole, ChatSession
 from app.services import personalization_service
 from app.schemas.personalization import (
     UserPreferenceResponse,
@@ -20,6 +21,7 @@ from app.schemas.personalization import (
     SuggestedSourceItem,
     SuggestedSourcesResponse,
 )
+from app.services.ai_service import _chat_json
 
 router = APIRouter()
 
@@ -36,6 +38,9 @@ async def get_preferences(
         blocked_topics=pref.blocked_topics or [],
         preferred_source_ids=[str(sid) for sid in (pref.preferred_source_ids or [])],
         blocked_source_ids=[str(sid) for sid in (pref.blocked_source_ids or [])],
+        topic_priorities=personalization_service.normalize_topic_priorities(
+            pref.topic_priorities or {}
+        ),
         personalization_enabled=pref.personalization_enabled,
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
@@ -78,6 +83,10 @@ async def update_preferences(
         pref.preferred_source_ids = [UUID(sid) for sid in body.preferred_source_ids]
     if body.blocked_source_ids is not None:
         pref.blocked_source_ids = [UUID(sid) for sid in body.blocked_source_ids]
+    if body.topic_priorities is not None:
+        pref.topic_priorities = personalization_service.normalize_topic_priorities(
+            body.topic_priorities
+        )
     if body.personalization_enabled is not None:
         pref.personalization_enabled = body.personalization_enabled
     if body.min_trust_score is not None:
@@ -111,13 +120,18 @@ async def update_preferences(
     if body.email_weekly_report_enabled is not None:
         pref.email_weekly_report_enabled = body.email_weekly_report_enabled
 
-    await db.flush()
+    # Commit immediately so any subsequent request by the same client (e.g.
+    # FeedPage loading preferences right after onboarding) sees the updated row.
+    await db.commit()
 
     return UserPreferenceResponse(
         preferred_topics=pref.preferred_topics or [],
         blocked_topics=pref.blocked_topics or [],
         preferred_source_ids=[str(sid) for sid in (pref.preferred_source_ids or [])],
         blocked_source_ids=[str(sid) for sid in (pref.blocked_source_ids or [])],
+        topic_priorities=personalization_service.normalize_topic_priorities(
+            pref.topic_priorities or {}
+        ),
         personalization_enabled=pref.personalization_enabled,
         min_trust_score=pref.min_trust_score or 0.0,
         prefer_streaming=pref.prefer_streaming or False,
@@ -242,7 +256,7 @@ async def submit_personalization_feedback(
     pref.blocked_topics = blocked_topics
     pref.preferred_source_ids = preferred_sources
     pref.blocked_source_ids = blocked_sources
-    await db.flush()
+    await db.commit()
 
     return {
         "status": "ok",
@@ -258,8 +272,9 @@ async def get_suggested_topics(
 ):
     """Return topics the user reads often but hasn't explicitly followed.
 
-    Works by tallying topic frequencies from the last 60 days of seen articles,
-    filtering out topics already in preferred_topics and blocked_topics.
+    Works by combining topic frequencies from the last 60 days of seen articles
+    plus user AI-agent questions, then filtering out topics already followed
+    or blocked.
     """
     pref = await personalization_service.get_or_create_preferences(current_user.id, db)
     already_following = set(pref.preferred_topics or [])
@@ -282,6 +297,27 @@ async def get_suggested_topics(
             for t in topics:
                 if t not in already_following and t not in blocked:
                     topic_counter[t] += 1
+
+    # Use user questions as an additional interest signal.
+    # This surfaces topics users ask about before reading many related articles.
+    message_result = await db.execute(
+        select(ChatMessage.content)
+        .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+        .where(
+            ChatSession.user_id == current_user.id,
+            ChatMessage.role == ChatRole.USER,
+            ChatMessage.created_at >= cutoff,
+        )
+        .order_by(ChatMessage.created_at.desc())
+        .limit(200)
+    )
+    for (content,) in message_result.all():
+        if not content:
+            continue
+        inferred = personalization_service.extract_topics_rule_based(content)
+        for topic in inferred or []:
+            if topic not in already_following and topic not in blocked:
+                topic_counter[topic] += 2
 
     # Return top 10 implicit topics not yet followed, min 2 reads to surface
     suggestions = [
@@ -369,6 +405,123 @@ async def get_activity_summary(
         "blocked_topics_count": len(pref.blocked_topics or []),
         "blocked_sources_count": len(pref.blocked_source_ids or []),
         "interest_profile_strength": min(1.0, (pref.embedding_sample_count or 0) / 50),
+    }
+
+
+@router.post("/analyze-profile")
+async def analyze_interest_profile(
+    lang: str = Query("en", pattern=r"^[a-z]{2}$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """AI-powered interest profiler.
+
+    Aggregates the user's reading history (last 90 days) and agent questions
+    to compute a topic-distribution radar and suggest preference refinements.
+    Returns data suitable for a radar/spider chart plus AI-written advice.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(days=90)
+
+    # --- 1. Collect topic signals from seen articles ----------------------
+    topic_result = await db.execute(
+        select(Article.topics, UserArticleSeen.dwell_seconds)
+        .join(UserArticleSeen, UserArticleSeen.article_id == Article.id)
+        .where(
+            UserArticleSeen.user_id == current_user.id,
+            UserArticleSeen.seen_at >= cutoff,
+            Article.topics.isnot(None),
+        )
+        .limit(500)
+    )
+    topic_counter: Counter = Counter()
+    for topics, dwell in topic_result.all():
+        if not isinstance(topics, list):
+            continue
+        weight = 1 + min((dwell or 0) // 30, 3)  # dwell bonus: up to +3
+        for t in topics:
+            topic_counter[t] += weight
+
+    # --- 2. Add question-based signals (2× weight) -----------------------
+    msg_result = await db.execute(
+        select(ChatMessage.content)
+        .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+        .where(
+            ChatSession.user_id == current_user.id,
+            ChatMessage.role == ChatRole.USER,
+            ChatMessage.created_at >= cutoff,
+        )
+        .order_by(ChatMessage.created_at.desc())
+        .limit(200)
+    )
+    for (content,) in msg_result.all():
+        if not content:
+            continue
+        inferred = personalization_service.extract_topics_rule_based(content)
+        for t in inferred or []:
+            topic_counter[t] += 2
+
+    total_weight = sum(topic_counter.values()) or 1
+
+    # Top 8 topics for the radar chart, expressed as percentages
+    top8 = topic_counter.most_common(8)
+    topic_distribution = [
+        {"topic": t, "pct": round(w / total_weight * 100, 1)}
+        for t, w in top8
+    ]
+
+    # --- 3. Load preferences to compute suggestion delta -----------------
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+    already_following = set(pref.preferred_topics or [])
+    blocked = set(pref.blocked_topics or [])
+
+    # Topics to ADD: read ≥3 times but not followed
+    suggest_add = [
+        t for t, w in topic_counter.most_common(15)
+        if t not in already_following and t not in blocked and w >= 3
+    ][:5]
+
+    # Topics to REVIEW: followed but barely read (<2 weight in 90 days)
+    suggest_remove = [
+        t for t in already_following
+        if topic_counter.get(t, 0) < 2
+    ][:3]
+
+    # --- 4. AI-generated insight paragraph -------------------------------
+    # Build a compact context string so GPT can write a short insight
+    top_str = ", ".join(f"{t} ({d['pct']}%)" for t, d in zip(
+        [x["topic"] for x in topic_distribution],
+        topic_distribution,
+    ))
+    add_str = ", ".join(suggest_add) if suggest_add else "none"
+    remove_str = ", ".join(suggest_remove) if suggest_remove else "none"
+
+    lang_instruction = (
+        "Write the insight in Vietnamese." if lang == "vi"
+        else "Write the insight in English."
+    )
+    system_prompt = (
+        "You are a friendly reading-interest analyst for a news app. "
+        "Given a user's topic distribution, write 2–3 sentences (max 60 words) "
+        "describing their reading personality and how to improve their feed. "
+        "Be specific, positive, and actionable. "
+        f"{lang_instruction} "
+        "Reply with JSON: {\"insight\": \"...\"}."
+    )
+    user_prompt = (
+        f"Topic distribution: {top_str}. "
+        f"Suggested new topics to follow: {add_str}. "
+        f"Followed topics barely read recently: {remove_str}."
+    )
+
+    ai_result = await _chat_json(system_prompt, user_prompt, temperature=0.6, max_tokens=120)
+    insight = (ai_result or {}).get("insight", "")
+
+    return {
+        "topic_distribution": topic_distribution,
+        "suggest_add": suggest_add,
+        "suggest_remove": suggest_remove,
+        "insight": insight,
+        "total_articles_analyzed": sum(1 for _ in topic_counter),
     }
 
 

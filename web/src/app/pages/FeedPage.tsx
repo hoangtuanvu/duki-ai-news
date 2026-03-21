@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources, getArticleSummaryStream, getSummaryCache, setSummaryCache, getRelatedArticles } from '../../lib/api'
+import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources, getArticleSummaryStream, getSummaryCache, setSummaryCache, getRelatedArticles, getSuggestedTopics } from '../../lib/api'
 import { trackSearch, trackTopicSelect, trackBookmark, trackSourceAction } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
@@ -19,7 +19,7 @@ import {
   X, CheckSquare, BookOpen, Image,
   ThumbsUp, ThumbsDown, Ban, Heart, ChevronDown, ChevronUp, Zap,
   TrendingUp, Star, Newspaper, MoreVertical, LayoutGrid, List, Columns3, Settings2,
-  ExternalLink, Share2, History, Trash2, PanelLeftClose, PanelLeftOpen, PanelRightClose, ChevronLeft
+  ExternalLink, Share2, History, Trash2, PanelLeftClose, PanelLeftOpen, PanelRightClose, ChevronLeft, Plus
 } from 'lucide-react'
 
 interface Article {
@@ -107,6 +107,7 @@ export default function FeedPage() {
   const location = useLocation()
   const user = useAuthStore((s) => s.user)
   const isAnon = !user
+  const defaultSortBy: 'date' | 'trust' | 'relevance' = isAnon ? 'date' : 'relevance'
 
   // Local prefs for anonymous users
   const localSelectedTopics = useLocalPrefsStore((s) => s.selectedTopics)
@@ -151,7 +152,7 @@ export default function FeedPage() {
 
   // Sort & filter (use persisted prefs for anon)
   const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>(() =>
-    isAnon ? (localSortPref.sortBy as 'date' | 'trust' | 'relevance') : 'date'
+    isAnon ? (localSortPref.sortBy as 'date' | 'trust' | 'relevance') : 'relevance'
   )
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>(() =>
     isAnon ? (localSortPref.sortOrder as 'desc' | 'asc') : 'desc'
@@ -177,6 +178,7 @@ export default function FeedPage() {
   // Smart Digest (auth only)
   const [digestArticles, setDigestArticles] = useState<Article[]>([])
   const [showDigest, setShowDigest] = useState(true)
+  const [suggestedTopics, setSuggestedTopics] = useState<{ topic: string; read_count: number }[]>([])
   const [showPersonalizeNudge, setShowPersonalizeNudge] = useState(
     () => localStorage.getItem('duki_personalize_nudge_dismissed') !== '1'
   )
@@ -251,6 +253,13 @@ export default function FeedPage() {
     if (isAnon) return
     getSmartDigest().then((d: any) => {
       if (d.articles && d.articles.length > 0) setDigestArticles(d.articles)
+    }).catch(() => { })
+  }, [isAnon])
+
+  useEffect(() => {
+    if (isAnon) return
+    getSuggestedTopics().then((data) => {
+      setSuggestedTopics((data.suggestions || []).slice(0, 6))
     }).catch(() => { })
   }, [isAnon])
 
@@ -531,12 +540,44 @@ export default function FeedPage() {
       next.add(topic)
     }
     setFollowedTopics(next)
+    setSuggestedTopics((prev) => prev.filter((entry) => entry.topic !== topic))
+    showFeedbackToast(
+      isFollowing ? t('feed.topicUnfollowed', { topic }) : t('feed.topicFollowed', { topic }),
+      'success'
+    )
     try {
       await updatePreferences({ preferred_topics: Array.from(next) })
     } catch {
       setFollowedTopics(followedTopics) // rollback
+      showFeedbackToast(t('common.error'), 'warn')
     }
   }
+
+  const handleAddSuggestedTopic = async (topic: string) => {
+    if (isAnon || followedTopics.has(topic)) return
+    const next = new Set(followedTopics)
+    next.add(topic)
+    setFollowedTopics(next)
+    setSuggestedTopics((prev) => prev.filter((entry) => entry.topic !== topic))
+    try {
+      await updatePreferences({ preferred_topics: Array.from(next) })
+      showFeedbackToast(t('feed.topicFollowed', { topic }), 'success')
+      setSortBy('relevance')
+    } catch {
+      setFollowedTopics(followedTopics)
+    }
+  }
+
+  const formatRecommendationReason = useCallback((reason: string) => {
+    const normalized = reason.trim().toLowerCase()
+    if (!normalized) return null
+    if (normalized.includes('source you prefer')) return t('feed.reasonSourcePreferred')
+    if (normalized.includes('high trust')) return t('feed.reasonHighTrust')
+    if (normalized.includes('engaged')) return t('feed.reasonEngaged')
+    if (normalized.includes('fresh unseen')) return t('feed.reasonFresh')
+    if (normalized.includes('current feed settings')) return t('feed.reasonSettings')
+    return t('feed.reasonTopicMatch', { topics: reason })
+  }, [t])
 
   const handleFollowSource = async (sourceId: string) => {
     if (isAnon) {
@@ -710,34 +751,15 @@ export default function FeedPage() {
     angleAbortRef.current = null
   }, [i18n.language, showFeedbackToast, t])
 
-  // When topic changes, find best article and load its summary (auth users only)
+  // When the topic filter changes, close the analysis panel and clear stale state.
+  // The panel opens ONLY via an explicit "Analyze" button click — never auto-triggered.
   useEffect(() => {
-    if (isAnon || !selectedTopic || articles.length === 0) {
-      setAngleArticle(null)
-      setAngleSummary('')
-      setAngleSummaryStreaming(false)
-      angleAbortRef.current?.()
-      return
-    }
-
-    // Mobile/tablet topic taps should only filter feed, not auto-open analysis.
-    // Keep auto-open behavior for xl+ desktop where the side panel is part of the layout.
-    const shouldAutoOpenAnalysis = typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches
-    if (!shouldAutoOpenAnalysis) {
-      setAnalysisPanelOpen(false)
-      setAngleArticle(null)
-      setAngleSummary('')
-      setAngleSummaryStreaming(false)
-      angleAbortRef.current?.()
-      return
-    }
-
-    const best = articles.find(a => a.angles_available.length > 0) ?? articles[0]
-    setAngleArticle(best)
-    setSelectedAngle('summary')
-    loadAngleSummary(best.id, 'summary')
-    setAnalysisPanelOpen(true)
-  }, [selectedTopic, articles, isAnon]) // eslint-disable-line react-hooks/exhaustive-deps
+    angleAbortRef.current?.()
+    setAngleArticle(null)
+    setAngleSummary('')
+    setAngleSummaryStreaming(false)
+    setAnalysisPanelOpen(false)
+  }, [selectedTopic]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const displayArticles = (searchResults ?? articles).filter((a) => {
     if (filterMultiAngle && a.angles_available.length === 0) return false
@@ -762,15 +784,6 @@ export default function FeedPage() {
             style={{ boxShadow: '0 8px 32px -4px rgba(0,0,0,0.18), 0 2px 8px -2px rgba(0,0,0,0.10)' }}
           >
             <div className="px-2 pt-2 pb-1 space-y-0.5">
-              <button
-                onClick={() => { handleToggleBookmark(openMenuArticle.id); closeMenu() }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-ai-accent)]/8 hover:text-[var(--color-ai-accent)] transition-colors group"
-              >
-                {(isAnon ? isLocalBookmarked(openMenuArticle.id) : openMenuArticle.is_bookmarked)
-                  ? <BookmarkCheck className="w-3.5 h-3.5 text-[var(--color-ai-accent)] shrink-0" />
-                  : <Bookmark className="w-3.5 h-3.5 shrink-0 group-hover:text-[var(--color-ai-accent)]" />}
-                {(isAnon ? isLocalBookmarked(openMenuArticle.id) : openMenuArticle.is_bookmarked) ? t('feed.removeBookmark') : t('quickReaction.bookmark')}
-              </button>
               <button
                 onClick={() => { handleFeedback(openMenuArticle, 'more_like_this'); closeMenu() }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-trust-high)]/8 hover:text-[var(--color-trust-high)] transition-colors group"
@@ -868,22 +881,39 @@ export default function FeedPage() {
               )
               const hasFollowed = followed.length > 0
               const renderTopicBtn = (topic: { name: string; article_count: number }, isFollowed: boolean) => (
-                <button
-                  key={topic.name}
-                  onClick={() => handleSelectTopic(selectedTopic === topic.name ? null : topic.name)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${selectedTopic === topic.name
-                    ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
-                    : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
-                    }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {isFollowed}
-                    <span className="truncate">{t(`topic.${topic.name}`, { defaultValue: topic.name })}</span>
-                  </div>
-                  {topic.article_count > 0 && (
-                    <span className="!text-[10px] font-bold tabular-nums bg-[var(--color-surface-card)] px-1.5 py-0.5 rounded-md shrink-0 ml-2">{topic.article_count}</span>
+                <div key={topic.name} className="group relative flex items-center">
+                  <button
+                    onClick={() => handleSelectTopic(selectedTopic === topic.name ? null : topic.name)}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${selectedTopic === topic.name
+                      ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
+                      : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
+                      } ${!isAnon ? 'pr-8' : ''}`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isFollowed
+                        ? <Star className="w-3 h-3 text-[var(--color-ai-accent)] fill-current shrink-0" />
+                        : <span className="w-3 h-3 shrink-0" />}
+                      <span className="truncate">{t(`topic.${topic.name}`, { defaultValue: topic.name })}</span>
+                    </div>
+                    {topic.article_count > 0 && (
+                      <span className="!text-[10px] font-bold tabular-nums bg-[var(--color-surface-card)] px-1.5 py-0.5 rounded-md shrink-0 ml-2">{topic.article_count}</span>
+                    )}
+                  </button>
+                  {!isAnon && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic.name) }}
+                      title={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
+                      aria-label={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
+                      className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-all ${
+                        isFollowed
+                          ? 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10'
+                          : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/10'
+                      }`}
+                    >
+                      {isFollowed ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                    </button>
                   )}
-                </button>
+                </div>
               )
               return (
                 <>
@@ -1029,14 +1059,11 @@ export default function FeedPage() {
                     <div className="flex items-center gap-2">
                       <Columns3 className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
                       <span className="text-[10px] font-bold text-[var(--color-ai-accent)] uppercase tracking-wider">
-                        {selectedTopic
-                          ? `${t('feed.topicAnalysis')} · ${t(`topic.${selectedTopic}`, { defaultValue: selectedTopic })}`
-                          : t('feed.multiAngleAnalysis')}
+                        {t('feed.multiAngleAnalysis')}
                       </span>
                     </div>
-                    {!selectedTopic && (
-                      <div className="flex items-center gap-1">
-                        <button
+                    <div className="flex items-center gap-1">
+                      <button
                           onClick={handleShareAnalysis}
                           disabled={!angleSummary || angleSummaryStreaming}
                           title={t('feed.shareAnalysis')}
@@ -1053,13 +1080,12 @@ export default function FeedPage() {
                           <RefreshCw className={`w-3.5 h-3.5 ${angleSummaryStreaming ? 'animate-spin' : ''}`} />
                         </button>
                         <button
-                          onClick={() => { setAngleArticle(null); setAngleSummary(''); }}
+                          onClick={() => { setAngleArticle(null); setAngleSummary(''); setAnalysisPanelOpen(false); }}
                           className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    )}
                   </div>
 
                   {/* Article header */}
@@ -1238,7 +1264,7 @@ export default function FeedPage() {
                           markAnalyzeUsed()
                           addToAnalyzedHistory(angleArticle)
                         }}
-                        className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-indigo-500 text-white text-sm font-semibold shadow-sm hover:shadow-md hover:opacity-90 transition-all"
+                        className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-indigo-500 text-white !text-sm font-semibold shadow-sm hover:shadow-md hover:opacity-90 transition-all"
                       >
                         <Sparkles className="w-4 h-4" />
                         {t('feed.analyzeNow')}
@@ -1333,7 +1359,13 @@ export default function FeedPage() {
                               <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
                               <p className="text-sm font-medium text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] line-clamp-2 leading-snug">{article.title}</p>
                               {article.recommendation_reasons.length > 0 && (
-                                <p className="text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{article.recommendation_reasons[0]}</p>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {article.recommendation_reasons.slice(0, 2).map((reason) => (
+                                    <span key={reason} className="inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/20">
+                                      {formatRecommendationReason(reason)}
+                                    </span>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           </Link>
@@ -1582,6 +1614,16 @@ export default function FeedPage() {
                   )
                 })}
 
+                {!isAnon && (
+                  <Link
+                    to="/preferences"
+                    className="inline-flex items-center gap-1 !text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--color-ai-accent)]/20 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
+                  >
+                    <Settings2 className="w-3 h-3" />
+                    {t('feed.editInterests')}
+                  </Link>
+                )}
+
                 {/* Separator */}
                 {sources.length > 0 && <div className="w-px h-3.5 bg-[var(--color-border)]/80 mx-0.5 shrink-0" />}
 
@@ -1604,13 +1646,13 @@ export default function FeedPage() {
                 )}
 
                 {/* Clear all — visible when any non-default filter is active */}
-                {(filterSource || filterMultiAngle || filterHighTrust || sortBy !== 'date' || sortOrder !== 'desc') && (
+                {(filterSource || filterMultiAngle || filterHighTrust || sortBy !== defaultSortBy || sortOrder !== 'desc') && (
                   <button
                     onClick={() => {
                       setFilterSource('')
                       setFilterMultiAngle(false)
                       setFilterHighTrust(false)
-                      setSortBy('date')
+                      setSortBy(defaultSortBy)
                       setSortOrder('desc')
                       if (isAnon) setLocalSortPref('date', 'desc')
                     }}
@@ -1638,6 +1680,30 @@ export default function FeedPage() {
                 </button>
               </div>
             )}
+
+            {/* {!isAnon && !selectedTopic && suggestedTopics.length > 0 && (
+              <div className="mb-4 rounded-xl border border-[var(--color-ai-accent)]/20 bg-gradient-to-r from-[var(--color-ai-accent)]/6 to-transparent px-4 py-3">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <p className="text-xs font-semibold text-[var(--color-text-primary)]">{t('feed.discoverTopicsTitle')}</p>
+                  <Link to="/preferences" className="text-xs font-medium text-[var(--color-ai-accent)] hover:underline">
+                    {t('feed.discoverTopicsManage')}
+                  </Link>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestedTopics.map(({ topic, read_count }) => (
+                    <button
+                      key={topic}
+                      onClick={() => handleAddSuggestedTopic(topic)}
+                      className="inline-flex items-center gap-1 !text-xs px-2.5 py-1 rounded-full border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-surface-card)] hover:bg-[var(--color-ai-accent)]/10 transition-colors"
+                    >
+                      <CheckSquare className="w-3 h-3" />
+                      {topic}
+                      <span className="text-[10px] opacity-70">{t('feed.readCountCompact', { count: read_count })}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )} */}
 
             {/* No sources banner — prompt authenticated users to add sources */}
             {!isAnon && !loading && sources.length === 0 && (
@@ -1937,7 +2003,7 @@ export default function FeedPage() {
                                 title={t('feed.analyzeArticle')}
                               >
                                 <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
-                                <span className="hidden sm:inline">{t('feed.analyze')}</span>
+                                <span className="sm:inline">{t('feed.analyze')}</span>
                               </button>
                             </div>
 

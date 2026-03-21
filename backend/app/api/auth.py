@@ -617,7 +617,9 @@ async def complete_onboarding(
     if body.blocked_topics:
         pref.blocked_topics = body.blocked_topics
     current_user.onboarding_completed = True
-    await db.flush()
+    # Commit immediately so the FeedPage preferences fetch (which happens right
+    # after onboarding redirect) sees the newly saved topics.
+    await db.commit()
     return _user_response(current_user)
 
 

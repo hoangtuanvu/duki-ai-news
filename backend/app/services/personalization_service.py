@@ -323,3 +323,21 @@ async def extract_topics(plaintext: str) -> Optional[list[str]]:
         if isinstance(topics, list):
             return [t for t in topics if isinstance(t, str)][:5]
     return None
+
+
+def normalize_topic_priorities(raw: Optional[dict]) -> dict[str, int]:
+    """Normalize priority map to scores 1..3 (low..high)."""
+    if not isinstance(raw, dict):
+        return {}
+
+    normalized: dict[str, int] = {}
+    for topic, priority in raw.items():
+        topic_name = str(topic).strip()
+        if not topic_name:
+            continue
+        try:
+            score = int(priority)
+        except (TypeError, ValueError):
+            continue
+        normalized[topic_name] = max(1, min(3, score))
+    return normalized

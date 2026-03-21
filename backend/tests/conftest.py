@@ -32,6 +32,7 @@ def _make_user_pref(user_id=None, **kwargs):
     pref.blocked_topics = kwargs.get("blocked_topics", [])
     pref.preferred_source_ids = kwargs.get("preferred_source_ids", [])
     pref.blocked_source_ids = kwargs.get("blocked_source_ids", [])
+    pref.topic_priorities = kwargs.get("topic_priorities", {})
     pref.personalization_enabled = kwargs.get("personalization_enabled", True)
     pref.min_trust_score = kwargs.get("min_trust_score", 0.0)
     pref.interest_embedding = kwargs.get("interest_embedding", None)

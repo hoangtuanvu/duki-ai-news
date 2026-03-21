@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, asc, or_, literal, cast
+from sqlalchemy import select, func, desc, asc, or_, literal, cast, case
 from sqlalchemy.dialects.postgresql import JSONB
 from app.database import get_db
 from app.api.deps import get_current_user, get_optional_user, check_guest_limit
@@ -73,9 +73,15 @@ def _build_recommendation_reasons(
         return ["Fresh unseen story"]
 
     preferred_topics = set(user_pref.preferred_topics or [])
+    raw_priority_map = getattr(user_pref, "topic_priorities", {}) or {}
+    priority_map = raw_priority_map if isinstance(raw_priority_map, dict) else {}
     topic_matches = [t for t in (article.topics or []) if t in preferred_topics]
     if topic_matches:
-        reasons.append(f"{', '.join(topic_matches[:2])}")
+        top_topic = topic_matches[0]
+        if int(priority_map.get(top_topic, 2)) >= 3:
+            reasons.append(f"High-priority interest: {top_topic}")
+        else:
+            reasons.append(f"{', '.join(topic_matches[:2])}")
 
     preferred_sources = set(user_pref.preferred_source_ids or [])
     if article.source_id in preferred_sources:
@@ -287,6 +293,33 @@ async def get_unseen_articles(
         distance = Article.embedding.cosine_distance(user_pref.interest_embedding)
         query = query.where(Article.embedding.isnot(None))
         query = query.order_by(distance.asc())  # lowest distance = most relevant
+    elif (
+        sort_by == "relevance"
+        and user_pref
+        and user_pref.personalization_enabled
+        and (user_pref.preferred_topics or [])
+    ):
+        weighted_topic_score = None
+        raw_priority_map = getattr(user_pref, "topic_priorities", {}) or {}
+        priority_map = raw_priority_map if isinstance(raw_priority_map, dict) else {}
+        for pref_topic in user_pref.preferred_topics or []:
+            topic_weight = max(1, min(3, int(priority_map.get(pref_topic, 2))))
+            topic_match = Article.topics.op("@>")(
+                cast(literal(f'["{pref_topic}"]'), JSONB)
+            )
+            term = case((topic_match, topic_weight), else_=0)
+            weighted_topic_score = (
+                term if weighted_topic_score is None else (weighted_topic_score + term)
+            )
+
+        if weighted_topic_score is not None:
+            query = query.order_by(
+                weighted_topic_score.desc(),
+                desc(Article.trust_score),
+                desc(Article.ingested_at),
+            )
+        else:
+            query = query.order_by(desc(Article.trust_score), desc(Article.ingested_at))
     else:
         # Standard sorting
         if sort_by == "trust":

@@ -467,7 +467,7 @@ export default function TrendsPage() {
                     {isHot ? <Flame className="w-3 h-3" /> : idx + 1}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className={`!text-[11px] font-medium truncate leading-tight ${isSelected ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)] group-hover/trendrow:text-[var(--color-text-primary)]'} transition-colors`}>
+                    <p className={`!text-[12px] font-medium truncate leading-tight ${isSelected ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)] group-hover/trendrow:text-[var(--color-text-primary)]'} transition-colors`}>
                       {translateTopic(trend.topic)}
                     </p>
                     <div className="mt-1 h-0.5 rounded-full bg-[var(--color-border)] overflow-hidden">

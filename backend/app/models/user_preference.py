@@ -25,6 +25,7 @@ class UserPreference(Base):
     blocked_topics = Column(ARRAY(String), default=[])
     preferred_source_ids = Column(ARRAY(UUID(as_uuid=True)), default=[])
     blocked_source_ids = Column(ARRAY(UUID(as_uuid=True)), default=[])
+    topic_priorities = Column(JSONB, default=dict)  # {"AI": 3, "Finance": 2}
 
     # Computed interest profile (running average of engaged article embeddings)
     interest_embedding = Column(Vector(1536))

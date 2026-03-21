@@ -11,6 +11,7 @@ import {
   ChevronDown, ChevronUp, Sliders, Bell, BellOff, BarChart2
 } from 'lucide-react'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
+import InterestProfilerPanel from '../components/InterestProfilerPanel'
 import FeedbackWidget from '../components/FeedbackWidget'
 
 interface Preferences {
@@ -703,6 +704,12 @@ export default function ProfilePage() {
               </div>
             </div>
 
+            {/* AI Interest Profiler */}
+            <InterestProfilerPanel
+              onAddTopic={addTopic}
+              onRemoveTopic={removeTopic}
+            />
+
             {/* Topics */}
             <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5 shadow-[var(--shadow-card)]">
               <div className="flex items-center gap-2 mb-4">
@@ -826,7 +833,7 @@ export default function ProfilePage() {
                       </span>
                       <button
                         onClick={() => toggleBlockedSource(s.id)}
-                        className={`text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 transition-colors cursor-pointer ${blocked ? 'bg-[var(--color-trust-low)]/10 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/20' : 'bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/20'}`}
+                        className={`!text-[11px] font-medium px-2.5 py-1 rounded-lg shrink-0 transition-colors cursor-pointer ${blocked ? 'bg-[var(--color-trust-low)]/10 text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/20' : 'bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/20'}`}
                       >
                         {blocked ? t('preferences.blocked') : t('preferences.visible')}
                       </button>

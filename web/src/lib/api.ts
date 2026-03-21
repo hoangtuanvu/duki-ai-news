@@ -352,6 +352,7 @@ export async function updatePreferences(prefs: {
   blocked_topics?: string[]
   preferred_source_ids?: string[]
   blocked_source_ids?: string[]
+  topic_priorities?: Record<string, number>
   personalization_enabled?: boolean
   min_trust_score?: number
   prefer_streaming?: boolean
@@ -434,6 +435,16 @@ export async function getDiscoverySources(
 
 export async function getActivitySummary(days = 30) {
   return api(`/api/v1/personalization/activity-summary?days=${days}`)
+}
+
+export async function analyzeInterestProfile(lang = 'en'): Promise<{
+  topic_distribution: { topic: string; pct: number }[]
+  suggest_add: string[]
+  suggest_remove: string[]
+  insight: string
+  total_articles_analyzed: number
+}> {
+  return api(`/api/v1/personalization/analyze-profile?lang=${encodeURIComponent(lang)}`, { method: 'POST' })
 }
 
 export async function getSmartDigest() {
