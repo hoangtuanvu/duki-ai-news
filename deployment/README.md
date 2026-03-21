@@ -277,6 +277,24 @@ df -h
 docker system df
 ```
 
+### Celery Beat scheduling sanity check (email jobs)
+
+Email digests, streak alerts, and weekly reports are triggered by `celery-beat`.
+If `celery-beat` does not emit task logs each hour/day, restart it and verify logs:
+
+```bash
+docker compose -f docker-compose.prod.yml restart celery-beat
+docker compose -f docker-compose.prod.yml logs -f celery-beat
+```
+
+If you ever mounted an old `backend/celerybeat-schedule` file from a previous machine,
+remove it on the host and restart beat:
+
+```bash
+rm -f /opt/duki-ai-news/backend/celerybeat-schedule*
+docker compose -f /opt/duki-ai-news/deployment/docker-compose.prod.yml restart celery-beat
+```
+
 ---
 
 ## 12. Mobile App — App Store (iOS)

@@ -2,6 +2,7 @@
 
 from uuid import UUID
 from typing import List
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
@@ -9,8 +10,11 @@ from app.database import get_db, AsyncSessionLocal
 from app.api.deps import get_current_user
 from app.models.user import User, PlanTier
 from app.models.source import Source
-from app.models.article import Article
+from app.models.article import Article, ArticleStatus
 from app.models.notification import Notification, NotificationType
+from app.models.seen import UserArticleSeen
+from app.models.user_preference import UserPreference
+from app.config import settings
 from app.schemas.source import SourceCreate, SourceResponse
 from app.services import ingestion_service
 import logging
@@ -510,6 +514,141 @@ _EMAIL_TYPE_LABELS: dict[str, str] = {
     "breaking_news": "Breaking News Alert",
     "broadcast": "Custom Broadcast",
 }
+
+
+@router.get("/email/delivery-diagnostic/{user_id}")
+async def admin_email_delivery_diagnostic(
+    user_id: str,
+    email_type: str = Query("digest"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Explain whether a specific user would receive a given automated email now.
+
+    This endpoint is intended for debugging skipped deliveries in production.
+    Currently supports: digest, breaking_news, streak, weekly_report.
+    """
+    _require_admin(current_user)
+
+    if email_type not in {"digest", "breaking_news", "streak", "weekly_report"}:
+        raise HTTPException(
+            status_code=400,
+            detail="email_type must be one of: digest, breaking_news, streak, weekly_report",
+        )
+
+    result = await db.execute(select(User).where(User.id == UUID(user_id)))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    pref_result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id == user.id)
+    )
+    pref = pref_result.scalar_one_or_none()
+
+    reasons: list[str] = []
+    now_utc = datetime.now(timezone.utc)
+
+    transport_configured = bool(settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST)
+    if not transport_configured:
+        reasons.append("transport_missing")
+
+    if not (user.email or "").strip():
+        reasons.append("missing_email")
+
+    if not user.email_verified:
+        reasons.append("email_unverified")
+
+    if email_type == "digest":
+        digest_enabled = (
+            pref.email_digest_enabled
+            if pref and pref.email_digest_enabled is not None
+            else True
+        )
+        if not digest_enabled:
+            reasons.append("digest_disabled")
+
+        preferred_hour = (
+            pref.email_digest_hour if pref and pref.email_digest_hour is not None else 7
+        )
+        if now_utc.hour != preferred_hour:
+            reasons.append("hour_mismatch")
+
+        # Mirrors ingestion_worker.send_daily_digest_task logic: unseen READY articles in 24h.
+        cutoff = now_utc - timedelta(hours=24)
+        seen_result = await db.execute(
+            select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user.id)
+        )
+        seen_ids = {row[0] for row in seen_result.all()}
+
+        unseen_query = (
+            select(func.count(Article.id))
+            .where(
+                Article.is_deleted == False,
+                Article.status == ArticleStatus.READY,
+                Article.ingested_at >= cutoff,
+            )
+        )
+        if seen_ids:
+            unseen_query = unseen_query.where(Article.id.notin_(seen_ids))
+
+        unseen_24h = (await db.execute(unseen_query)).scalar_one() or 0
+        if unseen_24h == 0:
+            reasons.append("no_unseen_articles")
+
+        return {
+            "email_type": email_type,
+            "user_id": str(user.id),
+            "email": user.email,
+            "locale": user.locale or "en",
+            "can_send_now": len(reasons) == 0,
+            "reasons": reasons,
+            "context": {
+                "current_utc_hour": now_utc.hour,
+                "preferred_digest_hour": preferred_hour,
+                "unseen_last_24h": unseen_24h,
+                "email_verified": bool(user.email_verified),
+                "transport_configured": transport_configured,
+            },
+        }
+
+    if email_type == "breaking_news":
+        breaking_enabled = (
+            pref.email_breaking_news_enabled
+            if pref and pref.email_breaking_news_enabled is not None
+            else False
+        )
+        if not breaking_enabled:
+            reasons.append("breaking_news_disabled")
+
+    if email_type == "streak":
+        streak_enabled = (
+            pref.email_streak_alerts_enabled
+            if pref and pref.email_streak_alerts_enabled is not None
+            else True
+        )
+        if not streak_enabled:
+            reasons.append("streak_alerts_disabled")
+
+    if email_type == "weekly_report":
+        weekly_enabled = (
+            pref.email_weekly_report_enabled if pref else False
+        )
+        if not weekly_enabled:
+            reasons.append("weekly_report_disabled")
+
+    return {
+        "email_type": email_type,
+        "user_id": str(user.id),
+        "email": user.email,
+        "locale": user.locale or "en",
+        "can_send_now": len(reasons) == 0,
+        "reasons": reasons,
+        "context": {
+            "email_verified": bool(user.email_verified),
+            "transport_configured": transport_configured,
+        },
+    }
 
 
 @router.get("/email/types")

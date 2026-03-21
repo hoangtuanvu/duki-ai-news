@@ -255,15 +255,6 @@ export default function Layout() {
               <NavLink to="/trends" className={navLink}>
                 <TrendingUp className="w-3.5 h-3.5" /> {t('nav.trends')}
               </NavLink>
-              {/* AI Agent — visible to all; opens modal (guest teaser for non-auth) */}
-              {/* <button
-                onClick={() => setAgentModalOpen(true)}
-                className={agentNavLink({ isActive: agentModalOpen })}
-                aria-label={t('nav.agent')}
-              >
-                <Bot className="w-3.5 h-3.5" /> {t('nav.agent')}
-              </button> */}
-              {/* NewsForge — visible to all; guest gate shown inside the page */}
               <NavLink to="/newsforge" className={navLink}>
                 <PenTool className="w-3.5 h-3.5" /> <span className="hidden md:inline">{t('nav.newsforge')}</span>
               </NavLink>
@@ -272,11 +263,9 @@ export default function Layout() {
                 <Microscope className="w-3.5 h-3.5" /> <span className="hidden lg:inline">{t('nav.deepAnalysis')}</span>
               </NavLink>
               {/* About — only for guests; styled as a subtle discovery pill */}
-              {!user && (
-                <NavLink to="/landing" className={aboutNavLinkClass}>
-                  <Info className="w-3 h-3" /> {t('nav.about')}
-                </NavLink>
-              )}
+              <NavLink to="/landing" className={aboutNavLinkClass}>
+                <Info className="w-3 h-3" /> {t('nav.about')}
+              </NavLink>
             </nav>
           </div>
 
@@ -659,11 +648,10 @@ export default function Layout() {
                               key={topic}
                               onClick={() => !added && handleAddSuggestedTopic(topic)}
                               disabled={added}
-                              className={`inline-flex items-center gap-1 !text-[11px] font-medium px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
-                                added
+                              className={`inline-flex items-center gap-1 !text-[11px] font-medium px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${added
                                   ? 'border-[var(--color-trust-high)]/30 bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)] cursor-default'
                                   : 'border-[var(--color-ai-accent)]/25 bg-[var(--color-ai-accent)]/6 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/15'
-                              }`}
+                                }`}
                             >
                               {added ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
                               {topic}

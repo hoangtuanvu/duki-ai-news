@@ -67,7 +67,8 @@ services:
     env_file: .env
     environment:
       - PYTHONUNBUFFERED=1
-    command: celery -A app.workers.ingestion_worker:celery_app beat --loglevel=info
+    # Store beat state in container tmp to avoid host-mounted dbm incompatibility
+    command: celery -A app.workers.ingestion_worker:celery_app beat --loglevel=info -s /tmp/celerybeat-schedule
     depends_on:
       redis:
         condition: service_healthy

@@ -108,7 +108,8 @@ services:
     environment:
       - REDIS_URL=redis://duki-news-redis:6379
       - DATABASE_URL=postgresql+asyncpg://dukinews:dev_password_change_me@duki-news-postgres:5432/dukinews
-    command: celery -A app.workers.ingestion_worker:celery_app beat --loglevel=info
+    # Keep beat schedule state inside container tmp (avoid stale host dbm files)
+    command: celery -A app.workers.ingestion_worker:celery_app beat --loglevel=info -s /tmp/celerybeat-schedule
     healthcheck:
       disable: true
     depends_on:

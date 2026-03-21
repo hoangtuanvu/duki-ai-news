@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useAuthStore } from '../../store/authStore'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   Eye, Sparkles, Shield, PenTool, Globe,
@@ -17,16 +16,8 @@ const FEATURE_KEYS = [
 // ─── Component ────────────────────────────────────────────────
 
 export default function LandingPage() {
-  const user = useAuthStore((s) => s.user)
-  const navigate = useNavigate()
   const { t, i18n } = useTranslation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-
-  // Redirect authenticated users straight to the app
-  useEffect(() => {
-    if (!user) return
-    navigate(user.onboarding_completed ? '/' : '/onboarding', { replace: true })
-  }, [user, navigate])
 
   // Scroll-reveal via IntersectionObserver
   useEffect(() => {
