@@ -130,8 +130,13 @@ textarea {
 
 /* ── Skeleton loading animation ── */
 @keyframes skeleton-shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
 }
 
 .skeleton {
@@ -168,6 +173,7 @@ textarea {
     opacity: 0;
     transform: translateY(16px) scale(0.88);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -185,6 +191,7 @@ textarea {
 
 /* ── Respect reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {
@@ -223,6 +230,7 @@ textarea {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
@@ -320,6 +328,34 @@ textarea {
   background: rgba(255, 255, 255, 0.08);
 }
 
+/* Cross-page shell primitives (Feed, Trends, NewsForge, Deep Analysis) */
+.duki-page-shell {
+  background-color: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.duki-page-topbar {
+  background: color-mix(in oklab, var(--color-surface-card) 88%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--color-border) 85%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.duki-page-title {
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 1.1vw + 0.85rem, 1.45rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  color: var(--color-text-primary);
+}
+
+.duki-page-subtitle {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
 .prose pre {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -367,6 +403,7 @@ button:focus-visible {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);

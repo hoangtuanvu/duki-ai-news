@@ -393,7 +393,7 @@ export default function TrendsPage() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
+    <div className="duki-page-shell flex h-[calc(100vh-3.5rem)] overflow-hidden">
 
       {/* ── LEFT: compact trend sidebar (desktop only) ─────────────────── */}
       <aside className={`shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`} aria-label="Trending topics list">
@@ -514,7 +514,7 @@ export default function TrendsPage() {
       <main className="flex-1 min-w-0 overflow-y-auto">
 
         {/* Mobile sticky header */}
-        <div className="lg:hidden sticky top-0 z-10 px-4 py-2.5 border-b border-[var(--color-border)]/60 bg-[var(--color-surface)]/95 backdrop-blur-sm flex items-center justify-between shrink-0">
+        <div className="duki-page-topbar lg:hidden sticky top-0 z-10 px-4 py-2.5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             {selectedTrend && (
               <button
@@ -528,7 +528,7 @@ export default function TrendsPage() {
             <div className="w-5 h-5 rounded-md bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center">
               <Radio className="w-2.5 h-2.5 text-white" />
             </div>
-            <span className="text-sm font-bold text-[var(--color-text-primary)]">
+            <span className="duki-page-title text-[1rem]">
               {selectedTrend ? translateTopic(selectedTrend.topic) : t('trends.title')}
             </span>
           </div>
@@ -591,7 +591,7 @@ export default function TrendsPage() {
               <div className="hidden lg:flex items-start justify-between mb-6">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <h1 className="text-xl font-bold text-[var(--color-text-primary)] font-display">
+                    <h1 className="duki-page-title">
                       {t('trends.title')}
                     </h1>
                     {!loading && trends.length > 0 && (
@@ -1073,7 +1073,7 @@ export default function TrendsPage() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => { navigate('/feeds', { state: { topicFilter: mobileTopicSheet.topic } }); setMobileTopicSheet(null) }}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 transition-opacity min-h-[32px] cursor-pointer"
+                  className="!text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 transition-opacity min-h-[32px] cursor-pointer"
                 >
                   {t('trends.viewAllInFeed')}
                 </button>

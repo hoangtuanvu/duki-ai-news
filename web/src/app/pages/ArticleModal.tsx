@@ -177,7 +177,8 @@ export default function ArticleModal() {
     const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
     const [qaInput, setQaInput] = useState('')
     const [qaLoading, setQaLoading] = useState(false)
-    const [usageLimitHit, setUsageLimitHit] = useState(false)
+    const [summaryLimitHit, setSummaryLimitHit] = useState(false)
+    const [qaLimitHit, setQaLimitHit] = useState(false)
 
     // Guest trial state (anonymous users)
     const guestTrial = useGuestTrialStore()
@@ -371,7 +372,12 @@ export default function ArticleModal() {
                         setStreamingText('')
                         generated = true
                     },
-                    err => { if (err.includes('limit') || err.includes('429')) setUsageLimitHit(true) },
+                    err => {
+                        if (err.includes('limit') || err.includes('429')) {
+                            setSummaryLimitHit(true)
+                            if (isAnon) guestTrial.exhaustToday()
+                        }
+                    },
                     langAtRequest)
             } else {
                 const data = await getArticleSummary(id, angle, langAtRequest)
@@ -382,8 +388,10 @@ export default function ArticleModal() {
             }
         } catch (err: any) {
             if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
-            if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) setUsageLimitHit(true)
-            else setSummaryError(true)
+            if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) {
+                setSummaryLimitHit(true)
+                if (isAnon) guestTrial.exhaustToday()
+            } else setSummaryError(true)
             trackSummaryGenerated(id, angle, langAtRequest)
         } finally {
             setSummaryLoading(false)
@@ -412,8 +420,8 @@ export default function ArticleModal() {
             let acc = ''
             await askAboutArticleStream(id, q, chunk => { acc += chunk; streamSucceeded = true; setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: acc }; return u }) }, () => { }, err => {
                 const isLimit = err.includes('limit') || err.includes('429')
-                if (isLimit) { hitLimit = true; setUsageLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
-                setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? t('article.limitReachedFull') : t('article.sorryTryAgain') }; return u })
+                if (isLimit) { hitLimit = true; setQaLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
+                setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? (isAnon ? t('article.guestLimitReached') : t('article.limitReachedFull')) : t('article.sorryTryAgain') }; return u })
             }, summaryLang)
         } catch {
             if (!streamSucceeded) {
@@ -423,8 +431,8 @@ export default function ArticleModal() {
                 } catch (fe: any) {
                     const msg = fe?.message || ''
                     const isLimit = msg.includes('429') || msg.toLowerCase().includes('limit')
-                    if (isLimit) { hitLimit = true; setUsageLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
-                    setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? t('article.limitReachedFull') : msg.includes('503') ? t('article.aiUnavailable') : t('article.sorryTryAgain') }; return u })
+                    if (isLimit) { hitLimit = true; setQaLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
+                    setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? (isAnon ? t('article.guestLimitReached') : t('article.limitReachedFull')) : msg.includes('503') ? t('article.aiUnavailable') : t('article.sorryTryAgain') }; return u })
                 }
             }
         } finally {
@@ -849,7 +857,7 @@ export default function ArticleModal() {
                                                             <SummaryActionsMenu text={summaries[activeAngle].text} title={article.title || ''} articleId={id || ''} />
                                                         </div>
                                                     </div>
-                                                ) : usageLimitHit ? (
+                                                ) : summaryLimitHit ? (
                                                     <div className="text-center py-3">
                                                         <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
                                                         <p className="text-sm font-medium mb-1">{t('article.usageLimitReached')}</p>
@@ -969,7 +977,7 @@ export default function ArticleModal() {
                                             )}
 
                                             {/* Suggested questions for auth users */}
-                                            {!isAnon && qaMessages.length === 0 && !usageLimitHit && suggestedQuestions.length > 0 && (
+                                            {!isAnon && qaMessages.length === 0 && !qaLimitHit && suggestedQuestions.length > 0 && (
                                                 <div className="mb-3 flex flex-wrap gap-2">
                                                     {suggestedQuestions.map(q => (
                                                         <button key={q} onClick={() => setQaInput(q)} className="!text-xs px-2.5 py-1 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/5 hover:bg-[var(--color-ai-accent)]/10 transition-colors">
@@ -1022,7 +1030,7 @@ export default function ArticleModal() {
                                                 </div>
                                             )}
 
-                                            {usageLimitHit && (
+                                            {qaLimitHit && (
                                                 <div className="flex items-start gap-3 p-3 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-3">
                                                     <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
                                                     <div>
@@ -1037,7 +1045,7 @@ export default function ArticleModal() {
                                                 </div>
                                             )}
 
-                                            {!usageLimitHit && (
+                                            {!qaLimitHit && (
                                                 <form onSubmit={e => { e.preventDefault(); handleAskQuestion() }} className="relative">
                                                     <div className="flex gap-2 items-end bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl focus-within:border-[var(--color-ai-accent)] focus-within:ring-2 focus-within:ring-[var(--color-ai-accent)]/15 transition-all">
                                                         <input type="text" value={qaInput} onChange={e => setQaInput(e.target.value)}

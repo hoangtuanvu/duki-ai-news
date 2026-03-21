@@ -204,7 +204,8 @@ export default function ArticlePage() {
   const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([])
   const [qaInput, setQaInput] = useState('')
   const [qaLoading, setQaLoading] = useState(false)
-  const [usageLimitHit, setUsageLimitHit] = useState(false)
+  const [summaryLimitHit, setSummaryLimitHit] = useState(false)
+  const [qaLimitHit, setQaLimitHit] = useState(false)
   const [preferStreaming, setPreferStreaming] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [relatedArticles, setRelatedArticles] = useState<any[]>([])
@@ -329,7 +330,7 @@ export default function ArticlePage() {
             setStreamingText('')
           },
           (error) => {
-            if (error.includes('limit') || error.includes('429')) setUsageLimitHit(true)
+            if (error.includes('limit') || error.includes('429')) setSummaryLimitHit(true)
           },
           summaryLang,
         )
@@ -340,7 +341,7 @@ export default function ArticlePage() {
       }
     } catch (err: any) {
       if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) {
-        setUsageLimitHit(true)
+        setSummaryLimitHit(true)
       } else {
         setSummaryError(true)
       }
@@ -388,7 +389,7 @@ export default function ArticlePage() {
         },
         (error) => {
           if (error.includes('limit') || error.includes('429')) {
-            setUsageLimitHit(true)
+            setQaLimitHit(true)
             setQaMessages((prev) => {
               const updated = [...prev]
               updated[updated.length - 1] = { role: 'assistant', text: t('article.limitReachedFull') }
@@ -418,7 +419,7 @@ export default function ArticlePage() {
         } catch (fallbackErr: any) {
           const msg = fallbackErr?.message || ''
           const isLimit = msg.includes('429') || msg.toLowerCase().includes('limit')
-          if (isLimit) setUsageLimitHit(true)
+          if (isLimit) setQaLimitHit(true)
           setQaMessages((prev) => {
             const updated = [...prev]
             updated[updated.length - 1] = {
@@ -665,7 +666,7 @@ export default function ArticlePage() {
                 </div>
               )}
             </div>
-          ) : usageLimitHit ? (
+          ) : summaryLimitHit ? (
             <div className="text-center py-3">
               <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
               <p className="text-sm font-medium text-[var(--color-text-primary)] mb-1">{t('article.usageLimitReached')}</p>
@@ -804,7 +805,7 @@ export default function ArticlePage() {
             </div>
           ) : (
             /* Suggested questions when no chat history */
-            !usageLimitHit && suggestedQuestions.length > 0 && (
+            !qaLimitHit && suggestedQuestions.length > 0 && (
               <div className="mb-4 flex flex-wrap gap-2">
                 {suggestedQuestions.map((q) => (
                   <button
@@ -819,7 +820,7 @@ export default function ArticlePage() {
             )
           )}
 
-          {usageLimitHit && (
+          {qaLimitHit && (
             <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-4">
               <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
               <div>
@@ -840,7 +841,7 @@ export default function ArticlePage() {
                 placeholder={t('article.askPlaceholder')}
                 maxLength={500}
                 className="flex-1 px-4 py-3 text-sm bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
-                disabled={qaLoading || usageLimitHit}
+                disabled={qaLoading || qaLimitHit}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAskQuestion() }
                 }}
@@ -853,7 +854,7 @@ export default function ArticlePage() {
                 )}
                 <button
                   type="submit"
-                  disabled={qaLoading || !qaInput.trim() || usageLimitHit}
+                  disabled={qaLoading || !qaInput.trim() || qaLimitHit}
                   className="p-2 rounded-lg bg-[var(--color-ai-accent)] text-white disabled:opacity-40 hover:bg-[var(--color-ai-accent)]/90 transition-colors"
                 >
                   {qaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

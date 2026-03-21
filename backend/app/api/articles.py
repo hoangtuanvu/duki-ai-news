@@ -133,7 +133,10 @@ async def get_unseen_count(
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
-            Article.status != ArticleStatus.REMOVED,
+            or_(
+                Article.status.is_(None),
+                Article.status != ArticleStatus.REMOVED,
+            ),
             source_filter,
         )
     )
@@ -217,7 +220,10 @@ async def get_unseen_articles(
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
-            Article.status != ArticleStatus.REMOVED,
+            or_(
+                Article.status.is_(None),
+                Article.status != ArticleStatus.REMOVED,
+            ),
             source_filter,
         )
     )
@@ -377,7 +383,10 @@ async def get_unseen_topic_counts(
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
-            Article.status != ArticleStatus.REMOVED,
+            or_(
+                Article.status.is_(None),
+                Article.status != ArticleStatus.REMOVED,
+            ),
             source_filter,
         )
     )

@@ -123,6 +123,9 @@ export default function FeedPage() {
   const setLocalSortPref = useLocalPrefsStore((s) => s.setSortPreference)
   const toggleLocalBookmark = useLocalPrefsStore((s) => s.toggleLocalBookmark)
   const isLocalBookmarked = useLocalPrefsStore((s) => s.isLocalBookmarked)
+  const localDismissedCount = useLocalPrefsStore((s) => s.dismissedArticleIds.length)
+  const localHiddenSourcesCount = useLocalPrefsStore((s) => s.hiddenSourceIds.length)
+  const resetLocalFeedVisibility = useLocalPrefsStore((s) => s.resetFeedVisibility)
 
   // Reading preferences
   const fontSize = useLocalPrefsStore((s) => s.fontSize)
@@ -353,6 +356,16 @@ export default function FeedPage() {
   }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed, isSourceHidden, articleRelevanceScore])
 
   useEffect(() => { loadArticles() }, [loadArticles])
+
+  // Force-refresh when user clicks the already-active topic (e.g., "All" while All is selected).
+  // Without this, clicking "All" when selectedTopic is already null wouldn't retrigger loadArticles.
+  const handleSelectTopic = useCallback((topic: string | null) => {
+    if (topic === selectedTopic) {
+      if (topic === null) loadArticles() // re-fetch All when already on All
+      return
+    }
+    setSelectedTopic(topic)
+  }, [selectedTopic, loadArticles])
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore || searchResults) return
@@ -706,6 +719,19 @@ export default function FeedPage() {
       angleAbortRef.current?.()
       return
     }
+
+    // Mobile/tablet topic taps should only filter feed, not auto-open analysis.
+    // Keep auto-open behavior for xl+ desktop where the side panel is part of the layout.
+    const shouldAutoOpenAnalysis = typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches
+    if (!shouldAutoOpenAnalysis) {
+      setAnalysisPanelOpen(false)
+      setAngleArticle(null)
+      setAngleSummary('')
+      setAngleSummaryStreaming(false)
+      angleAbortRef.current?.()
+      return
+    }
+
     const best = articles.find(a => a.angles_available.length > 0) ?? articles[0]
     setAngleArticle(best)
     setSelectedAngle('summary')
@@ -718,6 +744,9 @@ export default function FeedPage() {
     if (filterHighTrust && (a.trust_score == null || a.trust_score < 0.8)) return false
     return true
   })
+
+  const hasLocalVisibilityFilters = localDismissedCount > 0 || localHiddenSourcesCount > 0
+  const shouldSuggestLocalReset = isAnon && !loading && !searchResults && selectedTopic === null && displayArticles.length <= 2 && hasLocalVisibilityFilters
 
   return (
     <>
@@ -791,7 +820,7 @@ export default function FeedPage() {
       )}
 
       {/* Three-column layout: topics | feed | extras */}
-      <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden bg-[var(--color-surface)]">
+      <div className="duki-page-shell flex h-[calc(100vh-3.5rem)] overflow-hidden">
 
         {/* LEFT: Topics + Filters sidebar — desktop only, collapsible */}
         <aside className={`shrink-0 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
@@ -814,7 +843,7 @@ export default function FeedPage() {
           <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
             {/* All topics */}
             <button
-              onClick={() => setSelectedTopic(null)}
+              onClick={() => handleSelectTopic(null)}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${!selectedTopic
                 ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
                 : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
@@ -841,7 +870,7 @@ export default function FeedPage() {
               const renderTopicBtn = (topic: { name: string; article_count: number }, isFollowed: boolean) => (
                 <button
                   key={topic.name}
-                  onClick={() => setSelectedTopic(selectedTopic === topic.name ? null : topic.name)}
+                  onClick={() => handleSelectTopic(selectedTopic === topic.name ? null : topic.name)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl !text-[13px] transition-all ${selectedTopic === topic.name
                     ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-semibold border border-[var(--color-ai-accent)]/20'
                     : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] border border-transparent'
@@ -1437,7 +1466,7 @@ export default function FeedPage() {
               <TopicFilterBar
                 topics={topicList}
                 selectedTopic={selectedTopic}
-                onSelectTopic={(t) => setSelectedTopic(t)}
+                onSelectTopic={handleSelectTopic}
               />
             </div>
           )}
@@ -1454,7 +1483,7 @@ export default function FeedPage() {
 
             <div className="flex items-end justify-between mb-5">
               <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-[var(--color-text-primary)] tracking-tight">{t('feed.title')}</h1>
+                <h1 className="duki-page-title">{t('feed.title')}</h1>
                 <p className="text-xs sm:text-sm text-[var(--color-text-tertiary)] mt-0.5 flex items-center gap-2">
                   {!isAnon && totalUnseen > 0 && <UnseenDot />}
                   {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
@@ -1638,6 +1667,28 @@ export default function FeedPage() {
               </div>
             )}
 
+            {shouldSuggestLocalReset && (
+              <div className="flex items-center gap-3 px-4 py-3 mb-4 rounded-xl bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/20">
+                <AlertTriangle className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
+                <p className="flex-1 text-xs text-[var(--color-text-secondary)]">
+                  <span className="font-semibold text-[var(--color-text-primary)]">{t('feed.fewArticlesDueToLocalFiltersTitle')} </span>
+                  {t('feed.fewArticlesDueToLocalFiltersDesc', {
+                    dismissed: localDismissedCount,
+                    sources: localHiddenSourcesCount,
+                  })}
+                </p>
+                <button
+                  onClick={() => {
+                    resetLocalFeedVisibility()
+                    loadArticles()
+                  }}
+                  className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline shrink-0"
+                >
+                  {t('feed.restoreAllArticles')}
+                </button>
+              </div>
+            )}
+
             {loading && articles.length === 0 ? (
               <div className="space-y-3" aria-busy="true" aria-label="Loading articles">
                 {[1, 2, 3, 4, 5].map((i) => (
@@ -1663,12 +1714,32 @@ export default function FeedPage() {
               </div>
             ) : displayArticles.length === 0 ? (
               <div className="text-center py-20">
-                <div className="w-16 h-16 rounded-2xl bg-[var(--color-trust-high)]/8 flex items-center justify-center mx-auto mb-5">
-                  <CheckCircle2 className="w-8 h-8 text-[var(--color-trust-high)]" />
-                </div>
-                <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
-                <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
-                {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
+                {isAnon && !searchResults ? (
+                  // Anonymous user — show refresh CTA so they can retry a failed load
+                  <>
+                    <div className="w-16 h-16 rounded-2xl bg-[var(--color-ai-accent)]/8 flex items-center justify-center mx-auto mb-5">
+                      <Rss className="w-8 h-8 text-[var(--color-ai-accent)]" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{t('feed.noPublicArticles')}</h3>
+                    <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{t('feed.noPublicArticlesDesc')}</p>
+                    <button
+                      onClick={() => loadArticles()}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px] hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+                    >
+                      <RefreshCw className="w-4 h-4" /> {t('article.tryAgain')}
+                    </button>
+                  </>
+                ) : (
+                  // Authenticated user or search results
+                  <>
+                    <div className="w-16 h-16 rounded-2xl bg-[var(--color-trust-high)]/8 flex items-center justify-center mx-auto mb-5">
+                      <CheckCircle2 className="w-8 h-8 text-[var(--color-trust-high)]" />
+                    </div>
+                    <h3 className="text-lg font-semibold text-[var(--color-text-primary)] mb-2">{searchResults ? t('feed.noResults') : t('feed.allCaughtUp')}</h3>
+                    <p className="text-[var(--color-text-tertiary)] text-sm max-w-xs mx-auto mb-6">{searchResults ? t('feed.tryKeywords') : t('feed.seenEverything')}</p>
+                    {!searchResults && !isAnon && <Link to="/sources" className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl min-h-[44px]"><Rss className="w-4 h-4" /> {t('feed.addSources')}</Link>}
+                  </>
+                )}
               </div>
             ) : (
               <>

@@ -346,9 +346,9 @@ export default function DeepAnalysisPage() {
 
   return (
     <>
-      <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
+      <div className="duki-page-shell flex h-[calc(100vh-3.5rem)] overflow-hidden">
       {/* ── Left sidebar: Jobs list (collapsible) ── */}
-      <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
+      <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
         {/* Sidebar header */}
         <div className="p-4 border-b border-[var(--color-border)] min-w-[18rem]">
           <div className="flex items-center justify-between mb-3">
@@ -453,7 +453,7 @@ export default function DeepAnalysisPage() {
       {sidebarCollapsed && (
         <button
           onClick={toggleSidebar}
-          className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] hover:bg-[var(--color-surface-card)] transition-colors cursor-pointer group"
+          className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer group"
           title={t('feed.expandSidebar')}
           aria-label={t('feed.expandSidebar')}
         >
@@ -462,7 +462,7 @@ export default function DeepAnalysisPage() {
       )}
 
       {/* ── Main content ── */}
-      <main className="flex-1 overflow-y-auto bg-[var(--color-bg)]">
+      <main className="flex-1 overflow-y-auto duki-page-shell">
         {/* Guest info banner */}
         {!user && (
           <div className="flex items-center gap-3 px-4 py-3 bg-[var(--color-ai-accent)]/5 border-b border-[var(--color-ai-accent)]/15">
@@ -476,12 +476,12 @@ export default function DeepAnalysisPage() {
           </div>
         )}
         {/* Mobile header — new analysis + my jobs buttons */}
-        <div className="lg:hidden sticky top-0 z-10 px-4 py-2.5 border-b border-[var(--color-border)]/60 bg-[var(--color-bg)]/95 backdrop-blur-sm flex items-center justify-between shrink-0">
+        <div className="duki-page-topbar lg:hidden sticky top-0 z-10 px-4 py-2.5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
               <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
             </div>
-            <span className="!text-sm font-bold text-[var(--color-text-primary)]">{t('reasoning.welcomeTitle')}</span>
+            <span className="duki-page-title text-[1rem]">{t('reasoning.welcomeTitle')}</span>
           </div>
           <div className="flex items-center gap-2">
             {jobs.length > 0 && (
@@ -677,7 +677,7 @@ function NewAnalysisForm({
           <button
             onClick={() => setMode('topic')}
             className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer ${mode === 'topic'
-              ? 'bg-[var(--color-bg)] shadow-sm text-[var(--color-text-primary)] border border-[var(--color-border)]'
+              ? 'bg-[var(--color-surface-card)] shadow-sm text-[var(--color-text-primary)] border border-[var(--color-border)]'
               : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
           >
             <Search className="w-4 h-4" />
@@ -686,7 +686,7 @@ function NewAnalysisForm({
           <button
             onClick={() => setMode('urls')}
             className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 cursor-pointer ${mode === 'urls'
-              ? 'bg-[var(--color-bg)] shadow-sm text-[var(--color-text-primary)] border border-[var(--color-border)]'
+              ? 'bg-[var(--color-surface-card)] shadow-sm text-[var(--color-text-primary)] border border-[var(--color-border)]'
               : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}
           >
             <Link2 className="w-4 h-4" />
@@ -890,7 +890,7 @@ function JobDetail({ job, t, isLoading, onRetry, onExport, onDraftNewsForge, cop
   return (
     <div className="flex flex-col h-full">
       {/* ── Sticky header ── */}
-      <div className="sticky top-14 lg:top-0 z-10 bg-[var(--color-bg)] border-b border-[var(--color-border)]">
+      <div className="sticky top-14 lg:top-0 z-10 bg-[var(--color-surface-card)] border-b border-[var(--color-border)]">
         <div className="px-4 sm:px-6 pt-3 sm:pt-5 pb-0">
           {/* Title row */}
           <div className="flex items-start gap-2.5 mb-2">
@@ -1236,7 +1236,7 @@ function JobDetail({ job, t, isLoading, onRetry, onExport, onDraftNewsForge, cop
                       {a.title || a.url}
                     </p>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[11px] px-2 py-0.5 rounded-lg border font-medium ${SENTIMENT_COLORS[a.sentiment] || 'text-[var(--color-text-secondary)] bg-[var(--color-bg)] border-[var(--color-border)]'}`}>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-lg border font-medium ${SENTIMENT_COLORS[a.sentiment] || 'text-[var(--color-text-secondary)] bg-[var(--color-surface-card)] border-[var(--color-border)]'}`}>
                         {t(`reasoning.sentiment.${a.sentiment}`)}
                       </span>
                       <span className="text-xs font-bold text-[var(--color-ai-accent)]">
@@ -1303,7 +1303,7 @@ function PipelineProgress({ job, t, isRunning }: { job: AnalysisJob; t: (key: st
                   ? 'bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)]'
                   : active
                     ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] animate-pulse'
-                    : 'bg-[var(--color-bg)] text-[var(--color-text-secondary)]'
+                    : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)]'
                   }`}
               >
                 {done ? (
@@ -1342,7 +1342,7 @@ function EntityGroup({ icon: Icon, label, items, colorClass }: {
         {items.map((item, i) => (
           <span
             key={i}
-            className="text-xs px-2 py-1 rounded-lg bg-[var(--color-bg)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:border-[var(--color-text-secondary)] transition-colors duration-100"
+            className="text-xs px-2 py-1 rounded-lg bg-[var(--color-surface-card)] text-[var(--color-text-primary)] border border-[var(--color-border)] hover:border-[var(--color-text-secondary)] transition-colors duration-100"
           >
             {item}
           </span>
@@ -1409,7 +1409,7 @@ function EmptyState({ t, onNew, onQuickStart }: { t: (key: string) => string; on
 
       <button
         onClick={onNew}
-        className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--color-ai-accent)] text-white font-semibold text-sm hover:opacity-90 active:scale-[0.98] transition-all duration-150 cursor-pointer"
+        className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[var(--color-ai-accent)] text-white font-semibold !text-sm hover:opacity-90 active:scale-[0.98] transition-all duration-150 cursor-pointer"
       >
         <Zap className="w-4 h-4" />
         {t('reasoning.startFirst')}
@@ -1451,7 +1451,7 @@ function InAppReader({ url, title, onClose }: { url: string; title: string; onCl
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="relative flex flex-col w-full max-w-5xl mx-auto my-4 h-[calc(100vh-2rem)] bg-[var(--color-bg)] rounded-2xl shadow-2xl overflow-hidden"
+        className="relative flex flex-col w-full max-w-5xl mx-auto my-4 h-[calc(100vh-2rem)] bg-[var(--color-surface-card)] rounded-2xl shadow-2xl overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -1480,7 +1480,7 @@ function InAppReader({ url, title, onClose }: { url: string; title: string; onCl
         {/* Content */}
         <div className="flex-1 relative overflow-hidden">
           {status === 'loading' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[var(--color-bg)]">
+            <div className="absolute inset-0 flex items-center justify-center bg-[var(--color-surface-card)]">
               <Loader2 className="w-7 h-7 animate-spin text-[var(--color-ai-accent)]" />
             </div>
           )}
@@ -1534,7 +1534,7 @@ function SourcesList({ items, t }: { items: { url: string; title: string; hostna
             key={i}
             className="flex items-center gap-3 p-3.5 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 transition-all duration-150 group"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-bg)] border border-[var(--color-border)] flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--color-surface-card)] border border-[var(--color-border)] flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4 text-[var(--color-text-secondary)]" />
             </div>
             <div className="flex-1 min-w-0">

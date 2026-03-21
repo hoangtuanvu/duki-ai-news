@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, cast, literal
+from sqlalchemy import select, func, desc, cast, literal, or_
 from sqlalchemy.dialects.postgresql import JSONB
 import httpx
 import re
@@ -85,7 +85,10 @@ async def get_public_articles(
         .join(Source, Article.source_id == Source.id)
         .where(
             Article.is_deleted == False,
-            Article.status != ArticleStatus.REMOVED,
+            or_(
+                Article.status.is_(None),
+                Article.status != ArticleStatus.REMOVED,
+            ),
             Source.user_id == None,  # global sources only
             Source.is_active == True,
         )
@@ -211,7 +214,10 @@ async def get_topics(
             .join(Source, Article.source_id == Source.id)
             .where(
                 Article.is_deleted == False,
-                Article.status != ArticleStatus.REMOVED,
+                or_(
+                    Article.status.is_(None),
+                    Article.status != ArticleStatus.REMOVED,
+                ),
                 Source.user_id == None,
                 Source.is_active == True,
                 Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),

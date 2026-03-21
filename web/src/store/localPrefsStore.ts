@@ -54,6 +54,7 @@ interface LocalPrefsState extends LocalPrefs {
     isLocalBookmarked: (articleId: string) => boolean
     setSortPreference: (sortBy: string, sortOrder: string) => void
     setSummaryLanguage: (lang: string) => void
+    resetFeedVisibility: () => void
     /** Compute a relevance boost score for an article based on topic affinity */
     articleRelevanceScore: (articleTopics: string[]) => number
     // Reading preferences
@@ -240,6 +241,12 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
         setSummaryLanguage: (lang) => {
             set({ summaryLanguage: lang })
             saveToStorage({ ...get(), summaryLanguage: lang })
+        },
+
+        // Restore all articles/sources that were hidden locally by anonymous feedback actions.
+        resetFeedVisibility: () => {
+            set({ dismissedArticleIds: [], hiddenSourceIds: [] })
+            saveToStorage({ ...get(), dismissedArticleIds: [], hiddenSourceIds: [] })
         },
 
         // ── Relevance scoring ──

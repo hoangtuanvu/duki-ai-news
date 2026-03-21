@@ -396,8 +396,6 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
   ]
 
   if (!isOpen) return null
-  const modalWidth = expanded ? 'w-[800px]' : 'w-[420px]'
-  const modalHeight = expanded ? 'h-[85vh]' : 'h-[600px]'
 
   return (
     <>
@@ -407,9 +405,9 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
         onClick={onClose}
       />
 
-      {/* Modal — bottom-right anchored */}
+      {/* Modal — bottom-right anchored, fixed width by default; expand button widens it */}
       <div
-        className={`fixed z-50 inset-x-3 bottom-[72px] top-14 sm:inset-x-auto sm:top-auto sm:bottom-20 sm:right-6 sm:${modalWidth} sm:${modalHeight} sm:max-h-[90vh] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl flex flex-col overflow-hidden transition-all duration-200`}
+        className={`fixed z-50 inset-x-3 bottom-[72px] top-14 sm:inset-x-auto sm:top-auto sm:bottom-20 sm:right-6 ${expanded ? 'sm:w-[800px] sm:h-[85vh]' : 'sm:w-[420px] sm:h-[600px]'} sm:max-h-[90vh] bg-[var(--color-surface-card)] border border-[var(--color-border)]/60 rounded-2xl flex flex-col overflow-hidden transition-all duration-200`}
         style={{
           boxShadow: '0 8px 40px -8px rgba(0,0,0,0.25), 0 2px 16px -4px rgba(99,102,241,0.15)',
         }}
@@ -683,7 +681,7 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
                 onKeyDown={handleKeyDown}
                 placeholder={t('agent.inputPlaceholder')}
                 rows={1}
-                className="w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] px-3 py-2.5 text-[13px] text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:border-[var(--color-ai-accent)] focus:ring-1 focus:ring-[var(--color-ai-accent)]/30 transition-colors"
+                className="w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] px-3 py-2.5 !text-[13px] text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:border-[var(--color-ai-accent)] focus:ring-1 focus:ring-[var(--color-ai-accent)]/30 transition-colors"
                 style={{ maxHeight: '80px' }}
                 onInput={(e) => {
                   const target = e.target as HTMLTextAreaElement

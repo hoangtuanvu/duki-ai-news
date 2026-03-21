@@ -255,10 +255,10 @@ export default function NewsForgePage() {
   const hasOutput = !!(job && (job.status !== 'pending' || loading))
 
   return (
-    <div className="flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden">
+    <div className="duki-page-shell flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden">
       {guestModal && <GuestTrialModal variant="newsforge" onClose={() => setGuestModal(false)} />}
       {/* ── Page Header ───────────────────────────────── */}
-      <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)] shrink-0 z-20">
+      <div className="duki-page-topbar shrink-0 z-20">
         <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {/* Icon badge */}
@@ -269,8 +269,8 @@ export default function NewsForgePage() {
               <PenTool className="w-4 h-4 text-[var(--color-ai-accent)]" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{t('newsforge.title')}</h1>
-              <p className="text-[11px] text-[var(--color-text-tertiary)] hidden sm:block truncate">{t('newsforge.subtitle')}</p>
+              <h1 className="duki-page-title">{t('newsforge.title')}</h1>
+              <p className="duki-page-subtitle hidden sm:block truncate">{t('newsforge.subtitle')}</p>
             </div>
           </div>
 
@@ -565,7 +565,7 @@ export default function NewsForgePage() {
                 <button
                   type="submit"
                   disabled={loading || !prompt.trim()}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white rounded-xl transition-all duration-150 min-h-[46px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 focus:ring-offset-2"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 !text-sm font-semibold text-white rounded-xl transition-all duration-150 min-h-[46px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/50 focus:ring-offset-2"
                   style={{
                     background: loading || !prompt.trim()
                       ? undefined
@@ -609,7 +609,7 @@ export default function NewsForgePage() {
           </div>
 
           {/* ── Output panel ─────────────────────────────────── */}
-          <div className={`flex-1 min-w-0 px-4 sm:px-6 py-6 ${hasOutput ? '' : 'hidden lg:flex lg:items-center lg:justify-center'}`}>
+          <div className={`flex-1 min-w-0 px-4 sm:px-6 py-6 ${hasOutput ? '' : 'hidden'}`}>
 
             {/* Loading state */}
             {loading || (job?.status === 'pending' && polling) ? (
