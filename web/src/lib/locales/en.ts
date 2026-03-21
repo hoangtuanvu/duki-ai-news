@@ -8,6 +8,7 @@ export default {
   'nav.deepAnalysis': 'Deep Analysis',
   'nav.deepAnalysisShort': 'Analysis',
   'nav.agent': 'AI Agent',
+  'nav.agentHint': 'Ask AI anything →',
   'nav.trends': 'Trends',
   'nav.unseen': 'unseen',
   'nav.newArticles': 'new',

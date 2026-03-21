@@ -8,6 +8,7 @@ export default {
   'nav.deepAnalysis': 'Phân tích sâu',
   'nav.deepAnalysisShort': 'Phân tích',
   'nav.agent': 'Trợ lý AI',
+  'nav.agentHint': 'Hỏi AI bất cứ điều gì →',
   'nav.trends': 'Xu hướng',
   'nav.unseen': 'chưa đọc',
   'nav.newArticles': 'mới',

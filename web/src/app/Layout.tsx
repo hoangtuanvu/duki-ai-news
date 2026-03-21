@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications, getUnseenCount } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool, Brain, Microscope, Info } from 'lucide-react'
+import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool, Brain, Microscope, Info, Sparkles } from 'lucide-react'
 import AgentModal from './pages/AgentModal'
 // FeedbackWidget moved to ProfilePage
 
@@ -52,6 +52,7 @@ export default function Layout() {
   const [notifications, setNotifications] = useState<any[]>([])
   const [selectedNotif, setSelectedNotif] = useState<any | null>(null)
   const [agentModalOpen, setAgentModalOpen] = useState(false)
+  const [agentPulse, setAgentPulse] = useState(true)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const notifRef = useRef<HTMLDivElement>(null)
 
@@ -67,6 +68,17 @@ export default function Layout() {
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [])
+
+  // Stop the FAB discovery pulse after 8s
+  useEffect(() => {
+    const timer = setTimeout(() => setAgentPulse(false), 8000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  const handleAgentOpen = () => {
+    setAgentPulse(false)
+    setAgentModalOpen(true)
+  }
 
   // Poll unread notification count
   useEffect(() => {
@@ -562,19 +574,57 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* Floating AI Agent button — always visible; auth gate is inside the modal */}
-      <button
-        onClick={() => setAgentModalOpen(true)}
-        className="fixed z-30 right-4 bottom-24 sm:right-6 sm:bottom-6 w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white flex items-center justify-center hover:opacity-90 hover:scale-105 transition-all duration-200 cursor-pointer"
-        style={{ boxShadow: '0 4px 20px -4px rgba(99,102,241,0.55)' }}
-        aria-label={t('nav.agent')}
-        title={t('nav.agent')}
-      >
-        <Bot className="w-5 h-5" />
-      </button>
+      {/* ── Floating AI Agent FAB ── */}
+      <div className="fixed z-30 right-4 sm:right-6 bottom-24 sm:bottom-8 flex flex-col items-end gap-2.5 fab-enter">
+        {/* Desktop discovery tooltip — shows briefly then hides */}
+        {agentPulse && !agentModalOpen && (
+          <div
+            className="hidden sm:flex items-center gap-1.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] whitespace-nowrap pointer-events-none select-none"
+            style={{ boxShadow: 'var(--shadow-card)' }}
+            aria-hidden="true"
+          >
+            <Sparkles className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0" />
+            {t('nav.agentHint')}
+          </div>
+        )}
+
+        <div className="relative flex items-center justify-center">
+          {/* Discovery pulse ring — limited iterations, respects reduced-motion */}
+          {agentPulse && !agentModalOpen && (
+            <span
+              className="absolute -inset-1.5 rounded-full motion-reduce:hidden animate-ping sm:hidden opacity-20 pointer-events-none"
+              style={{
+                background: 'var(--color-ai-accent)',
+                animationDuration: '1.8s',
+                animationIterationCount: 4,
+              }}
+              aria-hidden="true"
+            />
+          )}
+
+          {/* FAB button — 56px circle on mobile, extended pill on desktop */}
+          <button
+            onClick={handleAgentOpen}
+            className="relative flex items-center justify-center gap-2.5 w-14 h-14 rounded-full sm:w-auto sm:h-12 sm:rounded-2xl sm:px-5 text-white text-sm font-semibold cursor-pointer hover:scale-105 active:scale-90 sm:active:scale-95 transition-all duration-200"
+            style={{
+              background: 'linear-gradient(135deg, var(--color-ai-accent) 0%, var(--color-ai-accent-dark) 100%)',
+              boxShadow: agentModalOpen
+                ? '0 4px 16px -4px rgba(99,102,241,0.35)'
+                : '0 8px 32px -4px rgba(99,102,241,0.55), 0 4px 12px rgba(0,0,0,0.12)',
+            }}
+            aria-label={t('nav.agent')}
+            aria-expanded={agentModalOpen}
+            title={t('nav.agent')}
+          >
+            <Bot className="w-6 h-6 sm:w-5 sm:h-5 shrink-0" />
+            <span className="hidden sm:block whitespace-nowrap">{t('nav.agent')}</span>
+            <Sparkles className="hidden sm:block w-3.5 h-3.5 opacity-70" />
+          </button>
+        </div>
+      </div>
 
       {/* Agent Chat Modal — rendered for all users; shows guest teaser for non-auth */}
-      <AgentModal isOpen={agentModalOpen} onClose={() => setAgentModalOpen(false)} />
+      <AgentModal isOpen={agentModalOpen} onClose={() => { setAgentModalOpen(false) }} />
 
       {/* Mobile bottom nav — glass, safe area aware */}
       <nav

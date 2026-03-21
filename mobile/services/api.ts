@@ -203,6 +203,18 @@ export const sourcesApi = {
   },
 };
 
+// --- Agent API ---
+export const agentApi = {
+  chat: async (message: string, sessionId?: string, language = 'en') => {
+    const { data } = await api.post<{
+      response: string;
+      session_id: string;
+      skill_used?: string;
+    }>('/api/v1/agent/chat', { message, session_id: sessionId, language });
+    return data;
+  },
+};
+
 // --- NewsForge API ---
 export const newsforgeApi = {
   generate: async (body: { prompt: string; source_article_ids: string[] }) => {
