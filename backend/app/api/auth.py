@@ -122,10 +122,6 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    is_business = _is_business_email(email)
-    business_domain = email.rsplit("@", 1)[-1].lower() if is_business else None
-    business_token = secrets.token_urlsafe(32) if is_business else None
-
     verification_token = secrets.token_urlsafe(32)
     user = User(
         email=email,
@@ -140,12 +136,6 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             datetime.now(timezone.utc) + timedelta(hours=24)
             if settings.EMAIL_VERIFICATION_ENABLED
             else None
-        ),
-        is_business_account=is_business,
-        business_domain=business_domain,
-        business_verification_token=business_token,
-        business_verification_expires=(
-            datetime.now(timezone.utc) + timedelta(hours=72) if is_business else None
         ),
     )
     db.add(user)
@@ -163,21 +153,6 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
             )
         except Exception as e:
             logger.error("Failed to send verification email: %s", e)
-
-    # Send business verification email for company-domain signups.
-    if is_business and (settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST):
-        try:
-            from app.services import email_service
-
-            await email_service.send_business_verification_email(
-                user.email,
-                business_token,
-                user.name,
-                user.business_domain,
-                user.locale,
-            )
-        except Exception as e:
-            logger.error("Failed to send business verification email: %s", e)
 
     # Send welcome notification
     from app.services import notification_service

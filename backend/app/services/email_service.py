@@ -23,6 +23,22 @@ def escape(value: str) -> str:
 
 logger = logging.getLogger(__name__)
 
+# Disable Gmail transport for the running process after a hard OAuth token error
+# (e.g. invalid_grant) to avoid repeated failures and latency on every email send.
+_GMAIL_DISABLED_FOR_PROCESS = False
+
+
+def _is_gmail_auth_failure(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "invalid_grant",
+            "invalid_client",
+            "unauthorized_client",
+        )
+    )
+
 
 # -- Localization + shared email shell ----------------------------------------
 
@@ -216,14 +232,24 @@ def _send_via_smtp(to: str, subject: str, html_content: str) -> None:
 
 def _send_email(to: str, subject: str, html_content: str) -> None:
     """Dispatch to Gmail API or SMTP based on configuration."""
-    if settings.GMAIL_REFRESH_TOKEN:
+    global _GMAIL_DISABLED_FOR_PROCESS
+
+    if settings.GMAIL_REFRESH_TOKEN and not _GMAIL_DISABLED_FOR_PROCESS:
         try:
             _send_via_gmail_api(to, subject, html_content)
             return
         except ImportError:
             logger.warning("google packages not installed; falling back to SMTP")
         except Exception as gmail_err:
-            logger.warning("Gmail API failed (%s); falling back to SMTP", gmail_err)
+            if _is_gmail_auth_failure(gmail_err):
+                _GMAIL_DISABLED_FOR_PROCESS = True
+                logger.error(
+                    "Gmail API auth failed (%s); disabling Gmail API for this process and falling back to SMTP. "
+                    "Regenerate GMAIL_REFRESH_TOKEN via scripts/get_gmail_token.py.",
+                    gmail_err,
+                )
+            else:
+                logger.warning("Gmail API failed (%s); falling back to SMTP", gmail_err)
     if settings.SMTP_HOST:
         _send_via_smtp(to, subject, html_content)
     else:

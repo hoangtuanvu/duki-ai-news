@@ -41,7 +41,7 @@ export default function LoginPage() {
         const user = await login(email, password)
         trackAuth('login')
         setUser(user)
-        navigate('/')
+        navigate(user.onboarding_completed ? '/' : '/onboarding')
       }
     } catch (err: any) {
       const msg = err.message || t('common.error')

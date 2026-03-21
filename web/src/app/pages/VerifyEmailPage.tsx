@@ -28,7 +28,8 @@ export default function VerifyEmailPage() {
                 if (data?.user) {
                     useAuthStore.getState().setUser(data.user)
                 }
-                setTimeout(() => navigate('/feeds', { replace: true }), 1500)
+                const target = data?.user?.onboarding_completed ? '/feeds' : '/onboarding'
+                setTimeout(() => navigate(target, { replace: true }), 1500)
             })
             .catch((err: any) => {
                 setStatus('error')

@@ -15,9 +15,9 @@ class _ScalarResult:
         return self._value
 
 
-class TestAuthBusinessRegistration:
+class TestAuthLocalRegistration:
     @pytest.mark.asyncio
-    async def test_register_marks_company_email_as_business(self, monkeypatch):
+    async def test_register_does_not_branch_by_email_domain(self, monkeypatch):
         from app.api.auth import register
         from app.schemas.auth import UserCreate
 
@@ -51,11 +51,11 @@ class TestAuthBusinessRegistration:
 
         user = captured["user"]
         assert user.email == "founder@acmeai.com"
-        assert user.is_business_account is True
-        assert user.business_domain == "acmeai.com"
-        assert user.business_verification_token
-        assert user.business_verification_expires is not None
-        assert res["user"]["is_business_account"] is True
+        assert user.is_business_account in (None, False)
+        assert user.business_domain in (None, "")
+        assert user.business_verification_token in (None, "")
+        assert user.business_verification_expires is None
+        assert res["user"]["is_business_account"] is False
         mock_welcome.assert_awaited_once()
 
 
