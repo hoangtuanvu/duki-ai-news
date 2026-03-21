@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuthStore } from '../../store/authStore'
+import GuestTrialModal from '../components/GuestTrialModal'
 import {
   createAnalysisJob,
   getAnalysisJobs,
@@ -129,6 +130,7 @@ export default function ReasoningPage() {
   const { t, i18n } = useTranslation()
   const user = useAuthStore((s) => s.user)
   const language = i18n.language?.startsWith('vi') ? 'vi' : 'en'
+  const [guestModal, setGuestModal] = useState(false)
 
   // State
   const [jobs, setJobs] = useState<AnalysisJob[]>([])
@@ -242,6 +244,12 @@ export default function ReasoningPage() {
     const topic = topicInput.trim() || undefined
     if (urls.length === 0 && !topic) return
 
+    // Gate: require sign-in for reasoning (deep pipeline requires user_id)
+    if (!user) {
+      setGuestModal(true)
+      return
+    }
+
     setSubmitting(true)
     try {
       const result = await createAnalysisJob(
@@ -297,6 +305,7 @@ export default function ReasoningPage() {
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
+      {guestModal && <GuestTrialModal variant="reasoning" onClose={() => setGuestModal(false)} />}
       {/* ── Left sidebar: Jobs list ── */}
       <aside className="w-72 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] flex flex-col">
         <div className="p-3 border-b border-[var(--color-border)] space-y-2">

@@ -1,5 +1,6 @@
 """Shared FastAPI dependencies — auth, DB, etc."""
 
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -11,6 +12,57 @@ import uuid
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
+
+# ---------------------------------------------------------------------------
+# Guest rate-limiting (Redis, per-IP, per-day)
+# ---------------------------------------------------------------------------
+
+GUEST_LIMITS = {
+    "summary": 10,
+    "qa": 10,
+    "agent": 5,
+    "newsforge": 5,
+}
+
+
+async def check_guest_limit(feature: str, request: Request) -> int:
+    """Enforce a per-IP daily limit for unauthenticated feature usage.
+
+    Returns the number of remaining uses after this one, or raises 429.
+    """
+    from app.services.seen_service import get_redis  # lazy import to avoid circular deps
+
+    limit = GUEST_LIMITS.get(feature, 3)
+
+    # Resolve client IP (support reverse-proxy X-Forwarded-For)
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    ip = forwarded.split(",")[0].strip() if forwarded else (
+        request.client.host if request.client else "unknown"
+    )
+
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    key = f"guest:{feature}:{ip}:{today}"
+
+    try:
+        r = await get_redis()
+        count = await r.incr(key)
+        if count == 1:
+            await r.expire(key, 90_000)  # ~25 hours, clears overnight
+        if count > limit:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "code": "guest_limit",
+                    "feature": feature,
+                    "limit": limit,
+                    "message": f"Guest limit of {limit} {feature} requests/day reached. Sign in for more.",
+                },
+            )
+        return limit - count
+    except HTTPException:
+        raise
+    except Exception:
+        return limit - 1  # fail open — don't block users if Redis is unavailable
 
 security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)

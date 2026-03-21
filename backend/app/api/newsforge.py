@@ -1,9 +1,10 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from app.database import get_db
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, check_guest_limit
 from app.models.user import User
 from app.models.generation_job import GenerationJob, JobStatus
 from app.schemas.newsforge import GenerateRequest, GenerationJobResponse, ReviewRequest
@@ -152,7 +153,7 @@ async def publish_generation_job(
             status_code=400, detail="Job must be approved before publishing"
         )
 
-    from datetime import datetime, timezone
+    from datetime import datetime, timezone  # noqa: F811 - already imported at top, kept for clarity
 
     job.status = JobStatus.PUBLISHED
     job.published_at = datetime.now(timezone.utc)
@@ -180,3 +181,43 @@ async def delete_generation_job(
     await db.delete(job)
     await db.flush()
     return {"message": "Generation job deleted"}
+
+
+# ── Guest (unauthenticated) NewsForge ──────────────────────────────────────
+
+
+@router.post("/guest/generate")
+async def guest_generate_draft(
+    body: GenerateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Run NewsForge draft generation for unauthenticated guests.
+
+    The result is returned inline — nothing is persisted to the DB.
+    Rate-limited per IP per day.
+    """
+    await check_guest_limit("newsforge", request)
+
+    from app.services import ai_service
+
+    # Build source context from provided article IDs
+    article_ids = [UUID(aid) for aid in body.valid_article_ids]
+    context = await newsforge_service._build_context(article_ids, db)
+
+    try:
+        result = await ai_service.generate_draft(body.prompt, context)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="AI service unavailable") from exc
+
+    if not result:
+        raise HTTPException(status_code=503, detail="AI service unavailable")
+
+    draft, _token_usage = result
+
+    return {
+        "draft": draft,
+        "prompt": body.prompt,
+        "source_article_ids": [str(aid) for aid in article_ids],
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }

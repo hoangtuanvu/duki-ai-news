@@ -734,6 +734,10 @@ export async function getPublicArticleSummary(articleId: string) {
   return publicApi(`/api/v1/public/articles/${encodeURIComponent(articleId)}/summary`)
 }
 
+export async function getPublicTrendsSummary(language = 'en', limit = 10) {
+  return publicApi(`/api/v1/public/trends-summary?language=${encodeURIComponent(language)}&limit=${limit}`)
+}
+
 export async function checkEmbed(url: string): Promise<{ allowed: boolean }> {
   try {
     return await publicApi(`/api/v1/public/check-embed?url=${encodeURIComponent(url)}`)
@@ -843,6 +847,64 @@ export async function deleteAgentSession(sessionId: string) {
 
 export async function getAgentSkills() {
   return api('/api/v1/agent/skills')
+}
+
+export async function sendGuestAgentMessageStream(
+  message: string,
+  language: string,
+  onChunk: (data: any) => void,
+  signal?: AbortSignal,
+) {
+  const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/v1/agent/guest-chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, language }),
+    signal,
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const err: any = new Error(
+      (body?.detail as any)?.message || `Agent error: ${res.status}`,
+    )
+    if (res.status === 429) err.code = 'GUEST_LIMIT'
+    throw err
+  }
+  const reader = res.body?.getReader()
+  if (!reader) return
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      if (line.startsWith('data: ')) {
+        try {
+          const data = JSON.parse(line.slice(6))
+          onChunk(data)
+        } catch { /* skip invalid JSON */ }
+      }
+    }
+  }
+}
+
+export async function guestGenerateDraft(prompt: string, sourceArticleIds: string[] = []) {
+  const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/v1/guest/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, source_article_ids: sourceArticleIds }),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    const err: any = new Error(
+      (body?.detail as any)?.message || `NewsForge error: ${res.status}`,
+    )
+    if (res.status === 429) err.code = 'GUEST_LIMIT'
+    throw err
+  }
+  return res.json()
 }
 
 // ── Trends ────────────────────────────────────────────────────────────

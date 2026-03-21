@@ -6,11 +6,14 @@ import remarkGfm from 'remark-gfm'
 import { useAuthStore } from '../../store/authStore'
 import {
   sendAgentMessageStream,
+  sendGuestAgentMessageStream,
   getAgentSessions,
   getAgentSessionMessages,
   deleteAgentSession,
   getTrends,
 } from '../../lib/api'
+import { useGuestTrialStore, GUEST_AGENT_LIMIT } from '../../store/guestTrialStore'
+import GuestTrialModal from '../components/GuestTrialModal'
 import {
   MessageSquare,
   Send,
@@ -133,6 +136,9 @@ export default function AgentChatPage() {
   const user = useAuthStore((s) => s.user)
   const updateCredits = useAuthStore((s) => s.updateCredits)
 
+  const guestStore = useGuestTrialStore()
+  const [guestModal, setGuestModal] = useState(false)
+
   // Chat state
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -227,6 +233,14 @@ export default function AgentChatPage() {
     const msg = input.trim()
     if (!msg || isLoading) return
 
+    // Guest limit check
+    if (!user) {
+      if (!guestStore.canUseAgent()) {
+        setGuestModal(true)
+        return
+      }
+    }
+
     setInput('')
     setIsLoading(true)
     setCurrentSkill('')
@@ -243,87 +257,107 @@ export default function AgentChatPage() {
 
     abortRef.current = new AbortController()
 
-    try {
-      await sendAgentMessageStream(
-        msg,
-        currentSessionId,
-        language,
-        (data) => {
-          if (data.type === 'skill') {
-            setCurrentSkill(data.skill)
-            if (data.session_id) {
-              setCurrentSessionId(data.session_id)
-              // Add new session to sidebar immediately
-              setSessions((prev) => {
-                if (prev.some((s) => s.id === data.session_id)) return prev
-                return [
-                  { id: data.session_id, title: msg, message_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-                  ...prev,
-                ]
-              })
-            }
-            setMessages((prev) => {
-              const updated = [...prev]
-              const last = updated[updated.length - 1]
-              if (last.role === 'assistant') {
-                last.skill_used = data.skill
-              }
-              return updated
-            })
-          } else if (data.type === 'references') {
-            setCurrentRefs(data.references || [])
-            setMessages((prev) => {
-              const updated = [...prev]
-              const last = updated[updated.length - 1]
-              if (last.role === 'assistant') {
-                last.references = data.references
-              }
-              return updated
-            })
-          } else if (data.type === 'content') {
-            setMessages((prev) => {
-              const updated = [...prev]
-              const last = updated[updated.length - 1]
-              if (last.role === 'assistant') {
-                last.content += data.content
-              }
-              return updated
-            })
-          } else if (data.type === 'credits') {
-            const remaining = data.credits_remaining ?? 0
-            setCreditsRemaining(remaining)
-            updateCredits(remaining)
-          } else if (data.type === 'suggestions') {
-            setMessages((prev) => {
-              const updated = [...prev]
-              const last = updated[updated.length - 1]
-              if (last.role === 'assistant') {
-                last.suggestions = data.suggestions
-              }
-              return updated
-            })
-          } else if (data.type === 'done') {
-            if (data.session_id) setCurrentSessionId(data.session_id)
-            // Update session title and count in sidebar
-            if (data.session_id) {
-              setSessions((prev) =>
-                prev.map((s) =>
-                  s.id === data.session_id
-                    ? { ...s, title: data.session_title || s.title, message_count: (s.message_count || 0) + (s.message_count === 1 ? 1 : 2), updated_at: new Date().toISOString() }
-                    : s
-                )
-              )
-            }
+    // Common chunk handler for both auth and guest streams
+    const handleChunk = (data: any) => {
+      if (data.type === 'skill') {
+        setCurrentSkill(data.skill)
+        if (data.session_id) {
+          setCurrentSessionId(data.session_id)
+          setSessions((prev) => {
+            if (prev.some((s) => s.id === data.session_id)) return prev
+            return [
+              { id: data.session_id, title: msg, message_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+              ...prev,
+            ]
+          })
+        }
+        setMessages((prev) => {
+          const updated = [...prev]
+          const last = updated[updated.length - 1]
+          if (last.role === 'assistant') {
+            last.skill_used = data.skill
           }
-        },
-        abortRef.current.signal,
-      )
+          return updated
+        })
+      } else if (data.type === 'references') {
+        setCurrentRefs(data.references || [])
+        setMessages((prev) => {
+          const updated = [...prev]
+          const last = updated[updated.length - 1]
+          if (last.role === 'assistant') {
+            last.references = data.references
+          }
+          return updated
+        })
+      } else if (data.type === 'content') {
+        setMessages((prev) => {
+          const updated = [...prev]
+          const last = updated[updated.length - 1]
+          if (last.role === 'assistant') {
+            last.content += data.content
+          }
+          return updated
+        })
+      } else if (data.type === 'credits') {
+        const remaining = data.credits_remaining ?? 0
+        setCreditsRemaining(remaining)
+        updateCredits(remaining)
+      } else if (data.type === 'suggestions') {
+        setMessages((prev) => {
+          const updated = [...prev]
+          const last = updated[updated.length - 1]
+          if (last.role === 'assistant') {
+            last.suggestions = data.suggestions
+          }
+          return updated
+        })
+      } else if (data.type === 'done') {
+        if (data.session_id) setCurrentSessionId(data.session_id)
+        if (data.session_id) {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === data.session_id
+                ? { ...s, title: data.session_title || s.title, message_count: (s.message_count || 0) + (s.message_count === 1 ? 1 : 2), updated_at: new Date().toISOString() }
+                : s
+            )
+          )
+        }
+      }
+    }
+
+    try {
+      if (user) {
+        await sendAgentMessageStream(
+          msg,
+          currentSessionId,
+          language,
+          handleChunk,
+          abortRef.current.signal,
+        )
+      } else {
+        guestStore.consumeAgent()
+        await sendGuestAgentMessageStream(
+          msg,
+          language,
+          handleChunk,
+          abortRef.current.signal,
+        )
+      }
     } catch (err: any) {
       if (err.name !== 'AbortError') {
         if (err.code === 'INSUFFICIENT_CREDITS') {
           setInsufficientCredits(true)
           setCreditsRemaining(err.credits_balance ?? 0)
-          // Remove the empty assistant placeholder
+          setMessages((prev) => {
+            const updated = [...prev]
+            const last = updated[updated.length - 1]
+            if (last.role === 'assistant' && !last.content) {
+              updated.pop()
+            }
+            return updated
+          })
+        } else if (err.code === 'GUEST_LIMIT') {
+          setGuestModal(true)
           setMessages((prev) => {
             const updated = [...prev]
             const last = updated[updated.length - 1]
@@ -346,7 +380,7 @@ export default function AgentChatPage() {
     }
 
     setIsLoading(false)
-  }, [input, isLoading, currentSessionId, language, t])
+  }, [input, isLoading, currentSessionId, language, t, user, guestStore])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -366,6 +400,7 @@ export default function AgentChatPage() {
 
   return (
     <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
+      {guestModal && <GuestTrialModal variant="agent" onClose={() => setGuestModal(false)} />}
       {/* Sessions sidebar */}
       {sidebarOpen && (
         <aside className="w-64 border-r border-[var(--color-border)]/60 bg-[var(--color-surface)] flex flex-col shrink-0">
@@ -595,6 +630,17 @@ export default function AgentChatPage() {
 
         {/* Input */}
         <div className="border-t border-[var(--color-border)]/60 bg-[var(--color-surface-card)]/80 backdrop-blur-sm p-4">
+          {/* Guest remaining badge */}
+          {!user && (
+            <div className="max-w-3xl mx-auto mb-2 flex items-center gap-2">
+              <span className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1">
+                <Zap className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                {t('guestTrial.agentCounter', { remaining: guestStore.agentRemaining(), limit: GUEST_AGENT_LIMIT })}
+                {' · '}
+                <Link to="/signup" className="text-[var(--color-ai-accent)] hover:underline font-medium">{t('guestTrial.signUpFree')}</Link>
+              </span>
+            </div>
+          )}
           <div className="max-w-3xl mx-auto flex gap-2">
             <div className="flex-1 relative">
               <textarea

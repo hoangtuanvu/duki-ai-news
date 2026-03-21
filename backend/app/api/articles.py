@@ -1,14 +1,14 @@
 from uuid import UUID
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, asc, or_, literal, cast
 from sqlalchemy.dialects.postgresql import JSONB
 from app.database import get_db
-from app.api.deps import get_current_user, get_optional_user
+from app.api.deps import get_current_user, get_optional_user, check_guest_limit
 from app.models.user import User
 from app.models.article import Article, ArticleStatus
 from app.models.summary import Summary, SummaryAngle
@@ -516,7 +516,8 @@ async def get_article_summary(
     article_id: UUID,
     angle: str = Query("summary"),
     language: str = Query("en"),
-    current_user: User = Depends(get_current_user),
+    request: Request = None,
+    current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Get a specific angle summary for an article. Generates on-demand if not cached."""
@@ -552,7 +553,10 @@ async def get_article_summary(
     # On-demand generation: check AI usage limits
     from app.services import usage_service, ai_service
 
-    await usage_service.check_usage(current_user, db)
+    if current_user is None:
+        await check_guest_limit("summary", request)
+    else:
+        await usage_service.check_usage(current_user, db)
 
     # Fetch article for plaintext
     art_result = await db.execute(
@@ -576,7 +580,8 @@ async def get_article_summary(
         raise HTTPException(status_code=503, detail="AI service unavailable")
 
     # Increment usage only after successful AI call
-    await usage_service.increment_usage(current_user, db)
+    if current_user is not None:
+        await usage_service.increment_usage(current_user, db)
 
     summary_text, paragraphs_used = result_data
     new_summary = Summary(
@@ -774,7 +779,8 @@ async def search_articles(
 async def ask_about_article(
     article_id: UUID,
     body: dict,
-    current_user: User = Depends(get_current_user),
+    request: Request = None,
+    current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Ask a question about an article. Uses the article content as context."""
@@ -799,7 +805,10 @@ async def ask_about_article(
     # Check Q&A usage limits (separate from summary usage)
     from app.services import usage_service
 
-    await usage_service.check_qa_usage(current_user, db)
+    if current_user is None:
+        await check_guest_limit("qa", request)
+    else:
+        await usage_service.check_qa_usage(current_user, db)
 
     from app.services import ai_service
 
@@ -816,14 +825,15 @@ async def ask_about_article(
         raise HTTPException(status_code=503, detail="AI service unavailable")
 
     # Increment Q&A usage only after successful AI call
-    await usage_service.increment_qa_usage(current_user, db)
+    if current_user is not None:
+        await usage_service.increment_qa_usage(current_user, db)
 
-    # Q&A is a strong engagement signal — update interest profile
-    from app.services import personalization_service
+        # Q&A is a strong engagement signal — update interest profile
+        from app.services import personalization_service
 
-    await personalization_service.update_interest_embedding(
-        current_user.id, article, db
-    )
+        await personalization_service.update_interest_embedding(
+            current_user.id, article, db
+        )
 
     return {"question": question, "answer": answer}
 
@@ -832,7 +842,8 @@ async def ask_about_article(
 async def ask_about_article_stream(
     article_id: UUID,
     body: dict,
-    current_user: User = Depends(get_current_user),
+    request: Request = None,
+    current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Stream a Q&A answer about an article via SSE."""
@@ -856,7 +867,10 @@ async def ask_about_article_stream(
 
     from app.services import usage_service
 
-    await usage_service.check_qa_usage(current_user, db)
+    if current_user is None:
+        await check_guest_limit("qa", request)
+    else:
+        await usage_service.check_qa_usage(current_user, db)
     await db.commit()
 
     from app.services import ai_service
@@ -870,19 +884,22 @@ async def ask_about_article_stream(
             ):
                 full_answer.append(chunk)
                 yield f"data: {_json.dumps({'chunk': chunk})}\n\n"
-            # Increment Q&A usage only after successful streaming
-            from app.database import AsyncSessionLocal
+            # Increment Q&A usage only after successful streaming (auth users only)
+            if current_user is not None:
+                from app.database import AsyncSessionLocal
 
-            async with AsyncSessionLocal() as inc_db:
-                from sqlalchemy import select as _sel
-                from app.models.user import User as _U
+                async with AsyncSessionLocal() as inc_db:
+                    from sqlalchemy import select as _sel
+                    from app.models.user import User as _U
 
-                u = (
-                    await inc_db.execute(_sel(_U).where(_U.id == current_user.id))
-                ).scalar_one()
-                usage_info = await usage_service.increment_qa_usage(u, inc_db)
-                await inc_db.commit()
-            yield f"data: {_json.dumps({'done': True, 'usage': usage_info})}\n\n"
+                    u = (
+                        await inc_db.execute(_sel(_U).where(_U.id == current_user.id))
+                    ).scalar_one()
+                    usage_info = await usage_service.increment_qa_usage(u, inc_db)
+                    await inc_db.commit()
+                yield f"data: {_json.dumps({'done': True, 'usage': usage_info})}\n\n"
+            else:
+                yield f"data: {_json.dumps({'done': True})}\n\n"
         except RateLimitError:
             yield f"data: {_json.dumps({'error': 'AI service quota exceeded — please try again later'})}\n\n"
         except Exception:
@@ -897,15 +914,11 @@ async def get_article_summary_stream(
     angle: str = Query("summary"),
     language: str = Query("en"),
     force: bool = Query(False, description="Bypass cache and regenerate summary"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Stream an AI summary for an article via SSE."""
-    if current_user is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required to use AI analysis",
-        )
     try:
         summary_angle = SummaryAngle(angle)
     except ValueError:
@@ -945,7 +958,10 @@ async def get_article_summary_stream(
 
     from app.services import usage_service
 
-    await usage_service.check_usage(current_user, db)
+    if current_user is None:
+        await check_guest_limit("summary", request)
+    else:
+        await usage_service.check_usage(current_user, db)
 
     art_result = await db.execute(
         select(Article).where(Article.id == article_id, Article.is_deleted == False)
@@ -984,16 +1000,19 @@ async def get_article_summary_stream(
                     confidence=0.85,
                 )
                 save_db.add(new_summary)
-                from sqlalchemy import select as _sel
-                from app.models.user import User as _U
+                if current_user is not None:
+                    from sqlalchemy import select as _sel
+                    from app.models.user import User as _U
 
-                u = (
-                    await save_db.execute(_sel(_U).where(_U.id == current_user.id))
-                ).scalar_one()
-                usage_info = await usage_service.increment_usage(u, save_db)
-                await save_db.commit()
-
-            yield f"data: {_json.dumps({'done': True, 'usage': usage_info})}\n\n"
+                    u = (
+                        await save_db.execute(_sel(_U).where(_U.id == current_user.id))
+                    ).scalar_one()
+                    usage_info = await usage_service.increment_usage(u, save_db)
+                    await save_db.commit()
+                    yield f"data: {_json.dumps({'done': True, 'usage': usage_info})}\n\n"
+                else:
+                    await save_db.commit()
+                    yield f"data: {_json.dumps({'done': True})}\n\n"
         except RateLimitError:
             yield f"data: {_json.dumps({'error': 'AI service quota exceeded — please try again later'})}\n\n"
         except Exception:

@@ -1,8 +1,10 @@
 import { useState, useEffect, useRef, FormEvent, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, Link } from 'react-router-dom'
-import { generateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob, reviewGenerationJob } from '../../lib/api'
+import { generateDraft, guestGenerateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob, reviewGenerationJob } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
+import { useGuestTrialStore, GUEST_NEWSFORGE_LIMIT } from '../../store/guestTrialStore'
+import GuestTrialModal from '../components/GuestTrialModal'
 import Markdown from 'react-markdown'
 import {
   Sparkles, Loader2, PenTool, Save,
@@ -43,6 +45,8 @@ export default function NewsForgePage() {
   const { t } = useTranslation()
   const location = useLocation()
   const user = useAuthStore((s) => s.user)
+  const guestStore = useGuestTrialStore()
+  const [guestModal, setGuestModal] = useState(false)
   const [prompt, setPrompt] = useState(() => {
     const ins = (location.state as any)?.fromInsights
     if (!ins?.summary) return ''
@@ -65,18 +69,22 @@ export default function NewsForgePage() {
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  // Load history + bookmarks on mount
+  // Load history + bookmarks on mount (auth users only for history)
   useEffect(() => {
-    listGenerationJobs(20)
-      .then(setHistory)
-      .catch(() => { })
-      .finally(() => setHistoryLoading(false))
-    getBookmarks(100)
-      .then((data: any) => setAllBookmarks(
-        (data.articles || []).map((a: any) => ({ id: a.id, title: a.title, source_name: a.source_name }))
-      ))
-      .catch(() => { })
-  }, [])
+    if (user) {
+      listGenerationJobs(20)
+        .then(setHistory)
+        .catch(() => { })
+        .finally(() => setHistoryLoading(false))
+      getBookmarks(100)
+        .then((data: any) => setAllBookmarks(
+          (data.articles || []).map((a: any) => ({ id: a.id, title: a.title, source_name: a.source_name }))
+        ))
+        .catch(() => { })
+    } else {
+      setHistoryLoading(false)
+    }
+  }, [user])
 
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault()
@@ -84,6 +92,44 @@ export default function NewsForgePage() {
     setJob(null)
     setLoading(true)
     setEditMode(false)
+
+    if (!user) {
+      if (!guestStore.canUseNewsforge()) {
+        setGuestModal(true)
+        setLoading(false)
+        return
+      }
+      // Guest path: call guest API, no DB storage
+      try {
+        const ids = selectedArticles.map((a) => a.id)
+        const result = await guestGenerateDraft(prompt, ids)
+        guestStore.consumeNewsforge()
+        // Adapt the guest response to look like a job for rendering
+        setJob({
+          id: 'guest-' + Date.now(),
+          status: result.draft ? 'generated' : 'rejected',
+          prompt: result.prompt,
+          draft: result.draft,
+          ai_watermark: false,
+          model: null,
+          temperature: null,
+          source_article_ids: result.source_article_ids,
+          created_at: result.generated_at,
+          published_at: null,
+        })
+      } catch (err: any) {
+        if (err.code === 'GUEST_LIMIT') {
+          setGuestModal(true)
+        } else {
+          setError(err.message || t('newsforge.error'))
+        }
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+
+    // Auth user path
     try {
       const ids = selectedArticles.map((a) => a.id)
       const result = await generateDraft(prompt, ids.length > 0 ? ids : undefined)
@@ -208,111 +254,9 @@ export default function NewsForgePage() {
   const promptCharCount = prompt.length
   const hasOutput = !!(job && (job.status !== 'pending' || loading))
 
-  // ── Guest gate ─────────────────────────────────────────────
-  if (!user) {
-    const FEATURES = [
-      { icon: <Zap className="w-4 h-4" />, label: t('guestGate.newsforge.f1') },
-      { icon: <LinkIcon className="w-4 h-4" />, label: t('guestGate.newsforge.f2') },
-      { icon: <ShieldCheck className="w-4 h-4" />, label: t('guestGate.newsforge.f3') },
-      { icon: <FileEdit className="w-4 h-4" />, label: t('guestGate.newsforge.f4') },
-    ]
-    const TEMPLATES_PREVIEW = [
-      { icon: Newspaper, label: t('newsforge.tplBreaking'), color: 'text-sky-500', bg: 'bg-sky-500/10' },
-      { icon: TrendingUp, label: t('newsforge.tplAnalysis'), color: 'text-violet-500', bg: 'bg-violet-500/10' },
-      { icon: Globe, label: t('newsforge.tplRoundup'), color: 'text-emerald-500', bg: 'bg-emerald-500/10' },
-    ]
-    return (
-      <div className="min-h-screen">
-        {/* Page header */}
-        <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)]">
-          <div className="max-w-screen-xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center shrink-0">
-              <PenTool className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{t('nav.newsforge')}</h1>
-              <p className="text-[11px] text-[var(--color-text-tertiary)]">{t('guestGate.newsforge.badge')}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Gate content */}
-        <div className="max-w-2xl mx-auto px-4 py-12 sm:py-20">
-          <div className="text-center mb-10">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-purple-600 flex items-center justify-center mx-auto mb-4 shadow-xl" style={{ boxShadow: '0 8px 32px -8px rgba(124,58,237,0.45)' }}>
-              <PenTool className="w-8 h-8 text-white" />
-            </div>
-            <h2 className="text-2xl font-bold text-[var(--color-text-primary)] mb-3" style={{ fontFamily: 'var(--font-display)' }}>
-              {t('guestGate.newsforge.title')}
-            </h2>
-            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-md mx-auto">
-              {t('guestGate.newsforge.desc')}
-            </p>
-          </div>
-
-          {/* Blurred compose-form preview */}
-          <div className="relative mb-8 rounded-2xl overflow-hidden border border-[var(--color-border)] select-none pointer-events-none">
-            <div className="absolute inset-0 z-10 flex items-center justify-center backdrop-blur-sm bg-[var(--color-surface)]/60 rounded-2xl">
-              <div className="flex items-center gap-2 px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full shadow-md">
-                <Sparkles className="w-4 h-4 text-violet-500" />
-                <span className="text-sm font-medium text-[var(--color-text-secondary)]">{t('guestGate.previewLocked')}</span>
-              </div>
-            </div>
-            <div className="p-5 space-y-3 bg-[var(--color-surface-card)]">
-              <div className="h-20 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] opacity-60" />
-              <div className="flex gap-2 flex-wrap">
-                {TEMPLATES_PREVIEW.map((tpl, i) => {
-                  const Icon = tpl.icon
-                  return (
-                    <div key={i} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium opacity-50 ${tpl.bg} ${tpl.color}`}>
-                      <Icon className="w-3.5 h-3.5" />
-                      {tpl.label}
-                    </div>
-                  )
-                })}
-              </div>
-              <div className="h-9 rounded-xl bg-gradient-to-r from-violet-500/40 to-purple-600/40 opacity-60" />
-            </div>
-          </div>
-
-          {/* Feature grid */}
-          <div className="grid grid-cols-2 gap-3 mb-8">
-            {FEATURES.map((feat, i) => (
-              <div key={i} className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
-                <div className="w-8 h-8 rounded-lg bg-violet-500/10 text-violet-500 flex items-center justify-center shrink-0">
-                  {feat.icon}
-                </div>
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed pt-0.5">{feat.label}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* CTA */}
-          <div className="space-y-3 text-center">
-            <Link
-              to="/login"
-              state={{ mode: 'register' }}
-              className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-violet-600 to-purple-600 text-white text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-lg"
-              style={{ boxShadow: '0 4px 20px -4px rgba(124,58,237,0.45)' }}
-            >
-              {t('guestTrial.signUpFree')}
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{t('guestGate.noCard')}</p>
-            <p className="text-xs text-[var(--color-text-tertiary)]">
-              {t('guestTrial.alreadyHave')}{' '}
-              <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline font-medium cursor-pointer">
-                {t('nav.signin')}
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden">
+      {guestModal && <GuestTrialModal variant="newsforge" onClose={() => setGuestModal(false)} />}
       {/* ── Page Header ───────────────────────────────── */}
       <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)] shrink-0 z-20">
         <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
@@ -331,7 +275,17 @@ export default function NewsForgePage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* History toggle */}
+            {/* Guest counter badge */}
+            {!user && (
+              <span className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--color-text-tertiary)] border border-[var(--color-border)] rounded-lg bg-[var(--color-surface)]">
+                <Zap className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                {t('guestTrial.newsforgeCounter', { remaining: guestStore.newsforgeRemaining(), limit: GUEST_NEWSFORGE_LIMIT })}
+                {' · '}
+                <Link to="/signup" className="text-[var(--color-ai-accent)] hover:underline font-medium">{t('guestTrial.signUpFree')}</Link>
+              </span>
+            )}
+            {/* History toggle — auth users only */}
+            {user && (
             <button
               onClick={() => setShowHistory(!showHistory)}
               aria-label={t('newsforge.history')}
@@ -349,6 +303,7 @@ export default function NewsForgePage() {
                 </span>
               )}
             </button>
+            )}
 
             {/* New draft button (visible when a job is active) */}
             {job && (

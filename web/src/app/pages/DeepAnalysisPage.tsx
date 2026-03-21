@@ -4,6 +4,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuthStore } from '../../store/authStore'
+import GuestTrialModal from '../components/GuestTrialModal'
 import {
   createAnalysisJob,
   getAnalysisJobs,
@@ -162,6 +163,7 @@ export default function DeepAnalysisPage() {
   const [urlInputs, setUrlInputs] = useState<string[]>(() => navArticleUrl ? [navArticleUrl] : [''])
   const [topicInput, setTopicInput] = useState(() => navTopic ?? '')
   const [promptInput, setPromptInput] = useState('')
+  const [guestModal, setGuestModal] = useState(false)
   const [selectedTemplate, setSelectedTemplate] = useState<string>('')
   const [submitting, setSubmitting] = useState(false)
   const [mobileJobsOpen, setMobileJobsOpen] = useState(false)
@@ -258,6 +260,7 @@ export default function DeepAnalysisPage() {
   }
 
   const handleSubmit = async () => {
+    if (!user) { setGuestModal(true); return }
     const urls = urlInputs.filter(u => u.trim()).map(u => u.trim())
     const topic = topicInput.trim() || undefined
     if (urls.length === 0 && !topic) return
@@ -337,107 +340,13 @@ export default function DeepAnalysisPage() {
       { icon: <Lightbulb className="w-4 h-4" />, label: t('guestGate.deepAnalysis.f3') },
       { icon: <FileText className="w-4 h-4" />, label: t('guestGate.deepAnalysis.f4') },
     ]
-    const PIPELINE_PREVIEW = [
-      { icon: Globe, label: t('reasoning.step.fetching') },
-      { icon: Users, label: t('reasoning.step.entities') },
-      { icon: BarChart3, label: t('reasoning.step.analyzing') },
-      { icon: ShieldCheck, label: t('reasoning.step.crossRef') },
-      { icon: Lightbulb, label: t('reasoning.step.insights') },
-    ]
-    return (
-      <div className="min-h-screen">
-        {/* Page header */}
-        <div className="border-b border-[var(--color-border)] bg-[var(--color-surface-card)]">
-          <div className="max-w-screen-xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] flex items-center justify-center shrink-0">
-              <Brain className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold text-[var(--color-text-primary)] leading-tight">{t('nav.deepAnalysis')}</h1>
-              <p className="text-[11px] text-[var(--color-text-tertiary)]">{t('guestGate.deepAnalysis.badge')}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Gate content */}
-        <div className="max-w-2xl mx-auto px-4 py-12 sm:py-20">
-          <div className="text-center mb-10">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] flex items-center justify-center mx-auto mb-4 shadow-xl" style={{ boxShadow: '0 8px 32px -8px rgba(99,102,241,0.45)' }}>
-              <Brain className="w-8 h-8 text-white" />
-            </div>
-            <h2 className="text-2xl font-bold text-[var(--color-text-primary)] mb-3" style={{ fontFamily: 'var(--font-display)' }}>
-              {t('guestGate.deepAnalysis.title')}
-            </h2>
-            <p className="text-sm text-[var(--color-text-secondary)] leading-relaxed max-w-md mx-auto">
-              {t('guestGate.deepAnalysis.desc')}
-            </p>
-          </div>
-
-          {/* Pipeline preview */}
-          <div className="relative mb-8 rounded-2xl overflow-hidden border border-[var(--color-border)] select-none pointer-events-none">
-            <div className="absolute inset-0 z-10 flex items-center justify-center backdrop-blur-sm bg-[var(--color-surface)]/60 rounded-2xl">
-              <div className="flex items-center gap-2 px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-full shadow-md">
-                <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
-                <span className="text-sm font-medium text-[var(--color-text-secondary)]">{t('guestGate.previewLocked')}</span>
-              </div>
-            </div>
-            <div className="p-5 bg-[var(--color-surface-card)]">
-              <div className="h-12 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)] mb-4 opacity-60" />
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {PIPELINE_PREVIEW.map((step, i) => {
-                  const Icon = step.icon
-                  return (
-                    <div key={i} className="flex items-center gap-1">
-                      <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--color-surface)] border border-[var(--color-border)] opacity-50">
-                        <Icon className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                        <span className="text-[var(--color-text-tertiary)]">{step.label}</span>
-                      </div>
-                      {i < PIPELINE_PREVIEW.length - 1 && <ChevronRight className="w-3 h-3 text-[var(--color-text-tertiary)] opacity-40" />}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Feature grid */}
-          <div className="grid grid-cols-2 gap-3 mb-8">
-            {FEATURES.map((feat, i) => (
-              <div key={i} className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/60">
-                <div className="w-8 h-8 rounded-lg bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] flex items-center justify-center shrink-0">
-                  {feat.icon}
-                </div>
-                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed pt-0.5">{feat.label}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* CTA */}
-          <div className="space-y-3 text-center">
-            <Link
-              to="/login"
-              state={{ mode: 'register' }}
-              className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent-dark)] text-white text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-lg"
-              style={{ boxShadow: '0 4px 20px -4px rgba(99,102,241,0.45)' }}
-            >
-              {t('guestTrial.signUpFree')}
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{t('guestGate.noCard')}</p>
-            <p className="text-xs text-[var(--color-text-tertiary)]">
-              {t('guestTrial.alreadyHave')}{' '}
-              <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline font-medium cursor-pointer">
-                {t('nav.signin')}
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    )
+    // NOTE: guest gate intentionally removed — guests can browse and see a sign-up prompt on submit
+    void FEATURES
   }
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
+    <>
+      <div className="flex h-[calc(100vh-3.5rem)] overflow-hidden">
       {/* ── Left sidebar: Jobs list (collapsible) ── */}
       <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-bg)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
         {/* Sidebar header */}
@@ -554,6 +463,18 @@ export default function DeepAnalysisPage() {
 
       {/* ── Main content ── */}
       <main className="flex-1 overflow-y-auto bg-[var(--color-bg)]">
+        {/* Guest info banner */}
+        {!user && (
+          <div className="flex items-center gap-3 px-4 py-3 bg-[var(--color-ai-accent)]/5 border-b border-[var(--color-ai-accent)]/15">
+            <Brain className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
+            <p className="text-xs text-[var(--color-text-secondary)] flex-1">
+              {t('guestGate.deepAnalysis.desc')}
+            </p>
+            <Link to="/login" state={{ mode: 'register' }} className="shrink-0 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline">
+              {t('guestTrial.signUpFree')} →
+            </Link>
+          </div>
+        )}
         {/* Mobile header — new analysis + my jobs buttons */}
         <div className="lg:hidden sticky top-0 z-10 px-4 py-2.5 border-b border-[var(--color-border)]/60 bg-[var(--color-bg)]/95 backdrop-blur-sm flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
@@ -686,7 +607,9 @@ export default function DeepAnalysisPage() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+      {guestModal && <GuestTrialModal variant="reasoning" onClose={() => setGuestModal(false)} />}
+    </>
   )
 }
 

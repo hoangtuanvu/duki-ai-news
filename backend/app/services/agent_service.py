@@ -1555,3 +1555,117 @@ async def compute_trends(db: AsyncSession) -> list[dict]:
         )
 
     return trends
+
+
+async def guest_chat_stream(
+    message: str,
+    db: AsyncSession,
+    language: str = "en",
+):
+    """Stateless streaming agent for unauthenticated guests.
+
+    Uses only public sources; no session or message persistence.
+    Personal tools (reading profile, briefing) are disabled.
+    """
+    if not client:
+        yield f"data: {json.dumps({'type': 'content', 'content': 'AI service unavailable.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        return
+
+    lang_name = LANGUAGE_NAMES.get(language, language)
+    # Guest users see only global (public) sources
+    source_filter = Source.user_id == None
+
+    system_msg = (
+        "You are DukiNews AI Assistant — an intelligent, professional news companion. "
+        "Help users discover, understand, and explore news with accuracy and depth. "
+        "You have tools to search the article knowledge base and check trending topics. "
+        "Use the appropriate tool(s) when the user's question requires data. "
+        "For greetings, simple follow-ups, or conversational messages, respond directly without tools. "
+        "Use **bold** for key facts, bullet points for structure, and avoid Markdown tables. "
+        f"Always respond in {lang_name}."
+    )
+
+    llm_messages: list[dict] = [
+        {"role": "system", "content": system_msg},
+        {"role": "user", "content": message},
+    ]
+
+    # Subset of tools safe for guests (no user-specific data)
+    guest_tools = [
+        t
+        for t in AGENT_TOOLS
+        if t["function"]["name"] in ("search_articles", "get_trending_topics")
+    ]
+
+    skill = "general"
+    refs: list[dict] = []
+
+    try:
+        first_response = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=llm_messages,
+            tools=guest_tools,
+            tool_choice="auto",
+            temperature=0.3,
+            max_tokens=1000,
+        )
+        choice = first_response.choices[0]
+    except Exception as exc:
+        logger.warning("Guest agent first call error: %s", exc)
+        yield f"data: {json.dumps({'type': 'content', 'content': 'Error generating response.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        return
+
+    if choice.finish_reason == "tool_calls" and choice.message.tool_calls:
+        tool_calls = choice.message.tool_calls
+        for tc in tool_calls:
+            tc_skill = TOOL_TO_SKILL.get(tc.function.name, "general")
+            if tc_skill != "general":
+                skill = tc_skill
+                break
+
+        yield f"data: {json.dumps({'type': 'skill', 'skill': skill})}\n\n"
+
+        llm_messages.append(choice.message.model_dump())
+        for tc in tool_calls:
+            try:
+                args = json.loads(tc.function.arguments)
+            except (json.JSONDecodeError, TypeError):
+                args = {}
+            tool_text, tool_refs, _ = await _execute_tool_call(
+                tc.function.name, args, db, user_id=None, source_filter=source_filter
+            )
+            refs.extend(tool_refs)
+            llm_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": tool_text,
+                }
+            )
+
+        try:
+            stream = await client.chat.completions.create(
+                model=settings.OPENAI_MODEL,
+                messages=llm_messages,
+                temperature=0.4,
+                max_tokens=1000,
+                stream=True,
+            )
+            async for chunk in stream:
+                delta = chunk.choices[0].delta if chunk.choices else None
+                if delta and delta.content:
+                    yield f"data: {json.dumps({'type': 'content', 'content': delta.content})}\n\n"
+        except Exception as exc:
+            logger.warning("Guest agent second call error: %s", exc)
+            yield f"data: {json.dumps({'error': 'Error generating response.'})}\n\n"
+            return
+    else:
+        # Direct answer — stream it
+        content = choice.message.content or ""
+        yield f"data: {json.dumps({'type': 'content', 'content': content})}\n\n"
+
+    if refs:
+        yield f"data: {json.dumps({'type': 'references', 'references': refs[:5]})}\n\n"
+    yield f"data: {json.dumps({'type': 'done'})}\n\n"

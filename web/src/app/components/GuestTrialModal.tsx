@@ -5,15 +5,16 @@
  *   'summary_limit'  — daily free summary limit exceeded
  *   'angle_locked'   — multi-angle tab requires login
  *   'bookmark'       — bookmarking requires login
- *   'qa'             — Q&A requires login
- *   'newsforge'      — NewsForge requires login
- *   'agent'          — AI Agent requires login
+ *   'qa'             — Q&A daily limit exceeded
+ *   'newsforge'      — NewsForge daily limit exceeded
+ *   'agent'          — Agent daily limit exceeded
+ *   'reasoning'      — Reasoning requires login
  *
  * Design: slide-up sheet on mobile, centered modal on desktop.
  * Follows the DukiNews design system (dark-blue CTA, red accent).
  */
 
-import { X, Sparkles, Shield, BookmarkCheck, MessageCircle, PenTool, Zap, Lock, ArrowRight } from 'lucide-react'
+import { X, Sparkles, Shield, BookmarkCheck, MessageCircle, PenTool, Zap, Lock, ArrowRight, BrainCircuit } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { GUEST_SUMMARY_LIMIT } from '../../store/guestTrialStore'
@@ -25,6 +26,7 @@ export type GuestTrialVariant =
     | 'qa'
     | 'newsforge'
     | 'agent'
+    | 'reasoning'
 
 interface Props {
     variant: GuestTrialVariant
@@ -38,6 +40,7 @@ const VARIANT_ICONS: Record<GuestTrialVariant, React.FC<{ className?: string }>>
     qa: MessageCircle,
     newsforge: PenTool,
     agent: Zap,
+    reasoning: BrainCircuit,
 }
 
 export default function GuestTrialModal({ variant, onClose }: Props) {

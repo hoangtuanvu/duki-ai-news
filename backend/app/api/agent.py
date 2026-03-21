@@ -2,12 +2,12 @@
 
 import json
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, check_guest_limit
 from app.database import get_db, AsyncSessionLocal
 from app.models.user import User
 from app.schemas.agent import (
@@ -166,3 +166,42 @@ async def list_skills():
             for k, v in agent_service.SKILL_DESCRIPTIONS.items()
         ]
     }
+
+
+# ── Guest (unauthenticated) chat ────────────────────────────────────────────
+
+
+async def _guest_stream(message: str, language: str):
+    """Stateless agent stream for guest users — no DB session, no credits."""
+    async with AsyncSessionLocal() as db:
+        try:
+            async for chunk in agent_service.guest_chat_stream(
+                message=message,
+                db=db,
+                language=language,
+            ):
+                yield chunk
+        except Exception as exc:
+            yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+
+
+@router.post("/guest-chat/stream")
+async def guest_send_message_stream(
+    req: ChatRequest,
+    request: Request,
+):
+    """Stream a response from the AI agent for unauthenticated (guest) users.
+
+    No session persistence, no credits — rate-limited per IP per day.
+    """
+    await check_guest_limit("agent", request)
+
+    return StreamingResponse(
+        _guest_stream(message=req.message, language=req.language),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

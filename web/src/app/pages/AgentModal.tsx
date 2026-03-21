@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useAuthStore } from '../../store/authStore'
+import { useGuestTrialStore, GUEST_AGENT_LIMIT } from '../../store/guestTrialStore'
+import GuestTrialModal from '../components/GuestTrialModal'
 import {
   sendAgentMessageStream,
+  sendGuestAgentMessageStream,
   getAgentSessions,
   getAgentSessionMessages,
   deleteAgentSession,
@@ -138,6 +141,9 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
   const [showSessions, setShowSessions] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+  const [guestModal, setGuestModal] = useState(false)
+
+  const guestStore = useGuestTrialStore()
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -210,14 +216,61 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
     const msg = input.trim()
     if (!msg || isLoading) return
 
-    // Guest: push their message + inline login gate, no API call
+    // Guest: stream via guest endpoint with rate limiting
     if (!user) {
-      setMessages((prev) => [
-        ...prev,
-        { role: 'user', content: msg },
-        { role: 'assistant', content: '', requiresLogin: true },
-      ])
+      if (!guestStore.canUseAgent()) {
+        setGuestModal(true)
+        return
+      }
       setInput('')
+      setIsLoading(true)
+      const userMsg: ChatMessage = { role: 'user', content: msg }
+      const assistantMsg: ChatMessage = { role: 'assistant', content: '' }
+      setMessages((prev) => [...prev, userMsg, assistantMsg])
+      abortRef.current = new AbortController()
+      let hitLimit = false
+      try {
+        await sendGuestAgentMessageStream(
+          msg,
+          language,
+          (data) => {
+            if (data.type === 'content') {
+              setMessages((prev) => {
+                const updated = [...prev]
+                const last = updated[updated.length - 1]
+                if (last.role === 'assistant') last.content += data.content
+                return updated
+              })
+            } else if (data.type === 'suggestions') {
+              setMessages((prev) => {
+                const updated = [...prev]
+                const last = updated[updated.length - 1]
+                if (last.role === 'assistant') last.suggestions = data.suggestions
+                return updated
+              })
+            }
+          },
+          abortRef.current.signal,
+        )
+        guestStore.consumeAgent()
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          if (err.code === 'GUEST_LIMIT') {
+            hitLimit = true
+            guestStore.exhaustToday()
+            setGuestModal(true)
+          }
+          setMessages((prev) => {
+            const updated = [...prev]
+            const last = updated[updated.length - 1]
+            if (last.role === 'assistant' && !last.content)
+              last.content = hitLimit ? t('guestTrial.limitReachedDesc') : t('agent.errorMessage')
+            return updated
+          })
+        }
+      } finally {
+        setIsLoading(false)
+      }
       return
     }
 
@@ -377,10 +430,17 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
             </div>
           )}
           <div className="flex items-center gap-0.5">
-            <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[10px] text-[var(--color-text-tertiary)]">
-              <Zap className="w-2.5 h-2.5" />
-              <span>{creditsRemaining}</span>
-            </div>
+            {!user ? (
+              <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[10px] text-[var(--color-ai-accent)]">
+                <Zap className="w-2.5 h-2.5" />
+                <span>{t('guestTrial.agentCounter', { remaining: guestStore.agentRemaining(), limit: GUEST_AGENT_LIMIT })}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[10px] text-[var(--color-text-tertiary)]">
+                <Zap className="w-2.5 h-2.5" />
+                <span>{creditsRemaining}</span>
+              </div>
+            )}
             <button
               onClick={() => setShowSessions(!showSessions)}
               className="p-1.5 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
@@ -645,6 +705,8 @@ export default function AgentModal({ isOpen, onClose }: AgentModalProps) {
           </p>
         </div>
       </div>
+
+      {guestModal && <GuestTrialModal variant="agent" onClose={() => setGuestModal(false)} />}
     </>
   )
 }

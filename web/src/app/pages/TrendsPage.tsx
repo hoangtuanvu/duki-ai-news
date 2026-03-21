@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   getTrends, getTrendsSummary, getTrendsSummaryStream,
   getUnseenArticles, getTopicSummary, getTopicSummaryStream, getPreferences,
+  getPublicTrendsSummary,
 } from '../../lib/api'
 import {
   TrendingUp, ArrowRight, Flame, BarChart3, Sparkles,
@@ -168,6 +169,7 @@ export default function TrendsPage() {
   useEffect(() => {
     loadTrends()
     if (user) loadSummary()
+    else loadGuestSummary()
   }, [user])
 
   const loadTrends = async () => {
@@ -178,6 +180,18 @@ export default function TrendsPage() {
       setLastUpdated(new Date())
     } catch { /* ignore */ }
     setLoading(false)
+  }
+
+  const loadGuestSummary = async () => {
+    const cacheKey = `${CACHE_PFX}_summary_guest_${summaryLanguage}_${todayKey()}`
+    const cached = getCached(cacheKey)
+    if (cached) { setSummary(cached); setSummaryLoading(false); return }
+    setSummaryLoading(true)
+    try {
+      const data = await getPublicTrendsSummary(summaryLanguage)
+      if (data?.summary) { setSummary(data.summary); setCache(cacheKey, data.summary) }
+    } catch { /* best effort */ }
+    setSummaryLoading(false)
   }
 
   const loadSummary = async (forceRefresh = false) => {
@@ -296,6 +310,7 @@ export default function TrendsPage() {
     setArticlesLoading(false)
 
     if (!user) {
+      setTopicSummary(t('trends.guestTopicTeaser'))
       setTopicSummaryLoading(false)
       return
     }

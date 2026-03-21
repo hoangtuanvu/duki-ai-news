@@ -2,7 +2,8 @@
 
 from typing import Optional
 from uuid import UUID
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, cast, literal
@@ -229,6 +230,89 @@ async def get_topics(
         ],
         "all_topics": ALL_TOPICS,
     }
+
+
+@router.get("/trends-summary")
+async def get_public_trends_summary(
+    limit: int = Query(10, ge=1, le=20),
+    language: str = Query("en"),
+    request: Request = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """AI overview of trending topics — rate-limited for unauthenticated users.
+
+    Uses the same guest IP rate limit as article summaries (10/day).
+    Returns a cached localStorage-friendly summary of today's hottest topics.
+    """
+    from app.api.deps import check_guest_limit
+    from app.services import ai_service
+
+    await check_guest_limit("summary", request)
+
+    # Gather recent articles (last 7 days) from global sources
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    aq = (
+        select(
+            Article.topics,
+            Article.title,
+            Article.id,
+            Article.url,
+            Source.name,
+            Article.ingested_at,
+        )
+        .join(Source, Source.id == Article.source_id, isouter=True)
+        .where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= since,
+            Source.user_id == None,
+            Source.is_active == True,
+        )
+        .order_by(desc(Article.ingested_at))
+        .limit(200)
+    )
+    aresult = await db.execute(aq)
+    rows = aresult.all()
+
+    topic_counts: Counter = Counter()
+    topic_articles: dict[str, list[dict]] = {}
+    for topics, title, aid, url, source_name, ingested_at in rows:
+        if topics:
+            for tp in topics:
+                topic_counts[tp] += 1
+                if tp not in topic_articles:
+                    topic_articles[tp] = []
+                if len(topic_articles[tp]) < 5:
+                    topic_articles[tp].append({
+                        "id": str(aid),
+                        "title": title,
+                        "url": url,
+                        "source_name": source_name,
+                        "published_at": ingested_at.isoformat() if ingested_at else None,
+                    })
+
+    top_topics = topic_counts.most_common(limit)
+    if not top_topics:
+        return {"summary": "", "trends": [], "total": 0}
+
+    try:
+        summary_text = await ai_service.generate_topics_summary(
+            top_topics, topic_articles, language=language
+        )
+    except Exception:
+        summary_text = ""
+
+    trends = [
+        {
+            "topic": topic,
+            "score": count,
+            "article_count": count,
+            "evidence_articles": topic_articles.get(topic, [])[:3],
+        }
+        for topic, count in top_topics
+    ]
+
+    return {"summary": summary_text, "trends": trends, "total": len(trends)}
 
 
 @router.get("/trending")

@@ -10,14 +10,14 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
-import { useGuestTrialStore, GUEST_SUMMARY_LIMIT } from '../../store/guestTrialStore'
+import { useGuestTrialStore, GUEST_SUMMARY_LIMIT, GUEST_QA_LIMIT } from '../../store/guestTrialStore'
 import GuestTrialModal, { type GuestTrialVariant } from '../components/GuestTrialModal'
 import {
     getArticle, getPublicArticle, getArticleSummary, getArticleSummaryStream,
     getArticleAnchors, markSeen, toggleBookmark, askAboutArticle,
     askAboutArticleStream, reportDwellTime, getPreferences, updatePreferences,
     getRelatedArticles, getSuggestedQuestions, checkEmbed,
-    getSummaryCache, setSummaryCache, getPublicArticleSummary,
+    getSummaryCache, setSummaryCache,
 } from '../../lib/api'
 import {
     trackArticleView, trackSummaryGenerated, trackQAAsked,
@@ -182,9 +182,6 @@ export default function ArticleModal() {
     // Guest trial state (anonymous users)
     const guestTrial = useGuestTrialStore()
     const [guestTrialModalVariant, setGuestTrialModalVariant] = useState<GuestTrialVariant | null>(null)
-    const [guestSummary, setGuestSummary] = useState<string | null>(null)
-    const [guestSummaryLoading, setGuestSummaryLoading] = useState(false)
-    const [guestSummaryError, setGuestSummaryError] = useState(false)
     const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([])
     const qaBottomRef = useRef<HTMLDivElement>(null)
     const autoLoadedRef = useRef(false)
@@ -268,8 +265,6 @@ export default function ArticleModal() {
         setStreamingText('')
         setSummaryError(false)
         setActiveAngle('summary')
-        setGuestSummary(null)
-        setGuestSummaryError(false)
         autoLoadedRef.current = false
         autoGuestLoadedRef.current = false
         const articleP = isAnon ? getPublicArticle(id) : getArticle(id)
@@ -318,11 +313,11 @@ export default function ArticleModal() {
         }
     }, [article, summaryLang, isAnon, summaryLoading, prefsLoaded])
 
-    // Auto-trigger guest AI summary on article open — AI-first: no button click needed
+    // Auto-trigger guest AI summary on article open — all 4 angles available for guests
     useEffect(() => {
-        if (isAnon && article && !autoGuestLoadedRef.current && !guestSummary && !guestSummaryLoading && guestTrial.canUseSummary()) {
+        if (isAnon && article && !autoGuestLoadedRef.current && !summaries['summary'] && !summaryLoading) {
             autoGuestLoadedRef.current = true
-            handleGuestSummary()
+            loadSummary('summary')
         }
     }, [article, isAnon])
 
@@ -363,6 +358,7 @@ export default function ArticleModal() {
         }
         const langAtRequest = summaryLangRef.current
         setSummaryLoading(true); setSummaryError(false); setActiveAngle(angle); setStreamingText('')
+        let generated = false
         try {
             if (preferStreaming) {
                 let acc = ''
@@ -371,7 +367,9 @@ export default function ArticleModal() {
                     () => {
                         if (summaryLangRef.current !== langAtRequest) return
                         setSummaryCache(id, angle, langAtRequest, acc)
-                        setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } })); setStreamingText('')
+                        setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } }))
+                        setStreamingText('')
+                        generated = true
                     },
                     err => { if (err.includes('limit') || err.includes('429')) setUsageLimitHit(true) },
                     langAtRequest)
@@ -380,13 +378,17 @@ export default function ArticleModal() {
                 if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
                 if (data?.text) setSummaryCache(id, angle, langAtRequest, data.text)
                 setSummaries(p => ({ ...p, [angle]: data }))
+                generated = true
             }
         } catch (err: any) {
             if (summaryLangRef.current !== langAtRequest) return // language changed mid-flight, discard
             if (err?.message?.includes('429') || err?.message?.toLowerCase().includes('limit')) setUsageLimitHit(true)
             else setSummaryError(true)
             trackSummaryGenerated(id, angle, langAtRequest)
-        } finally { setSummaryLoading(false) }
+        } finally {
+            setSummaryLoading(false)
+            if (isAnon && generated) guestTrial.consumeSummary()
+        }
     }
 
     const handleToggleBookmark = async () => {
@@ -396,45 +398,21 @@ export default function ArticleModal() {
         try { await toggleBookmark(id) } catch { setBookmarked(prev => !prev) }
     }
 
-    const handleGuestSummary = async () => {
-        if (!id) return
-        if (!guestTrial.canUseSummary()) { setGuestTrialModalVariant('summary_limit'); return }
-        setGuestSummaryLoading(true)
-        setGuestSummaryError(false)
-        try {
-            const data = await getPublicArticleSummary(id)
-            if (data?.text) {
-                setGuestSummary(data.text)
-                // Only consume a local trial credit if the summary wasn't already cached
-                if (!data.cached) guestTrial.consumeSummary()
-            } else {
-                setGuestSummaryError(true)
-            }
-        } catch (err: any) {
-            if (err?.status === 429) {
-                // Backend rate limit hit — treat as trial exhausted
-                guestTrial.exhaustToday()
-                setGuestTrialModalVariant('summary_limit')
-            } else {
-                setGuestSummaryError(true)
-            }
-        } finally {
-            setGuestSummaryLoading(false)
-        }
-    }
-
     const handleAskQuestion = async () => {
         if (!id || !qaInput.trim() || qaLoading) return
+        // Guest limit check — if reached, show modal instead of calling API
+        if (isAnon && !guestTrial.canUseQA()) { setGuestTrialModalVariant('qa'); return }
         const q = qaInput.trim()
         setQaMessages(p => [...p, { role: 'user', text: q }]); setQaInput(''); setQaLoading(true)
         trackQAAsked(id, summaryLang)
         let streamSucceeded = false
+        let hitLimit = false
         try {
             setQaMessages(p => [...p, { role: 'assistant', text: '' }])
             let acc = ''
             await askAboutArticleStream(id, q, chunk => { acc += chunk; streamSucceeded = true; setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: acc }; return u }) }, () => { }, err => {
                 const isLimit = err.includes('limit') || err.includes('429')
-                if (isLimit) setUsageLimitHit(true)
+                if (isLimit) { hitLimit = true; setUsageLimitHit(true) }
                 setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? t('article.limitReachedFull') : t('article.sorryTryAgain') }; return u })
             }, summaryLang)
         } catch {
@@ -445,11 +423,15 @@ export default function ArticleModal() {
                 } catch (fe: any) {
                     const msg = fe?.message || ''
                     const isLimit = msg.includes('429') || msg.toLowerCase().includes('limit')
-                    if (isLimit) setUsageLimitHit(true)
+                    if (isLimit) { hitLimit = true; setUsageLimitHit(true); if (isAnon) guestTrial.exhaustToday() }
                     setQaMessages(p => { const u = [...p]; u[u.length - 1] = { role: 'assistant', text: isLimit ? t('article.limitReachedFull') : msg.includes('503') ? t('article.aiUnavailable') : t('article.sorryTryAgain') }; return u })
                 }
             }
-        } finally { setQaLoading(false) }
+        } finally {
+            setQaLoading(false)
+            // For guests: consume local QA credit if stream didn't hit a rate limit
+            if (isAnon && !hitLimit) guestTrial.consumeQA()
+        }
     }
 
     // ── Render ────────────────────────────────────────────────────────────────
@@ -812,30 +794,22 @@ export default function ArticleModal() {
                                             {/* Angle tabs — always show all 4, with icons */}
                                             <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl mb-3">
                                                 {ANGLES.map(angle => {
-                                                    const isLocked = isAnon && angle !== 'summary'
                                                     const isLoaded = !!summaries[angle]
                                                     const isActive = activeAngle === angle
                                                     const Icon = ANGLE_ICONS[angle]
                                                     return (
                                                         <button key={angle}
-                                                            onClick={() => isLocked ? setActiveAngle(angle) : loadSummary(angle)}
+                                                            onClick={() => loadSummary(angle)}
                                                             className={`relative flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg !text-xs font-medium transition-all min-w-0 ${isActive
-                                                                ? isLocked
-                                                                    ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)]/60 shadow-sm cursor-pointer'
-                                                                    : 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+                                                                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
                                                                 : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]/50 cursor-pointer'
                                                                 }`}
                                                             aria-pressed={isActive}
-                                                            title={isLocked ? t('guestTrial.angle_locked.title') : t(`article.summaryAngleDesc.${angle}`)}
+                                                            title={t(`article.summaryAngleDesc.${angle}`)}
                                                         >
                                                             <Icon className="w-3 h-3 shrink-0" />
                                                             <span className="truncate">{t(`article.${angle}`)}</span>
-                                                            {isLocked && (
-                                                                <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center justify-center" aria-hidden="true">
-                                                                    <Lock className="w-1.5 h-1.5 text-[var(--color-text-tertiary)]" />
-                                                                </span>
-                                                            )}
-                                                            {isLoaded && !isLocked && (
+                                                            {isLoaded && (
                                                                 <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--color-trust-high)]" aria-hidden="true" />
                                                             )}
                                                         </button>
@@ -883,109 +857,28 @@ export default function ArticleModal() {
                                                         <button onClick={() => navigate('/pricing?reason=summary_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.viewPricing')}</button>
                                                     </div>
                                                 ) : isAnon ? (
-                                                    <div className="py-1">
-                                                        {/* Locked angle — blurred teaser preview */}
-                                                        {activeAngle !== 'summary' ? (
-                                                            <div>
-                                                                <div
-                                                                    className="blur-sm select-none pointer-events-none text-sm leading-[1.7] text-[var(--color-text-primary)] overflow-hidden"
-                                                                    style={{
-                                                                        maxHeight: '6rem',
-                                                                        maskImage: 'linear-gradient(to bottom, black 30%, transparent 100%)',
-                                                                        WebkitMaskImage: 'linear-gradient(to bottom, black 30%, transparent 100%)',
-                                                                        fontFamily: 'var(--font-sans)',
-                                                                    }}
-                                                                    aria-hidden="true"
-                                                                >
-                                                                    {article.extractive_summary || 'This analysis examines the broader context, structural forces, and implications behind this story — examining what mainstream coverage often misses.'}
+                                                    <div className="py-2 text-center">
+                                                        <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]">
+                                                            <Zap className="w-3 h-3" />
+                                                            {t('guestTrial.freeTrialBadge', { remaining: guestTrial.summaryRemaining(), limit: GUEST_SUMMARY_LIMIT })}
+                                                        </div>
+                                                        <p className="text-xs font-semibold text-[var(--color-text-primary)] mb-1">{t('guestTrial.tryCTA')}</p>
+                                                        <p className="text-[11px] text-[var(--color-text-tertiary)] mb-4">{t('guestTrial.tryCTADesc')}</p>
+                                                        <button
+                                                            onClick={() => loadSummary(activeAngle)}
+                                                            className="flex items-center gap-2 mx-auto px-4 py-2.5 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+                                                        >
+                                                            <Sparkles className="w-4 h-4" />
+                                                            {t('guestTrial.generateSummary')}
+                                                        </button>
+                                                        {article.extractive_summary && (
+                                                            <div className="mt-4 pt-4 border-t border-[var(--color-ai-accent)]/10 text-left">
+                                                                <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-2">
+                                                                    <FileText className="w-3.5 h-3.5" /><span className="font-medium">{t('article.keyFacts')}</span>
                                                                 </div>
-                                                                <div className="mt-4 text-center">
-                                                                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] mb-2">
-                                                                        <Lock className="w-2.5 h-2.5" />
-                                                                        {t(`article.${activeAngle}`)} {t('guestTrial.angle_locked.title')}
-                                                                    </div>
-                                                                    <p className="text-xs text-[var(--color-text-secondary)] mb-3 leading-relaxed">{t('guestTrial.angle_locked.body')}</p>
-                                                                    <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
-                                                                        {t('guestTrial.signUpFree')}
-                                                                    </Link>
-                                                                    <p className="mt-2 text-[10px] text-[var(--color-text-tertiary)]">
-                                                                        {t('guestTrial.alreadyHave')}{' '}
-                                                                        <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline">{t('nav.signin')}</Link>
-                                                                    </p>
-                                                                </div>
+                                                                <FormalizedSummary text={article.extractive_summary} />
                                                             </div>
-                                                        ) : (
-                                                        /* Guest trial summary UI */
-                                                        guestSummaryLoading ? (
-                                                            <div className="flex items-center gap-3 justify-center py-4">
-                                                                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-ai-accent)]" />
-                                                                <span className="text-sm text-[var(--color-text-tertiary)]">{t('article.generatingSummary')}</span>
-                                                            </div>
-                                                        ) : guestSummary ? (
-                                                            <div>
-                                                                {/* Trial counter badge */}
-                                                                <div className="flex items-center gap-1.5 mb-3">
-                                                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]">
-                                                                        <Zap className="w-2.5 h-2.5" />
-                                                                        {t('guestTrial.summaryCounter', { remaining: guestTrial.summaryRemaining(), limit: GUEST_SUMMARY_LIMIT })}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="prose prose-sm max-w-none text-[var(--color-text-primary)] [&_p]:leading-[1.7]" style={{ fontFamily: 'var(--font-sans)' }}>
-                                                                    <Markdown>{guestSummary}</Markdown>
-                                                                </div>
-                                                                <div className="mt-4 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                                                                    <p className="text-xs text-[var(--color-text-tertiary)] mb-2">{t('guestTrial.unlockAngles')}</p>
-                                                                    <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
-                                                                        {t('guestTrial.signUpFree')}
-                                                                    </Link>
-                                                                </div>
-                                                            </div>
-                                                        ) : guestSummaryError ? (
-                                                            <div className="text-center py-3">
-                                                                <AlertTriangle className="w-5 h-5 text-[var(--color-trust-mid)] mx-auto mb-2" />
-                                                                <p className="text-sm mb-2">{t('article.summaryError')}</p>
-                                                                <button onClick={handleGuestSummary} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium">{t('article.tryAgain')}</button>
-                                                            </div>
-                                                        ) : (
-                                                            <div>
-                                                                {/* Try free AI summary CTA */}
-                                                                {guestTrial.canUseSummary() ? (
-                                                                    <div className="text-center py-3">
-                                                                        <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]">
-                                                                            <Zap className="w-3 h-3" />
-                                                                            {t('guestTrial.freeTrialBadge', { remaining: guestTrial.summaryRemaining(), limit: GUEST_SUMMARY_LIMIT })}
-                                                                        </div>
-                                                                        <p className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('guestTrial.tryCTA')}</p>
-                                                                        <p className="text-xs text-[var(--color-text-tertiary)] mb-4">{t('guestTrial.tryCTADesc')}</p>
-                                                                        <button
-                                                                            onClick={handleGuestSummary}
-                                                                            className="flex items-center gap-2 mx-auto px-4 py-2.5 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 transition-colors"
-                                                                        >
-                                                                            <Sparkles className="w-4 h-4" />
-                                                                            {t('guestTrial.generateSummary')}
-                                                                        </button>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="text-center py-3">
-                                                                        <Lock className="w-5 h-5 text-[var(--color-text-tertiary)] mx-auto mb-2" />
-                                                                        <p className="text-sm font-medium mb-1">{t('guestTrial.limitReachedShort')}</p>
-                                                                        <p className="text-xs text-[var(--color-text-tertiary)] mb-3">{t('guestTrial.limitReachedDesc')}</p>
-                                                                        <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg">
-                                                                            {t('guestTrial.signUpFree')}
-                                                                        </Link>
-                                                                    </div>
-                                                                )}
-                                                                {/* Extractive summary as fallback preview */}
-                                                                {article.extractive_summary && (
-                                                                    <div className="mt-4 pt-4 border-t border-[var(--color-ai-accent)]/10">
-                                                                        <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-tertiary)] mb-2">
-                                                                            <FileText className="w-3.5 h-3.5" /><span className="font-medium">{t('article.keyFacts')}</span>
-                                                                        </div>
-                                                                        <FormalizedSummary text={article.extractive_summary} />
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        ))}
+                                                        )}
                                                     </div>
                                                 ) : summaryError ? (
                                                     <div className="text-center py-3">
@@ -1038,129 +931,139 @@ export default function ArticleModal() {
                                         )}
 
                                         {/* ── Q&A ── */}
-                                        {isAnon ? (
-                                            <div className="bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl p-4">
-                                                {/* Header — same style as auth users */}
-                                                <div className="flex items-center gap-2 mb-3">
-                                                    <div className="w-6 h-6 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
-                                                        <MessageCircle className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                                                    </div>
-                                                    <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('guestTrial.qa.title')}</span>
-                                                    <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
+                                        <div>
+                                            <div className="flex items-center gap-2 mb-3">
+                                                <div className="w-6 h-6 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
+                                                    <MessageCircle className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
                                                 </div>
-                                                {/* Demo question chips — show the value before asking for sign-up */}
-                                                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2">{t('guestTrial.qa.exampleLabel')}</p>
-                                                <div className="flex flex-wrap gap-1.5 mb-4">
-                                                    {([t('guestTrial.qa.demo1'), t('guestTrial.qa.demo2'), t('guestTrial.qa.demo3')] as string[]).map((q, i) => (
-                                                        <button
-                                                            key={i}
-                                                            onClick={() => setGuestTrialModalVariant('qa')}
-                                                            className="!text-xs px-2.5 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-text-secondary)] bg-[var(--color-surface)] hover:border-[var(--color-ai-accent)]/50 hover:text-[var(--color-ai-accent)] transition-colors text-left"
-                                                        >
-                                                            {q}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                                <Link to="/login" state={{ mode: 'register' }} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[var(--color-ai-accent)] rounded-lg hover:opacity-90 transition-opacity">
-                                                    {t('guestTrial.signUpFree')}
-                                                </Link>
-                                                <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">
-                                                    {t('guestTrial.alreadyHave')}{' '}
-                                                    <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline">{t('nav.signin')}</Link>
-                                                </p>
+                                                <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.askQuestion')}</span>
+                                                <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
+                                                {isAnon && (
+                                                    <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]">
+                                                        <Zap className="w-2.5 h-2.5" />
+                                                        {t('guestTrial.qaCounter', { remaining: guestTrial.qaRemaining(), limit: GUEST_QA_LIMIT })}
+                                                    </span>
+                                                )}
                                             </div>
-                                        ) : (
-                                            <div>
-                                                <div className="flex items-center gap-2 mb-3">
-                                                    <div className="w-6 h-6 rounded-lg bg-[var(--color-ai-accent)]/10 flex items-center justify-center">
-                                                        <MessageCircle className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                                                    </div>
-                                                    <span className="text-sm font-bold text-[var(--color-text-primary)]">{t('article.askQuestion')}</span>
-                                                    <span className="text-[10px] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] px-1.5 py-0.5 rounded-md font-medium uppercase tracking-wide">{t('common.ai')}</span>
-                                                </div>
 
-                                                {/* Chat */}
-                                                {qaMessages.length > 0 ? (
-                                                    <div className="space-y-3 mb-3 max-h-64 overflow-y-auto pr-1">
-                                                        {qaMessages.map((msg, i) => (
-                                                            <div key={i} className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                                                                {msg.role === 'assistant' && (
-                                                                    <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0 mt-0.5">
-                                                                        <Bot className="w-3 h-3 text-[var(--color-ai-accent)]" />
-                                                                    </div>
-                                                                )}
-                                                                <div className={`group relative max-w-[84%] ${msg.role === 'user' ? '' : 'flex-1'}`}>
-                                                                    <div className={`px-3 py-2.5 rounded-xl text-sm leading-relaxed ${msg.role === 'user' ? 'bg-[var(--color-ai-accent)] text-white rounded-tr-sm' : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-tl-sm'}`}>
-                                                                        {msg.role === 'assistant' ? (
-                                                                            <div className="prose prose-sm max-w-none [&_p]:my-1 [&_a]:text-[var(--color-ai-accent)] [&_p]:leading-relaxed">
-                                                                                <Markdown>{msg.text || ' '}</Markdown>
-                                                                            </div>
-                                                                        ) : <span>{msg.text}</span>}
-                                                                    </div>
-                                                                    {msg.role === 'assistant' && msg.text && <CopyBtn text={msg.text} />}
-                                                                </div>
-                                                                {msg.role === 'user' && (
-                                                                    <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0 mt-0.5">
-                                                                        <UserIcon className="w-3 h-3 text-[var(--color-ai-accent)]" />
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        ))}
-                                                        {qaLoading && qaMessages[qaMessages.length - 1]?.role === 'assistant' && qaMessages[qaMessages.length - 1]?.text === '' && (
-                                                            <div className="flex gap-2 justify-start">
-                                                                <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
-                                                                    <Bot className="w-3 h-3 text-[var(--color-ai-accent)]" />
-                                                                </div>
-                                                                <div className="px-3 py-2.5 rounded-xl rounded-tl-sm bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center gap-1">
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '0ms' }} />
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '150ms' }} />
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '300ms' }} />
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                        <div ref={qaBottomRef} />
-                                                    </div>
-                                                ) : !usageLimitHit && suggestedQuestions.length > 0 && (
-                                                    <div className="mb-3 flex flex-wrap gap-2">
-                                                        {suggestedQuestions.map(q => (
-                                                            <button key={q} onClick={() => setQaInput(q)} className="!text-xs px-2.5 py-1 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/5 hover:bg-[var(--color-ai-accent)]/10 transition-colors">
+                                            {/* Guest demo chips — fill input on click */}
+                                            {isAnon && qaMessages.length === 0 && (
+                                                <div className="mb-3">
+                                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-2">{t('guestTrial.qa.exampleLabel')}</p>
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        {([t('guestTrial.qa.demo1'), t('guestTrial.qa.demo2'), t('guestTrial.qa.demo3')] as string[]).map((q, i) => (
+                                                            <button
+                                                                key={i}
+                                                                onClick={() => setQaInput(q)}
+                                                                className="!text-xs px-2.5 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-text-secondary)] bg-[var(--color-surface)] hover:border-[var(--color-ai-accent)]/50 hover:text-[var(--color-ai-accent)] transition-colors text-left"
+                                                            >
                                                                 {q}
                                                             </button>
                                                         ))}
                                                     </div>
-                                                )}
+                                                </div>
+                                            )}
 
-                                                {usageLimitHit && (
-                                                    <div className="flex items-start gap-3 p-3 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-3">
-                                                        <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
-                                                        <div>
-                                                            <p className="text-sm font-medium">{t('article.usageLimitReached')}</p>
-                                                            <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
-                                                            <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1">{t('article.viewPricing')}</button>
+                                            {/* Suggested questions for auth users */}
+                                            {!isAnon && qaMessages.length === 0 && !usageLimitHit && suggestedQuestions.length > 0 && (
+                                                <div className="mb-3 flex flex-wrap gap-2">
+                                                    {suggestedQuestions.map(q => (
+                                                        <button key={q} onClick={() => setQaInput(q)} className="!text-xs px-2.5 py-1 rounded-lg border border-[var(--color-ai-accent)]/25 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/5 hover:bg-[var(--color-ai-accent)]/10 transition-colors">
+                                                            {q}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                            {/* Chat messages */}
+                                            {qaMessages.length > 0 && (
+                                                <div className="space-y-3 mb-3 max-h-64 overflow-y-auto pr-1">
+                                                    {qaMessages.map((msg, i) => (
+                                                        <div key={i} className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                                            {msg.role === 'assistant' && (
+                                                                <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0 mt-0.5">
+                                                                    <Bot className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                                                                </div>
+                                                            )}
+                                                            <div className={`group relative max-w-[84%] ${msg.role === 'user' ? '' : 'flex-1'}`}>
+                                                                <div className={`px-3 py-2.5 rounded-xl text-sm leading-relaxed ${msg.role === 'user' ? 'bg-[var(--color-ai-accent)] text-white rounded-tr-sm' : 'bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text-primary)] rounded-tl-sm'}`}>
+                                                                    {msg.role === 'assistant' ? (
+                                                                        <div className="prose prose-sm max-w-none [&_p]:my-1 [&_a]:text-[var(--color-ai-accent)] [&_p]:leading-relaxed">
+                                                                            <Markdown>{msg.text || ' '}</Markdown>
+                                                                        </div>
+                                                                    ) : <span>{msg.text}</span>}
+                                                                </div>
+                                                                {msg.role === 'assistant' && msg.text && <CopyBtn text={msg.text} />}
+                                                            </div>
+                                                            {msg.role === 'user' && (
+                                                                <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0 mt-0.5">
+                                                                    <UserIcon className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                                                                </div>
+                                                            )}
                                                         </div>
-                                                    </div>
-                                                )}
+                                                    ))}
+                                                    {qaLoading && qaMessages[qaMessages.length - 1]?.role === 'assistant' && qaMessages[qaMessages.length - 1]?.text === '' && (
+                                                        <div className="flex gap-2 justify-start">
+                                                            <div className="w-6 h-6 rounded-full bg-[var(--color-ai-accent)]/10 flex items-center justify-center shrink-0">
+                                                                <Bot className="w-3 h-3 text-[var(--color-ai-accent)]" />
+                                                            </div>
+                                                            <div className="px-3 py-2.5 rounded-xl rounded-tl-sm bg-[var(--color-surface)] border border-[var(--color-border)] flex items-center gap-1">
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '0ms' }} />
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '150ms' }} />
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]/60 animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                    <div ref={qaBottomRef} />
+                                                </div>
+                                            )}
 
+                                            {usageLimitHit && (
+                                                <div className="flex items-start gap-3 p-3 rounded-xl bg-[var(--color-trust-mid)]/8 border border-[var(--color-trust-mid)]/20 mb-3">
+                                                    <AlertTriangle className="w-4 h-4 text-[var(--color-trust-mid)] shrink-0 mt-0.5" />
+                                                    <div>
+                                                        <p className="text-sm font-medium">{t('article.usageLimitReached')}</p>
+                                                        <p className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('article.upgradeForMore')}</p>
+                                                        {isAnon ? (
+                                                            <Link to="/login" state={{ mode: 'register' }} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1 block">{t('guestTrial.signUpFree')}</Link>
+                                                        ) : (
+                                                            <button onClick={() => navigate('/pricing?reason=qa_limit')} className="text-xs text-[var(--color-ai-accent)] hover:underline font-medium mt-1">{t('article.viewPricing')}</button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {!usageLimitHit && (
                                                 <form onSubmit={e => { e.preventDefault(); handleAskQuestion() }} className="relative">
                                                     <div className="flex gap-2 items-end bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-xl focus-within:border-[var(--color-ai-accent)] focus-within:ring-2 focus-within:ring-[var(--color-ai-accent)]/15 transition-all">
                                                         <input type="text" value={qaInput} onChange={e => setQaInput(e.target.value)}
                                                             placeholder={t('article.askPlaceholder')} maxLength={500}
                                                             className="flex-1 px-4 py-3 text-sm bg-transparent text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
-                                                            disabled={qaLoading || usageLimitHit}
+                                                            disabled={qaLoading}
                                                             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAskQuestion() } }} />
                                                         <div className="flex items-center gap-1 pr-2 pb-2">
                                                             {qaInput.length > 400 && (
                                                                 <span className={`text-[10px] ${qaInput.length >= 500 ? 'text-[var(--color-trust-low)]' : 'text-[var(--color-text-tertiary)]'}`}>{qaInput.length}/500</span>
                                                             )}
-                                                            <button type="submit" disabled={qaLoading || !qaInput.trim() || usageLimitHit}
+                                                            <button type="submit" disabled={qaLoading || !qaInput.trim()}
                                                                 className="p-2 rounded-lg bg-[var(--color-ai-accent)] text-white disabled:opacity-40 hover:bg-[var(--color-ai-accent)]/90 transition-colors">
                                                                 {qaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                                                             </button>
                                                         </div>
                                                     </div>
                                                 </form>
-                                            </div>
-                                        )}
+                                            )}
+
+                                            {/* Sign-up nudge for guests after first Q&A */}
+                                            {isAnon && qaMessages.length > 0 && (
+                                                <p className="mt-2 text-[11px] text-center text-[var(--color-text-tertiary)]">
+                                                    {t('guestTrial.alreadyHave')}{' '}
+                                                    <Link to="/login" className="text-[var(--color-ai-accent)] hover:underline">{t('nav.signin')}</Link>
+                                                    {' · '}
+                                                    <Link to="/login" state={{ mode: 'register' }} className="text-[var(--color-ai-accent)] hover:underline">{t('guestTrial.signUpFree')}</Link>
+                                                </p>
+                                            )}
+                                        </div>
 
                                         {/* ── Related Articles ── */}
                                         {relatedArticles.length > 0 && (
