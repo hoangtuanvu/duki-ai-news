@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { verifyEmail } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
@@ -10,11 +10,15 @@ export default function VerifyEmailPage() {
     const [searchParams] = useSearchParams()
     const token = searchParams.get('token') ?? ''
     const navigate = useNavigate()
+    const hasRequestedRef = useRef(false)
 
     const [status, setStatus] = useState<'pending' | 'success' | 'error'>('pending')
     const [message, setMessage] = useState('')
 
     useEffect(() => {
+        if (hasRequestedRef.current) return
+        hasRequestedRef.current = true
+
         if (!token) {
             setStatus('error')
             setMessage(t('verifyEmail.missingToken', 'No verification token found. Please check the link in your email.'))
@@ -36,7 +40,7 @@ export default function VerifyEmailPage() {
                 const detail = err?.message || t('verifyEmail.errorGeneric', 'Verification failed. The link may have expired.')
                 setMessage(detail)
             })
-    }, [token, t, navigate])
+    }, [token])
 
     return (
         <div className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-4">
