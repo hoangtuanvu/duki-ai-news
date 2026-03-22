@@ -1,4 +1,5 @@
 import secrets
+import asyncio
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -359,10 +360,19 @@ async def google_auth_url(redirect_uri: str = Query(None)):
 @router.api_route("/verify-email", methods=["GET", "POST"])
 async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_db)):
     """Verify user email with the token sent via email, then auto-login."""
-    result = await db.execute(
-        select(User).where(User.email_verification_token == token)
-    )
-    user = result.scalar_one_or_none()
+    normalized_token = (token or "").strip()
+    user = None
+    # Registration can still be committing when users click immediately from email.
+    # Retry briefly to avoid false "Invalid verification token" responses.
+    for _ in range(4):
+        result = await db.execute(
+            select(User).where(User.email_verification_token == normalized_token)
+        )
+        user = result.scalar_one_or_none()
+        if user:
+            break
+        await asyncio.sleep(0.25)
+
     if not user:
         raise HTTPException(status_code=400, detail="Invalid verification token")
 

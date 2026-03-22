@@ -90,6 +90,51 @@ class TestAuthLocalRegistration:
         assert exc.value.status_code == 503
         assert "Email delivery is currently unavailable" in str(exc.value.detail)
 
+    @pytest.mark.asyncio
+    async def test_verify_email_retries_for_recently_committed_token(self, monkeypatch):
+        from app.api.auth import verify_email
+
+        user = _make_user()
+        user.email_verified = False
+        user.email_verification_token = "verify-token-123"
+        user.email_verification_expires = None
+
+        db = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[_ScalarResult(None), _ScalarResult(None), _ScalarResult(user)]
+        )
+        db.flush = AsyncMock()
+
+        monkeypatch.setattr("app.api.auth.settings.GMAIL_REFRESH_TOKEN", "")
+        monkeypatch.setattr("app.api.auth.settings.SMTP_HOST", "")
+
+        result = await verify_email(token="verify-token-123", db=db)
+
+        assert result["message"] == "Email verified successfully"
+        assert result["user"]["email_verified"] is True
+        assert db.execute.await_count == 3
+
+    @pytest.mark.asyncio
+    async def test_verify_email_accepts_token_with_surrounding_spaces(self, monkeypatch):
+        from app.api.auth import verify_email
+
+        user = _make_user()
+        user.email_verified = False
+        user.email_verification_token = "trimmed-token"
+        user.email_verification_expires = None
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(user))
+        db.flush = AsyncMock()
+
+        monkeypatch.setattr("app.api.auth.settings.GMAIL_REFRESH_TOKEN", "")
+        monkeypatch.setattr("app.api.auth.settings.SMTP_HOST", "")
+
+        result = await verify_email(token="  trimmed-token  ", db=db)
+
+        assert result["message"] == "Email verified successfully"
+        assert result["user"]["email_verified"] is True
+
 
 class TestAdminDeleteUser:
     @pytest.mark.asyncio
