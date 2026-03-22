@@ -117,7 +117,7 @@ nano .env
 | `MINIO_ROOT_PASSWORD` | Choose a strong password                              |
 | `OPENAI_API_KEY`      | [platform.openai.com](https://platform.openai.com/)   |
 | `FRONTEND_ORIGINS`    | `https://dukiai-news.com,https://app.dukiai-news.com` |
-| `SMTP_PASSWORD`       | Resend API key — [resend.com](https://resend.com/)    |
+| `SMTP_PASSWORD`       | Gmail App Password (if using SMTP fallback)            |
 
 > **Tip**: After editing, verify no `REPLACE_WITH_` placeholders remain:
 > ```bash

@@ -40,6 +40,39 @@ def _is_gmail_auth_failure(exc: Exception) -> bool:
     )
 
 
+def get_email_transport_diagnostic() -> dict[str, bool | str]:
+    """Return the effective email transport readiness for diagnostics/admin checks."""
+    gmail_token_present = bool((settings.GMAIL_REFRESH_TOKEN or "").strip())
+    gmail_client_id_present = bool((settings.GOOGLE_CLIENT_ID or "").strip())
+    gmail_client_secret_present = bool((settings.GOOGLE_CLIENT_SECRET or "").strip())
+    gmail_oauth_ready = (
+        gmail_token_present and gmail_client_id_present and gmail_client_secret_present
+    )
+    smtp_host_configured = bool((settings.SMTP_HOST or "").strip())
+    smtp_auth_configured = bool(
+        (settings.SMTP_USER or "").strip() and (settings.SMTP_PASSWORD or "").strip()
+    )
+
+    if gmail_oauth_ready and not _GMAIL_DISABLED_FOR_PROCESS:
+        active_transport = "gmail"
+    elif smtp_host_configured:
+        active_transport = "smtp"
+    else:
+        active_transport = "none"
+
+    return {
+        "gmail_token_present": gmail_token_present,
+        "gmail_client_id_present": gmail_client_id_present,
+        "gmail_client_secret_present": gmail_client_secret_present,
+        "gmail_oauth_ready": gmail_oauth_ready,
+        "gmail_disabled_for_process": _GMAIL_DISABLED_FOR_PROCESS,
+        "smtp_host_configured": smtp_host_configured,
+        "smtp_auth_configured": smtp_auth_configured,
+        "transport_configured": active_transport != "none",
+        "active_transport": active_transport,
+    }
+
+
 # -- Localization + shared email shell ----------------------------------------
 
 
@@ -263,7 +296,15 @@ def _send_email(to: str, subject: str, html_content: str) -> None:
     """Dispatch to Gmail API or SMTP based on configuration."""
     global _GMAIL_DISABLED_FOR_PROCESS
 
-    if settings.GMAIL_REFRESH_TOKEN and not _GMAIL_DISABLED_FOR_PROCESS:
+    transport = get_email_transport_diagnostic()
+
+    if transport["gmail_token_present"] and not transport["gmail_oauth_ready"]:
+        logger.warning(
+            "GMAIL_REFRESH_TOKEN is set but GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET are missing; "
+            "skipping Gmail API and using SMTP fallback when available."
+        )
+
+    if transport["gmail_oauth_ready"] and not _GMAIL_DISABLED_FOR_PROCESS:
         try:
             _send_via_gmail_api(to, subject, html_content)
             return
@@ -279,11 +320,11 @@ def _send_email(to: str, subject: str, html_content: str) -> None:
                 )
             else:
                 logger.warning("Gmail API failed (%s); falling back to SMTP", gmail_err)
-    if settings.SMTP_HOST:
+    if transport["smtp_host_configured"]:
         _send_via_smtp(to, subject, html_content)
     else:
         raise RuntimeError(
-            "No email transport configured. Set GMAIL_REFRESH_TOKEN or SMTP_HOST."
+            "No email transport configured. Set Gmail OAuth config (GMAIL_REFRESH_TOKEN + GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET) or SMTP_HOST."
         )
 
 

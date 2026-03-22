@@ -16,7 +16,7 @@ from app.models.seen import UserArticleSeen
 from app.models.user_preference import UserPreference
 from app.config import settings
 from app.schemas.source import SourceCreate, SourceResponse
-from app.services import ingestion_service
+from app.services import ingestion_service, email_service
 import logging
 
 logger = logging.getLogger(__name__)
@@ -576,9 +576,16 @@ async def admin_email_delivery_diagnostic(
     reasons: list[str] = []
     now_utc = datetime.now(timezone.utc)
 
-    transport_configured = bool(settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST)
+    transport = email_service.get_email_transport_diagnostic()
+    transport_configured = bool(transport["transport_configured"])
     if not transport_configured:
         reasons.append("transport_missing")
+    if (
+        transport["gmail_token_present"]
+        and not transport["gmail_oauth_ready"]
+        and not transport["smtp_host_configured"]
+    ):
+        reasons.append("gmail_oauth_missing")
 
     if not (user.email or "").strip():
         reasons.append("missing_email")
@@ -636,6 +643,10 @@ async def admin_email_delivery_diagnostic(
                 "unseen_last_24h": unseen_24h,
                 "email_verified": bool(user.email_verified),
                 "transport_configured": transport_configured,
+                "active_transport": transport["active_transport"],
+                "gmail_token_present": transport["gmail_token_present"],
+                "gmail_oauth_ready": transport["gmail_oauth_ready"],
+                "smtp_host_configured": transport["smtp_host_configured"],
             },
         }
 
@@ -674,6 +685,10 @@ async def admin_email_delivery_diagnostic(
         "context": {
             "email_verified": bool(user.email_verified),
             "transport_configured": transport_configured,
+            "active_transport": transport["active_transport"],
+            "gmail_token_present": transport["gmail_token_present"],
+            "gmail_oauth_ready": transport["gmail_oauth_ready"],
+            "smtp_host_configured": transport["smtp_host_configured"],
         },
     }
 

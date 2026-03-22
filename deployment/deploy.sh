@@ -109,10 +109,11 @@ $COMPOSE pull --ignore-buildable 2>/dev/null || true
 info "Building web frontend..."
 (cd "$SCRIPT_DIR/../web" && npm ci --prefer-offline && npm run build) || error "Web build failed."
 
-info "Building API image..."
-$COMPOSE build --no-cache api
+info "Building backend images (api, celery-worker, celery-beat)..."
+$COMPOSE build --no-cache api celery-worker celery-beat
 
 info "Bringing up all services..."
+$COMPOSE up -d --remove-orphans --force-recreate api celery-worker celery-beat
 $COMPOSE up -d --remove-orphans
 
 info "Running database migrations..."

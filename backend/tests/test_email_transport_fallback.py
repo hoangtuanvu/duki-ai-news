@@ -140,3 +140,27 @@ def test_smtp_retries_alternate_port_on_timeout(monkeypatch):
 
     assert calls["smtp"] == 1
     assert calls["smtp_ssl"] == 1
+
+
+def test_gmail_token_without_oauth_client_uses_smtp(monkeypatch):
+    monkeypatch.setattr(email_service.settings, "GMAIL_REFRESH_TOKEN", "token")
+    monkeypatch.setattr(email_service.settings, "GOOGLE_CLIENT_ID", "")
+    monkeypatch.setattr(email_service.settings, "GOOGLE_CLIENT_SECRET", "")
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(email_service, "_GMAIL_DISABLED_FOR_PROCESS", False)
+
+    calls = {"gmail": 0, "smtp": 0}
+
+    def _fake_gmail(*_args, **_kwargs):
+        calls["gmail"] += 1
+
+    def _fake_smtp(*_args, **_kwargs):
+        calls["smtp"] += 1
+
+    monkeypatch.setattr(email_service, "_send_via_gmail_api", _fake_gmail)
+    monkeypatch.setattr(email_service, "_send_via_smtp", _fake_smtp)
+
+    email_service._send_email("u@example.com", "subject", "<p>x</p>")
+
+    assert calls["gmail"] == 0
+    assert calls["smtp"] == 1
