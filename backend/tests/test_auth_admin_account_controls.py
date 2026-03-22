@@ -111,7 +111,8 @@ class TestAuthLocalRegistration:
         result = await verify_email(token="verify-token-123", db=db)
 
         assert result["message"] == "Email verified successfully"
-        assert result["user"]["email_verified"] is True
+        assert result["email_verified"] is True
+        assert result["already_verified"] is False
         assert db.execute.await_count == 3
 
     @pytest.mark.asyncio
@@ -133,7 +134,38 @@ class TestAuthLocalRegistration:
         result = await verify_email(token="  trimmed-token  ", db=db)
 
         assert result["message"] == "Email verified successfully"
-        assert result["user"]["email_verified"] is True
+        assert result["email_verified"] is True
+        assert result["already_verified"] is False
+
+    @pytest.mark.asyncio
+    async def test_verify_email_is_idempotent_and_keeps_token(self, monkeypatch):
+        from app.api.auth import verify_email
+
+        user = _make_user()
+        user.email_verified = False
+        user.email_verification_token = "scanner-safe-token"
+        user.email_verification_expires = None
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(user))
+        db.flush = AsyncMock()
+
+        monkeypatch.setattr("app.api.auth.settings.GMAIL_REFRESH_TOKEN", "")
+        monkeypatch.setattr("app.api.auth.settings.SMTP_HOST", "")
+
+        first = await verify_email(token="scanner-safe-token", db=db)
+        second = await verify_email(token="scanner-safe-token", db=db)
+
+        assert first["message"] == "Email verified successfully"
+        assert first["email_verified"] is True
+        assert first["already_verified"] is False
+        assert "access_token" not in first
+        assert user.email_verification_token == "scanner-safe-token"
+
+        assert second["message"] == "Email already verified"
+        assert second["email_verified"] is True
+        assert second["already_verified"] is True
+        assert "access_token" not in second
 
 
 class TestAdminDeleteUser:

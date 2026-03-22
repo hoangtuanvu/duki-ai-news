@@ -1,11 +1,62 @@
 """Celery worker for feed ingestion."""
 
+import asyncio
 import logging
 import celery.schedules
 from celery import Celery
+from celery.signals import worker_process_init, worker_process_shutdown
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+_TASK_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def _get_task_loop() -> asyncio.AbstractEventLoop:
+    """Reuse one event loop per worker process.
+
+    Using asyncio.run() per task creates a new loop each time. Async DB pools
+    may then hand out connections created on a different loop, which causes
+    "Future attached to a different loop" and asyncpg interface errors.
+    """
+    global _TASK_LOOP
+
+    if _TASK_LOOP is None or _TASK_LOOP.is_closed():
+        _TASK_LOOP = asyncio.new_event_loop()
+        asyncio.set_event_loop(_TASK_LOOP)
+    return _TASK_LOOP
+
+
+def _run_async(coro):
+    loop = _get_task_loop()
+    return loop.run_until_complete(coro)
+
+
+@worker_process_init.connect
+def _on_worker_process_init(**_kwargs):
+    """Reset inherited DB pool state after Celery prefork."""
+    try:
+        from app.database import engine
+
+        engine.sync_engine.dispose(close=False)
+    except Exception as exc:
+        logger.warning("Worker DB pool reset failed: %s", exc)
+
+    # Ensure this process starts with a fresh, dedicated event loop.
+    global _TASK_LOOP
+    if _TASK_LOOP is not None and not _TASK_LOOP.is_closed():
+        _TASK_LOOP.close()
+    _TASK_LOOP = asyncio.new_event_loop()
+    asyncio.set_event_loop(_TASK_LOOP)
+
+
+@worker_process_shutdown.connect
+def _on_worker_process_shutdown(**_kwargs):
+    global _TASK_LOOP
+    if _TASK_LOOP is not None and not _TASK_LOOP.is_closed():
+        _TASK_LOOP.close()
+    _TASK_LOOP = None
+
 
 celery_app = Celery(
     "duki_news",
@@ -25,9 +76,7 @@ celery_app.conf.update(
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=60)
 def ingest_source_task(self, source_id: str, latest_only: bool = True):
     """Fetch + dedup + store new articles for one source."""
-    import asyncio
-
-    asyncio.run(_ingest_source(source_id, latest_only=latest_only))
+    _run_async(_ingest_source(source_id, latest_only=latest_only))
 
 
 async def _ingest_source(source_id: str, *, latest_only: bool = True):
@@ -81,9 +130,7 @@ async def _ingest_source(source_id: str, *, latest_only: bool = True):
 @celery_app.task
 def ingest_all_sources_task():
     """Ingest all active sources."""
-    import asyncio
-
-    asyncio.run(_ingest_all())
+    _run_async(_ingest_all())
 
 
 async def _ingest_all():
@@ -92,7 +139,7 @@ async def _ingest_all():
     from sqlalchemy import select
 
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(Source).where(Source.is_active == True))
+        result = await db.execute(select(Source).where(Source.is_active.is_(True)))
         sources = result.scalars().all()
 
     for source in sources:
@@ -102,32 +149,29 @@ async def _ingest_all():
 @celery_app.task
 def send_daily_digest_task():
     """Send daily news digest emails to all users with unseen articles."""
-    import asyncio
-
-    asyncio.run(_send_daily_digest())
+    _run_async(_send_daily_digest())
 
 
 async def _send_daily_digest():
-    from datetime import datetime, timedelta, timezone
-    from sqlalchemy import select, desc
+    from datetime import datetime, timezone
+    from sqlalchemy import select
     from app.database import AsyncSessionLocal
     from app.models.user import User
     from app.models.user_preference import UserPreference
-    from app.models.article import Article, ArticleStatus
-    from app.models.source import Source
-    from app.models.seen import UserArticleSeen
     from app.services.email_service import send_news_digest_email
+    from app.services.notification_service import (
+        create_daily_digest,
+        get_daily_digest_articles_for_user,
+    )
 
     now_utc = datetime.now(timezone.utc)
 
     async with AsyncSessionLocal() as db:
         users = (
-            (await db.execute(select(User).where(User.email_verified == True)))
+            (await db.execute(select(User).where(User.email_verified.is_(True))))
             .scalars()
             .all()
         )
-
-        cutoff = now_utc - timedelta(hours=24)
 
         for user in users:
             try:
@@ -156,48 +200,25 @@ async def _send_daily_digest():
                 if now_utc.hour != preferred_hour:
                     logger.debug(
                         "Digest skipped for %s: now=%d UTC, preferred=%d UTC",
-                        user.email, now_utc.hour, preferred_hour,
+                        user.email,
+                        now_utc.hour,
+                        preferred_hour,
                     )
                     continue
 
-                # Get article IDs this user has already seen
-                seen_result = await db.execute(
-                    select(UserArticleSeen.article_id).where(
-                        UserArticleSeen.user_id == user.id
-                    )
+                _locale, articles = await get_daily_digest_articles_for_user(
+                    user.id,
+                    db,
+                    limit=10,
+                    lookback_hours=24,
                 )
-                seen_ids = {row[0] for row in seen_result.all()}
 
-                # Fetch unseen articles from the last 24 hours
-                query = (
-                    select(Article.id, Article.title, Article.trust_score, Source.name)
-                    .join(Source, Article.source_id == Source.id)
-                    .where(
-                        Article.is_deleted == False,
-                        Article.status == ArticleStatus.READY,
-                        Article.ingested_at >= cutoff,
+                if not articles:
+                    logger.debug(
+                        "No unseen articles in last 24h for %s — skipping digest",
+                        user.email,
                     )
-                )
-                if seen_ids:
-                    query = query.where(Article.id.notin_(seen_ids))
-
-                query = query.order_by(desc(Article.trust_score)).limit(10)
-                result = await db.execute(query)
-                rows = result.all()
-
-                if not rows:
-                    logger.debug("No unseen articles in last 24h for %s — skipping digest", user.email)
                     continue
-
-                articles = [
-                    {
-                        "title": title or "Untitled",
-                        "source_name": source_name or "",
-                        "id": str(art_id),
-                        "trust_score": trust_score or 0,
-                    }
-                    for art_id, title, trust_score, source_name in rows
-                ]
 
                 await send_news_digest_email(
                     user.email,
@@ -208,9 +229,6 @@ async def _send_daily_digest():
                 logger.info(
                     "Sent digest email to %s (%d articles)", user.email, len(articles)
                 )
-
-                # Create matching in-app notification
-                from app.services.notification_service import create_daily_digest
 
                 try:
                     created = await create_daily_digest(user.id, db)
@@ -231,9 +249,7 @@ async def _send_daily_digest():
 @celery_app.task
 def check_streak_milestones_task():
     """Check all users for streak milestones and send congratulation emails."""
-    import asyncio
-
-    asyncio.run(_check_streak_milestones())
+    _run_async(_check_streak_milestones())
 
 
 async def _check_streak_milestones():
@@ -302,22 +318,19 @@ async def _check_streak_milestones():
 @celery_app.task
 def send_weekly_report_task():
     """Send weekly reading report to users who have opted in."""
-    import asyncio
-
-    asyncio.run(_send_weekly_report())
+    _run_async(_send_weekly_report())
 
 
 async def _send_weekly_report():
     from datetime import datetime, timedelta, timezone
     from collections import Counter
-    from sqlalchemy import select, desc, func
+    from sqlalchemy import select, func
     from app.database import AsyncSessionLocal
     from app.models.user import User
     from app.models.user_preference import UserPreference
     from app.models.reading_streak import ReadingStreak
     from app.models.seen import UserArticleSeen
     from app.models.article import Article, ArticleStatus
-    from app.models.source import Source
     from app.services.email_service import send_weekly_reading_report_email
 
     now_utc = datetime.now(timezone.utc)
@@ -325,7 +338,7 @@ async def _send_weekly_report():
 
     async with AsyncSessionLocal() as db:
         users = (
-            (await db.execute(select(User).where(User.email_verified == True)))
+            (await db.execute(select(User).where(User.email_verified.is_(True))))
             .scalars()
             .all()
         )
@@ -372,9 +385,6 @@ async def _send_weekly_report():
                 current_streak = streak.current_streak if streak else 0
 
                 # Unseen count
-                seen_ids = {
-                    s.article_id for s in seen_result.scalars() if False
-                }  # reuse session
                 seen_all_result = await db.execute(
                     select(UserArticleSeen.article_id).where(
                         UserArticleSeen.user_id == user.id
@@ -383,7 +393,7 @@ async def _send_weekly_report():
                 seen_all_ids = {row[0] for row in seen_all_result.all()}
                 unseen_result = await db.execute(
                     select(func.count(Article.id)).where(
-                        Article.is_deleted == False,
+                        Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
                         Article.id.notin_(seen_all_ids),
                     )
@@ -408,9 +418,7 @@ async def _send_weekly_report():
 @celery_app.task
 def send_reengagement_emails_task():
     """Send re-engagement emails to users inactive for 2+ days."""
-    import asyncio
-
-    asyncio.run(_send_reengagement_emails())
+    _run_async(_send_reengagement_emails())
 
 
 async def _send_reengagement_emails():
@@ -418,7 +426,6 @@ async def _send_reengagement_emails():
     from sqlalchemy import select, desc, func
     from app.database import AsyncSessionLocal
     from app.models.user import User
-    from app.models.user_preference import UserPreference
     from app.models.seen import UserArticleSeen
     from app.models.article import Article, ArticleStatus
     from app.services.email_service import send_reengagement_email
@@ -429,7 +436,7 @@ async def _send_reengagement_emails():
 
     async with AsyncSessionLocal() as db:
         users = (
-            (await db.execute(select(User).where(User.email_verified == True)))
+            (await db.execute(select(User).where(User.email_verified.is_(True))))
             .scalars()
             .all()
         )
@@ -463,7 +470,7 @@ async def _send_reengagement_emails():
                 seen_ids = {row[0] for row in seen_all_result.all()}
                 unseen_result = await db.execute(
                     select(func.count(Article.id)).where(
-                        Article.is_deleted == False,
+                        Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
                         Article.id.notin_(seen_ids),
                     )
@@ -477,7 +484,7 @@ async def _send_reengagement_emails():
                 top_result = await db.execute(
                     select(Article.title)
                     .where(
-                        Article.is_deleted == False,
+                        Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
                         Article.id.notin_(seen_ids),
                     )
@@ -506,9 +513,7 @@ async def _send_reengagement_emails():
 @celery_app.task
 def refresh_discovery_pool_task():
     """Re-seed the discovery pool and validate feed URLs (runs weekly)."""
-    import asyncio
-
-    asyncio.run(_refresh_discovery_pool())
+    _run_async(_refresh_discovery_pool())
 
 
 async def _refresh_discovery_pool():
@@ -540,7 +545,7 @@ celery_app.conf.beat_schedule = {
     # Runs every hour — only sends to users whose digest_hour matches current UTC hour
     "send-daily-digest": {
         "task": "app.workers.ingestion_worker.send_daily_digest_task",
-        "schedule": celery.schedules.crontab(minute=0),  # every hour on the hour
+        "schedule": celery.schedules.crontab(hour=7, minute=0),  # every hour on the hour
     },
     # Check streak milestones once per day (8am UTC)
     "check-streak-milestones": {

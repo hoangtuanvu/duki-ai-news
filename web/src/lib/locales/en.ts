@@ -653,6 +653,7 @@ export default {
   'notifications.suggestedTopics': 'Suggested Topics',
   'notifications.suggestedTopicsDesc': 'Based on your reading patterns — tap to add to your feed',
   'notifications.dismissSuggestions': 'Dismiss',
+  'notifications.digestArticles': 'Articles in this digest',
   'notifications.type.ai_news_digest': 'AI News Digest',
   'notifications.type.breaking_news': 'Breaking News',
   'notifications.type.usage_warning': 'Usage Warning',

@@ -9,6 +9,10 @@ import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, 
 import AgentModal from './pages/AgentModal'
 // FeedbackWidget moved to ProfilePage
 
+const SUGGESTED_TOPICS_LAST_SHOWN_KEY = 'duki_suggested_topics_last_shown_at'
+const SUGGESTED_TOPICS_REMINDER_INTERVAL_MS = 1000 * 60 * 60 * 24 * 3 // 3 days
+const SUGGESTED_TOPICS_REMINDER_CHANCE = 0.35
+
 function notifTimeAgo(dateStr: string, t: (key: string, options?: any) => string) {
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60000)
@@ -105,18 +109,39 @@ export default function Layout() {
     return () => clearInterval(interval)
   }, [user])
 
+  const shouldShowSuggestedTopicsReminder = () => {
+    const lastShownRaw = localStorage.getItem(SUGGESTED_TOPICS_LAST_SHOWN_KEY)
+    const lastShown = lastShownRaw ? Number(lastShownRaw) : 0
+    const now = Date.now()
+    if (lastShown && now - lastShown < SUGGESTED_TOPICS_REMINDER_INTERVAL_MS) {
+      return false
+    }
+    return Math.random() < SUGGESTED_TOPICS_REMINDER_CHANCE
+  }
+
   const openNotifications = async () => {
     setNotifOpen(!notifOpen)
     if (!notifOpen) {
-      setSuggestionsVisible(true)
+      const showSuggestionReminder = shouldShowSuggestedTopicsReminder()
+      setSuggestionsVisible(showSuggestionReminder)
       setAddedTopics(new Set())
       try {
-        const [data, sugg] = await Promise.all([
-          getNotifications(10, 0),
-          getSuggestedTopics().catch(() => null),
-        ])
+        const requests = [getNotifications(10, 0)] as const
+        const [data] = await Promise.all(requests)
         setNotifications(Array.isArray(data) ? data : [])
-        if (sugg?.suggestions?.length) setSuggestedTopics(sugg.suggestions)
+
+        if (showSuggestionReminder) {
+          const sugg = await getSuggestedTopics().catch(() => null)
+          if (sugg?.suggestions?.length) {
+            setSuggestedTopics(sugg.suggestions)
+            localStorage.setItem(SUGGESTED_TOPICS_LAST_SHOWN_KEY, String(Date.now()))
+          } else {
+            setSuggestionsVisible(false)
+            setSuggestedTopics([])
+          }
+        } else {
+          setSuggestedTopics([])
+        }
       } catch { }
     }
   }
@@ -133,7 +158,10 @@ export default function Layout() {
     } catch { }
   }
 
-  const handleDismissSuggestions = () => setSuggestionsVisible(false)
+  const handleDismissSuggestions = () => {
+    setSuggestionsVisible(false)
+    localStorage.setItem(SUGGESTED_TOPICS_LAST_SHOWN_KEY, String(Date.now()))
+  }
 
   const handleMarkAllRead = async () => {
     try {
@@ -174,12 +202,16 @@ export default function Layout() {
     } catch { }
   }
 
-  const handleNotifAction = (url: string) => {
+  const handleNotifAction = (url: string, options?: { openModal?: boolean }) => {
     setNotifOpen(false)
     setSelectedNotif(null)
     // Internal paths use navigate, external URLs open in new tab
     if (url.startsWith('/')) {
-      navigate(url)
+      if (options?.openModal && url.startsWith('/article/')) {
+        navigate(url, { state: { backgroundLocation: location } })
+      } else {
+        navigate(url)
+      }
     } else {
       window.open(url, '_blank', 'noopener,noreferrer')
     }
@@ -563,23 +595,44 @@ export default function Layout() {
                   </button>
                 </div>
                 <div className="overflow-y-auto p-4 space-y-3 flex-1 min-h-0" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
-                  <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1.5 flex-wrap">
-                    <span className="capitalize font-medium text-[var(--color-text-secondary)]">
-                      {t(`notifications.type.${selectedNotif.type}`, { defaultValue: selectedNotif.type?.replace(/_/g, ' ') })}
-                    </span>
-                    <span>·</span>
-                    <span>{notifTimeAgo(selectedNotif.created_at, t)}</span>
-                  </p>
-                  <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
+                  {selectedNotif.type !== 'ai_news_digest' && (
+                    <>
+                      <p className="text-xs text-[var(--color-text-tertiary)] flex items-center gap-1.5 flex-wrap">
+                        <span className="capitalize font-medium text-[var(--color-text-secondary)]">
+                          {t(`notifications.type.${selectedNotif.type}`, { defaultValue: selectedNotif.type?.replace(/_/g, ' ') })}
+                        </span>
+                        <span>·</span>
+                        <span>{notifTimeAgo(selectedNotif.created_at, t)}</span>
+                      </p>
+                      <p className="text-sm text-[var(--color-text-primary)] whitespace-pre-wrap leading-relaxed">{selectedNotif.body}</p>
+                    </>
+                  )}
+                  {selectedNotif.type === 'ai_news_digest' && Array.isArray(selectedNotif.metadata?.articles) && selectedNotif.metadata.articles.length > 0 && (
+                    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]/40 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)] mb-2">
+                        {t('notifications.digestArticles')}
+                      </p>
+                      <div className="space-y-1.5">
+                        {selectedNotif.metadata.articles.slice(0, 5).map((item: any, idx: number) => (
+                          <button
+                            key={`${item.id || idx}`}
+                            onClick={() => handleNotifAction(item.url || `/article/${item.id}`, { openModal: true })}
+                            className="w-full text-left rounded-lg px-2.5 py-2 hover:bg-[var(--color-surface)] transition-colors"
+                          >
+                            <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2">
+                              {idx + 1}. {item.title}
+                            </p>
+                            {item.source_name && (
+                              <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5 line-clamp-1">
+                                {item.source_name}
+                              </p>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 pt-1 flex-wrap">
-                    {selectedNotif.action_url && (
-                      <button
-                        onClick={() => handleNotifAction(selectedNotif.action_url)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-white bg-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/90 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer"
-                      >
-                        {t('layout.viewDetails')}
-                      </button>
-                    )}
                     <button
                       onClick={() => handleDismissNotif(selectedNotif.id)}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 px-3 py-2 sm:py-1.5 rounded-lg transition-colors cursor-pointer"
@@ -649,8 +702,8 @@ export default function Layout() {
                               onClick={() => !added && handleAddSuggestedTopic(topic)}
                               disabled={added}
                               className={`inline-flex items-center gap-1 !text-[11px] font-medium px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${added
-                                  ? 'border-[var(--color-trust-high)]/30 bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)] cursor-default'
-                                  : 'border-[var(--color-ai-accent)]/25 bg-[var(--color-ai-accent)]/6 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/15'
+                                ? 'border-[var(--color-trust-high)]/30 bg-[var(--color-trust-high)]/8 text-[var(--color-trust-high)] cursor-default'
+                                : 'border-[var(--color-ai-accent)]/25 bg-[var(--color-ai-accent)]/6 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/15'
                                 }`}
                             >
                               {added ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}

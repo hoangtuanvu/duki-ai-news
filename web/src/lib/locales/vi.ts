@@ -653,6 +653,7 @@ export default {
   'notifications.suggestedTopics': 'Chủ đề gợi ý',
   'notifications.suggestedTopicsDesc': 'Dựa trên lịch sử đọc — nhấn để thêm vào bảng tin',
   'notifications.dismissSuggestions': 'Bỏ qua',
+  'notifications.digestArticles': 'Bài viết trong bản tin này',
   'notifications.type.ai_news_digest': 'Bản tin AI',
   'notifications.type.breaking_news': 'Tin nóng',
   'notifications.type.usage_warning': 'Cảnh báo sử dụng',

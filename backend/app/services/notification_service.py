@@ -1,7 +1,10 @@
 """Notification service — automated notification generation for user engagement."""
 
+import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, func, desc
@@ -16,6 +19,151 @@ from app.models.reading_streak import ReadingStreak
 from app.models.user_preference import UserPreference
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_locale(locale: str | None) -> str:
+    raw = (locale or "en").strip().lower()
+    if raw.startswith("vi"):
+        return "vi"
+    return "en"
+
+
+def _text(locale: str, en: str, vi: str) -> str:
+    return vi if locale == "vi" else en
+
+
+_VIETNAMESE_CHAR_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]"
+)
+_VIETNAMESE_WORD_HINTS = {
+    "được",
+    "và",
+    "của",
+    "trong",
+    "cho",
+    "với",
+    "sau",
+    "năm",
+    "thị",
+    "trường",
+    "mức",
+    "giá",
+    "đồng",
+}
+
+
+def _is_probably_vietnamese(text: str | None) -> bool:
+    if not text:
+        return False
+    if _VIETNAMESE_CHAR_RE.search(text):
+        return True
+    lowered = f" {text.lower()} "
+    return any(f" {word} " in lowered for word in _VIETNAMESE_WORD_HINTS)
+
+
+def _article_matches_locale(locale: str, title: str | None, metadata: Any) -> bool:
+    meta_lang = ""
+    if isinstance(metadata, dict):
+        value = metadata.get("language") or metadata.get("lang")
+        if isinstance(value, str):
+            meta_lang = value.strip().lower()
+
+    if meta_lang.startswith("vi"):
+        return locale == "vi"
+    if meta_lang.startswith("en"):
+        return locale == "en"
+
+    is_vi = _is_probably_vietnamese(title)
+    if locale == "vi":
+        return is_vi
+    return not is_vi
+
+
+async def get_daily_digest_articles_for_user(
+    user_id: UUID,
+    db: AsyncSession,
+    *,
+    limit: int = 5,
+    lookback_hours: int = 24,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Return locale + personalized unseen digest articles for a user."""
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    locale = _normalize_locale(user.locale if user else "en")
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
+    seen_result = await db.execute(
+        select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user_id)
+    )
+    seen_ids = {row[0] for row in seen_result.all()}
+
+    pref_result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id == user_id)
+    )
+    user_pref = pref_result.scalar_one_or_none()
+
+    query = (
+        select(
+            Article.id,
+            Article.title,
+            Article.trust_score,
+            Source.name,
+            Article.metadata_,
+        )
+        .join(Source, Article.source_id == Source.id)
+        .where(
+            Article.is_deleted.is_(False),
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= cutoff,
+        )
+    )
+
+    if seen_ids:
+        query = query.where(Article.id.notin_(seen_ids))
+
+    if user_pref and user_pref.preferred_topics and user_pref.personalization_enabled:
+        from sqlalchemy import or_, literal, cast
+        from sqlalchemy.dialects.postgresql import JSONB as JSONB_TYPE
+
+        topic_conditions = [
+            Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB_TYPE))
+            for t in user_pref.preferred_topics
+        ]
+        query = query.where(or_(Article.topics.is_(None), *topic_conditions))
+
+    # Pull a wider candidate set, then apply locale-aware filtering in Python.
+    query = query.order_by(desc(Article.trust_score)).limit(max(limit * 4, 20))
+    result = await db.execute(query)
+    rows = result.all()
+
+    if not rows:
+        return locale, []
+
+    articles = [
+        {
+            "id": str(art_id),
+            "title": title or _text(locale, "Untitled", "Chưa đặt tên"),
+            "source_name": source_name or "",
+            "trust_score": trust_score or 0,
+            "url": f"/article/{art_id}",
+            "metadata": metadata or {},
+        }
+        for art_id, title, trust_score, source_name, metadata in rows
+    ]
+
+    locale_matched = [
+        article
+        for article in articles
+        if _article_matches_locale(
+            locale, article.get("title"), article.get("metadata")
+        )
+    ]
+    chosen = locale_matched if locale_matched else articles
+
+    for item in chosen:
+        if "metadata" in item:
+            del item["metadata"]
+    return locale, chosen[:limit]
 
 
 async def create_welcome_notification(user_id: UUID, db: AsyncSession):
@@ -107,65 +255,55 @@ async def create_daily_digest(user_id: UUID, db: AsyncSession) -> bool:
     if existing.scalar_one_or_none():
         return False
 
-    # Get unseen articles from last 24h, prioritized by trust score
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-    seen_result = await db.execute(
-        select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user_id)
+    locale, articles = await get_daily_digest_articles_for_user(
+        user_id,
+        db,
+        limit=5,
+        lookback_hours=24,
     )
-    seen_ids = {row[0] for row in seen_result.all()}
-
-    # Load user preferences for topic filtering
-    pref_result = await db.execute(
-        select(UserPreference).where(UserPreference.user_id == user_id)
-    )
-    user_pref = pref_result.scalar_one_or_none()
-
-    query = (
-        select(Article.id, Article.title, Article.trust_score, Source.name)
-        .join(Source, Article.source_id == Source.id)
-        .where(
-            Article.is_deleted == False,
-            Article.status == ArticleStatus.READY,
-            Article.ingested_at >= cutoff,
-        )
-    )
-
-    if seen_ids:
-        query = query.where(Article.id.notin_(seen_ids))
-
-    # Apply user's preferred topics if available
-    if user_pref and user_pref.preferred_topics and user_pref.personalization_enabled:
-        from sqlalchemy import or_, literal, cast
-        from sqlalchemy.dialects.postgresql import JSONB as JSONB_TYPE
-
-        topic_conditions = [
-            Article.topics.op("@>")(cast(literal(f'["{t}"]'), JSONB_TYPE))
-            for t in user_pref.preferred_topics
-        ]
-        query = query.where(or_(Article.topics == None, *topic_conditions))
-
-    query = query.order_by(desc(Article.trust_score)).limit(5)
-    result = await db.execute(query)
-    rows = result.all()
-
-    if not rows:
+    if not articles:
         return False
 
-    # Build digest body
     lines = []
-    for i, (art_id, title, score, source_name) in enumerate(rows, 1):
+    for i, article in enumerate(articles, 1):
+        source_name = article.get("source_name")
         source_label = f" ({source_name})" if source_name else ""
-        lines.append(f"{i}. {title or 'Untitled'}{source_label}")
+        lines.append(f"{i}. {article.get('title')}{source_label}")
 
-    body = "Your personalized news digest:\n\n" + "\n".join(lines)
-    body += f"\n\n{len(rows)} unseen article{'s' if len(rows) != 1 else ''} waiting for you."
+    body = _text(
+        locale,
+        "Your personalized news digest:\n\n",
+        "Bản tin dành riêng cho bạn:\n\n",
+    ) + "\n".join(lines)
+    body += _text(
+        locale,
+        f"\n\n{len(articles)} unseen article{'s' if len(articles) != 1 else ''} waiting for you.",
+        f"\n\n{len(articles)} bài viết chưa đọc đang chờ bạn.",
+    )
+
+    payload = {
+        "articles": [
+            {
+                "id": item["id"],
+                "title": item["title"],
+                "source_name": item.get("source_name", ""),
+                "url": item["url"],
+            }
+            for item in articles
+        ]
+    }
 
     notif = Notification(
         user_id=user_id,
         type=NotificationType.AI_NEWS_DIGEST.value,
-        title=f"📰 Your Daily Digest — {len(rows)} stories",
+        title=_text(
+            locale,
+            f"📰 Your Daily Digest — {len(articles)} stories",
+            f"📰 Bản tin AI — {len(articles)} bài viết",
+        ),
         body=body,
-        action_url="/feed",
+        action_url=articles[0]["url"],
+        metadata_=json.dumps(payload, ensure_ascii=False),
     )
     db.add(notif)
     return True
@@ -189,7 +327,7 @@ async def create_breaking_news_alert(
     # Fetch all verified users with their preferences in one pass
     user_result = await db.execute(
         select(User.id, User.email, User.name, User.locale, User.email_verified).where(
-            User.email_verified == True
+            User.email_verified.is_(True)
         )
     )
     user_rows = user_result.all()
@@ -327,7 +465,7 @@ async def create_re_engagement_notification(user_id: UUID, db: AsyncSession) -> 
         select(func.count())
         .select_from(Article)
         .where(
-            Article.is_deleted == False,
+            Article.is_deleted.is_(False),
             Article.status != ArticleStatus.REMOVED,
         )
     )

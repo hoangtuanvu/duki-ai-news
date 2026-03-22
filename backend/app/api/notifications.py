@@ -1,5 +1,6 @@
 """Notifications API — AI news delivery and system messages."""
 
+import json
 from uuid import UUID
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -33,6 +34,14 @@ async def get_notifications(
     result = await db.execute(query)
     notifications = result.scalars().all()
 
+    def _parse_metadata(raw: str | None):
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except Exception:
+            return None
+
     return {
         "notifications": [
             {
@@ -42,6 +51,7 @@ async def get_notifications(
                 "body": n.body,
                 "is_read": n.is_read,
                 "action_url": n.action_url,
+                "metadata": _parse_metadata(n.metadata_),
                 "created_at": n.created_at.isoformat() if n.created_at else None,
             }
             for n in notifications

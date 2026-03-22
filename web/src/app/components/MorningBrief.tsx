@@ -117,14 +117,14 @@ export default function MorningBrief({ articles, onArticleRead }: Props) {
                         <div className="flex items-center gap-3 mt-3">
                             <button
                                 onClick={handleDismiss}
-                                className="text-xs font-medium text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
+                                className="!text-xs font-medium text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
                             >
                                 {t('brief.dismiss')}
                             </button>
                             <span className="text-[var(--color-border)]">·</span>
                             <button
                                 onClick={() => setShowCompleted(false)}
-                                className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline transition-colors"
+                                className="!text-xs font-semibold text-[var(--color-ai-accent)] hover:underline transition-colors"
                             >
                                 {t('brief.continueReading')}
                             </button>

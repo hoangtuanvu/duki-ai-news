@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams, Link, useNavigate } from 'react-router-dom'
 import { verifyEmail } from '../../lib/api'
-import { useAuthStore } from '../../store/authStore'
 import { Newspaper, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,11 +27,9 @@ export default function VerifyEmailPage() {
         verifyEmail(token)
             .then((data: any) => {
                 setStatus('success')
-                setMessage(t('verifyEmail.success', 'Your email has been verified! Taking you to your feed…'))
-                if (data?.user) {
-                    useAuthStore.getState().setUser(data.user)
-                }
-                const target = data?.user?.onboarding_completed ? '/feeds' : '/onboarding'
+                const hasSession = Boolean(data?.access_token && data?.refresh_token)
+                setMessage(t('verifyEmail.success', 'Your email has been verified! You can now sign in.'))
+                const target = hasSession ? (data?.user?.onboarding_completed ? '/feeds' : '/onboarding') : '/login?verified=1'
                 setTimeout(() => navigate(target, { replace: true }), 1500)
             })
             .catch((err: any) => {
@@ -40,7 +37,7 @@ export default function VerifyEmailPage() {
                 const detail = err?.message || t('verifyEmail.errorGeneric', 'Verification failed. The link may have expired.')
                 setMessage(detail)
             })
-    }, [token])
+    }, [navigate, t, token])
 
     return (
         <div className="min-h-screen bg-[var(--color-surface)] flex items-center justify-center px-4">

@@ -1,5 +1,6 @@
 """Tests for notification dismissal/interest filtering, related articles, and suggest-questions."""
 
+import json
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -581,3 +582,110 @@ class TestNotificationDelete:
                 methods[key] = True
 
         assert ("", "DELETE") in methods
+
+
+# ---------------------------------------------------------------------------
+# Test: Daily digest links + locale filtering
+# ---------------------------------------------------------------------------
+
+class TestDailyDigestNotification:
+    """Daily digest should include direct article links and locale-aware selection."""
+
+    @pytest.mark.asyncio
+    async def test_digest_uses_article_link_and_metadata(self):
+        from app.services.notification_service import create_daily_digest
+
+        user_id = uuid.uuid4()
+        vi_article_id = uuid.uuid4()
+        en_article_id = uuid.uuid4()
+
+        existing_result = MagicMock()
+        existing_result.scalar_one_or_none.return_value = None
+
+        user = _make_user(user_id=user_id)
+        user.locale = "vi"
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = user
+
+        seen_result = MagicMock()
+        seen_result.all.return_value = []
+
+        pref_result = MagicMock()
+        pref_result.scalar_one_or_none.return_value = None
+
+        query_result = MagicMock()
+        query_result.all.return_value = [
+            (vi_article_id, "Amazon duoc cho la dang phat trien smartphone moi", 0.91, "Dantri News", {"language": "vi"}),
+            (en_article_id, "Are AI tokens the new signing bonus?", 0.89, "TechCrunch", {"language": "en"}),
+        ]
+
+        db = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                existing_result,
+                user_result,
+                seen_result,
+                pref_result,
+                query_result,
+            ]
+        )
+        db.add = MagicMock()
+
+        created = await create_daily_digest(user_id, db)
+        assert created is True
+        db.add.assert_called_once()
+
+        notif = db.add.call_args[0][0]
+        assert notif.action_url == f"/article/{vi_article_id}"
+        assert "Bản tin" in notif.title
+
+        payload = json.loads(notif.metadata_)
+        assert isinstance(payload.get("articles"), list)
+        assert len(payload["articles"]) == 1
+        assert payload["articles"][0]["id"] == str(vi_article_id)
+
+    @pytest.mark.asyncio
+    async def test_digest_falls_back_when_locale_match_missing(self):
+        from app.services.notification_service import create_daily_digest
+
+        user_id = uuid.uuid4()
+        article_id = uuid.uuid4()
+
+        existing_result = MagicMock()
+        existing_result.scalar_one_or_none.return_value = None
+
+        user = _make_user(user_id=user_id)
+        user.locale = "vi"
+        user_result = MagicMock()
+        user_result.scalar_one_or_none.return_value = user
+
+        seen_result = MagicMock()
+        seen_result.all.return_value = []
+
+        pref_result = MagicMock()
+        pref_result.scalar_one_or_none.return_value = None
+
+        query_result = MagicMock()
+        query_result.all.return_value = [
+            (article_id, "OpenAI cuts enterprise API pricing by 40%", 0.94, "Reuters", {"language": "en"}),
+        ]
+
+        db = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                existing_result,
+                user_result,
+                seen_result,
+                pref_result,
+                query_result,
+            ]
+        )
+        db.add = MagicMock()
+
+        created = await create_daily_digest(user_id, db)
+        assert created is True
+        notif = db.add.call_args[0][0]
+
+        payload = json.loads(notif.metadata_)
+        assert len(payload["articles"]) == 1
+        assert payload["articles"][0]["id"] == str(article_id)
