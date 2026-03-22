@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     # App
     APP_NAME: str = "Duki AI News"
+    ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
     # Database

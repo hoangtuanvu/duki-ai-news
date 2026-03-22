@@ -615,13 +615,10 @@ async def admin_email_delivery_diagnostic(
         )
         seen_ids = {row[0] for row in seen_result.all()}
 
-        unseen_query = (
-            select(func.count(Article.id))
-            .where(
-                Article.is_deleted == False,
-                Article.status == ArticleStatus.READY,
-                Article.ingested_at >= cutoff,
-            )
+        unseen_query = select(func.count(Article.id)).where(
+            Article.is_deleted == False,
+            Article.status == ArticleStatus.READY,
+            Article.ingested_at >= cutoff,
         )
         if seen_ids:
             unseen_query = unseen_query.where(Article.id.notin_(seen_ids))
@@ -669,9 +666,7 @@ async def admin_email_delivery_diagnostic(
             reasons.append("streak_alerts_disabled")
 
     if email_type == "weekly_report":
-        weekly_enabled = (
-            pref.email_weekly_report_enabled if pref else False
-        )
+        weekly_enabled = pref.email_weekly_report_enabled if pref else False
         if not weekly_enabled:
             reasons.append("weekly_report_disabled")
 

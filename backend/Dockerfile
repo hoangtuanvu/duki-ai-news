@@ -17,6 +17,9 @@ FROM python:3.11-slim AS runtime
 
 WORKDIR /app
 
+ENV XDG_CACHE_HOME=/tmp/.cache
+ENV TLDEXTRACT_CACHE=/tmp/.cache/python-tldextract
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     curl \
@@ -27,6 +30,7 @@ COPY . .
 
 RUN addgroup --system app && adduser --system --ingroup app app
 RUN chown -R app:app /app
+RUN mkdir -p /tmp/.cache/python-tldextract && chown -R app:app /tmp/.cache
 USER app
 
 EXPOSE 8000

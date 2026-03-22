@@ -22,6 +22,12 @@ source "$SCRIPT_DIR/.env"
 [[ -z "${SECRET_KEY:-}" ]]       && error "SECRET_KEY is not set in .env"
 [[ -z "${POSTGRES_PASSWORD:-}" ]] && error "POSTGRES_PASSWORD is not set in .env"
 
+if [[ -z "${FRONTEND_URL:-}" ]]; then
+    warn "FRONTEND_URL is not set. Backend will default to localhost links in emails. Set FRONTEND_URL=https://dukiai-news.com"
+elif [[ "${FRONTEND_URL}" == *"localhost"* ]]; then
+    warn "FRONTEND_URL is set to localhost (${FRONTEND_URL}). Verification emails will point to localhost."
+fi
+
 command -v docker >/dev/null 2>&1 || error "Docker is not installed."
 docker compose version >/dev/null 2>&1 || error "Docker Compose plugin v2 is not installed."
 

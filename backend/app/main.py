@@ -177,6 +177,13 @@ async def _seed_default_sources():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Create database tables on startup, seed sources, start auto-fetch."""
+    if settings.ENVIRONMENT.lower() == "production" and "localhost" in settings.FRONTEND_URL:
+        logger.warning(
+            "FRONTEND_URL is set to %s in production; email verification links will point to localhost. "
+            "Set FRONTEND_URL to your public web domain (for example: https://dukiai-news.com).",
+            settings.FRONTEND_URL,
+        )
+
     await init_db()
     await _seed_default_sources()
     await _seed_discovery_pool()

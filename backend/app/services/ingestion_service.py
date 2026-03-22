@@ -233,6 +233,23 @@ async def _semantic_duplicate(
         return False
 
 
+async def _acquire_source_ingest_lock(source_id: UUID, db: AsyncSession) -> bool:
+    """Acquire a transaction-scoped advisory lock for a source ingestion run.
+
+    Returns False when another process/session is already ingesting the same source.
+    """
+    try:
+        result = await db.execute(
+            text("SELECT pg_try_advisory_xact_lock(hashtext(:ns), hashtext(:sid))"),
+            {"ns": "duki_ingest_source", "sid": str(source_id)},
+        )
+        return bool(result.scalar())
+    except Exception as e:
+        # Keep ingestion functional even if advisory lock acquisition fails unexpectedly.
+        logger.warning("Failed to acquire source ingest advisory lock: %s", e)
+        return True
+
+
 # ---------------------------------------------------------------------------
 # Main ingestion pipeline (Scrapy-based)
 # ---------------------------------------------------------------------------
@@ -278,6 +295,15 @@ async def ingest_source(
                 min_wait_hours,
             )
             return []
+
+    locked = await _acquire_source_ingest_lock(source.id, db)
+    if not locked:
+        logger.info(
+            "Skipping source %s because another ingestion transaction is in progress",
+            source.id,
+        )
+        return []
+
     since_ts: str | None = None
     if latest_only and source.last_fetched_at:
         since_ts = source.last_fetched_at.isoformat()
@@ -392,10 +418,12 @@ async def ingest_source(
         if pub_str:
             try:
                 from email.utils import parsedate_to_datetime
+
                 published_at = parsedate_to_datetime(pub_str)
             except Exception:
                 try:
                     from datetime import datetime as _dt
+
                     published_at = _dt.fromisoformat(pub_str)
                 except Exception:
                     pass
