@@ -107,7 +107,8 @@ export default function FeedPage() {
   const location = useLocation()
   const user = useAuthStore((s) => s.user)
   const isAnon = !user
-  const defaultSortBy: 'date' | 'trust' | 'relevance' = isAnon ? 'date' : 'relevance'
+  const defaultSortBy: 'date' | 'trust' = 'date'
+  const normalizeSortBy = (value: string | undefined): 'date' | 'trust' => (value === 'trust' ? 'trust' : 'date')
 
   // Local prefs for anonymous users
   const localSelectedTopics = useLocalPrefsStore((s) => s.selectedTopics)
@@ -119,7 +120,6 @@ export default function FeedPage() {
   const isSourceHidden = useLocalPrefsStore((s) => s.isSourceHidden)
   const boostTopic = useLocalPrefsStore((s) => s.boostTopic)
   const reduceTopic = useLocalPrefsStore((s) => s.reduceTopic)
-  const articleRelevanceScore = useLocalPrefsStore((s) => s.articleRelevanceScore)
   const localSortPref = useLocalPrefsStore((s) => s.sortPreference)
   const setLocalSortPref = useLocalPrefsStore((s) => s.setSortPreference)
   const toggleLocalBookmark = useLocalPrefsStore((s) => s.toggleLocalBookmark)
@@ -151,8 +151,8 @@ export default function FeedPage() {
   })
 
   // Sort & filter (use persisted prefs for anon)
-  const [sortBy, setSortBy] = useState<'date' | 'trust' | 'relevance'>(() =>
-    isAnon ? (localSortPref.sortBy as 'date' | 'trust' | 'relevance') : 'relevance'
+  const [sortBy, setSortBy] = useState<'date' | 'trust'>(() =>
+    isAnon ? normalizeSortBy(localSortPref.sortBy) : 'date'
   )
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>(() =>
     isAnon ? (localSortPref.sortOrder as 'desc' | 'asc') : 'desc'
@@ -330,20 +330,9 @@ export default function FeedPage() {
       const PAGE_SIZE = 20
       if (isAnon) {
         // Public API — no auth required
-        // Backend only supports sort_by=date|trust; map 'relevance' to 'date' and re-rank client-side
-        const apiSortBy = sortBy === 'relevance' ? 'date' : sortBy
-        const data = await getPublicArticles(PAGE_SIZE, 0, selectedTopic || undefined, apiSortBy, sortOrder, filterSource || undefined)
+        const data = await getPublicArticles(PAGE_SIZE, 0, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
         // Filter out locally dismissed articles and hidden sources
-        let filtered = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
-        // Apply client-side topic affinity re-ranking for 'date' (no topic) and 'relevance' sort
-        if ((sortBy === 'date' && !selectedTopic) || sortBy === 'relevance') {
-          filtered = [...filtered].sort((a, b) => {
-            const scoreA = articleRelevanceScore(a.topics || [])
-            const scoreB = articleRelevanceScore(b.topics || [])
-            if (scoreA !== scoreB) return scoreB - scoreA
-            return new Date(b.published_at || 0).getTime() - new Date(a.published_at || 0).getTime()
-          })
-        }
+        const filtered = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
         setArticles(filtered)
         setTotalUnseen(data.total_unseen ?? filtered.length)
         setNextOffset(data.next_offset ?? filtered.length)
@@ -362,7 +351,7 @@ export default function FeedPage() {
     } finally {
       setLoading(false)
     }
-  }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed, isSourceHidden, articleRelevanceScore])
+  }, [sortBy, sortOrder, filterSource, isAnon, selectedTopic, isArticleDismissed, isSourceHidden])
 
   useEffect(() => { loadArticles() }, [loadArticles])
 
@@ -382,18 +371,8 @@ export default function FeedPage() {
     try {
       const PAGE_SIZE = 20
       if (isAnon) {
-        // Backend only supports sort_by=date|trust; map 'relevance' to 'date' and re-rank client-side
-        const apiSortBy = sortBy === 'relevance' ? 'date' : sortBy
-        const data = await getPublicArticles(PAGE_SIZE, nextOffset, selectedTopic || undefined, apiSortBy, sortOrder, filterSource || undefined)
-        let newArticles = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
-        if (sortBy === 'relevance') {
-          newArticles = [...newArticles].sort((a, b) => {
-            const scoreA = articleRelevanceScore(a.topics || [])
-            const scoreB = articleRelevanceScore(b.topics || [])
-            if (scoreA !== scoreB) return scoreB - scoreA
-            return new Date(b.published_at || 0).getTime() - new Date(a.published_at || 0).getTime()
-          })
-        }
+        const data = await getPublicArticles(PAGE_SIZE, nextOffset, selectedTopic || undefined, sortBy, sortOrder, filterSource || undefined)
+        const newArticles = data.articles.filter((a: Article) => !isArticleDismissed(a.id) && !isSourceHidden(a.source_id))
         setArticles((prev) => {
           const existingIds = new Set(prev.map((a) => a.id))
           return [...prev, ...newArticles.filter((a: Article) => !existingIds.has(a.id))]
@@ -414,7 +393,7 @@ export default function FeedPage() {
     } finally {
       setLoadingMore(false)
     }
-  }, [loadingMore, hasMore, searchResults, isAnon, nextOffset, selectedTopic, sortBy, sortOrder, filterSource, isArticleDismissed, articleRelevanceScore])
+  }, [loadingMore, hasMore, searchResults, isAnon, nextOffset, selectedTopic, sortBy, sortOrder, filterSource, isArticleDismissed, isSourceHidden])
 
   // Poll for new articles every 30 seconds (auth only)
   useEffect(() => {
@@ -562,7 +541,7 @@ export default function FeedPage() {
     try {
       await updatePreferences({ preferred_topics: Array.from(next) })
       showFeedbackToast(t('feed.topicFollowed', { topic }), 'success')
-      setSortBy('relevance')
+      setSortBy('date')
     } catch {
       setFollowedTopics(followedTopics)
     }
@@ -619,6 +598,15 @@ export default function FeedPage() {
 
   const [filterMultiAngle, setFilterMultiAngle] = useState(false)
   const [filterHighTrust, setFilterHighTrust] = useState(false)
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const [reviewMode, setReviewMode] = useState<'all' | 'focused'>(() => {
+    const saved = localStorage.getItem('duki_feed_review_mode')
+    return saved === 'focused' ? 'focused' : 'all'
+  })
+  const [freshnessHours, setFreshnessHours] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('duki_feed_freshness_hours') || '0')
+    return [0, 24, 72].includes(saved) ? saved : 0
+  })
 
   // Multi-angle analysis for selected topic
   const [angleArticle, setAngleArticle] = useState<Article | null>(null)
@@ -761,14 +749,87 @@ export default function FeedPage() {
     setAnalysisPanelOpen(false)
   }, [selectedTopic]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    localStorage.setItem('duki_feed_review_mode', reviewMode)
+  }, [reviewMode])
+
+  useEffect(() => {
+    localStorage.setItem('duki_feed_freshness_hours', String(freshnessHours))
+  }, [freshnessHours])
+
+  const isFreshWithinHours = (article: Article, hours: number) => {
+    if (hours <= 0) return true
+    const stamp = article.published_at || article.ingested_at
+    if (!stamp) return true
+    const threshold = Date.now() - (hours * 60 * 60 * 1000)
+    return new Date(stamp).getTime() >= threshold
+  }
+
+  const matchesFocusedReview = (article: Article) => {
+    if (reviewMode !== 'focused') return true
+    const topicSet = isAnon ? new Set(localSelectedTopics) : followedTopics
+    const hasFocusedTopic = topicSet.size > 0 && (article.topics || []).some((topic) => topicSet.has(topic))
+    const hasFocusedSource = !isAnon && followedSources.has(article.source_id)
+    // Avoid surprising empty feeds when users have no followed entities yet.
+    if (!hasFocusedTopic && !hasFocusedSource && topicSet.size === 0 && (isAnon || followedSources.size === 0)) return true
+    return hasFocusedTopic || hasFocusedSource
+  }
+
+  const matchesReviewFilters = (article: Article) => {
+    if (filterMultiAngle && article.angles_available.length === 0) return false
+    if (filterHighTrust && (article.trust_score == null || article.trust_score < 0.8)) return false
+    if (!matchesFocusedReview(article)) return false
+    return true
+  }
+
+  const archiveOlderArticles = async () => {
+    const ageWindow = freshnessHours > 0 ? freshnessHours : 72
+    const staleIds = (searchResults ?? articles)
+      .filter((article) => matchesReviewFilters(article) && !isFreshWithinHours(article, ageWindow))
+      .map((article) => article.id)
+
+    if (staleIds.length === 0) {
+      showFeedbackToast(t('feed.archiveNoOld'), 'info')
+      return
+    }
+
+    setArticles((prev) => prev.filter((a) => !staleIds.includes(a.id)))
+    setSearchResults((prev) => prev ? prev.filter((a) => !staleIds.includes(a.id)) : prev)
+    setTotalUnseen((prev) => Math.max(0, prev - staleIds.length))
+
+    if (isAnon) {
+      staleIds.forEach((id) => localDismissArticle(id))
+      showFeedbackToast(t('feed.archiveDone', { count: staleIds.length }), 'success')
+      return
+    }
+
+    try {
+      await bulkMarkSeen(staleIds)
+      showFeedbackToast(t('feed.archiveDone', { count: staleIds.length }), 'success')
+    } catch {
+      loadArticles()
+      showFeedbackToast(t('common.error'), 'warn')
+    }
+  }
+
   const displayArticles = (searchResults ?? articles).filter((a) => {
-    if (filterMultiAngle && a.angles_available.length === 0) return false
-    if (filterHighTrust && (a.trust_score == null || a.trust_score < 0.8)) return false
+    if (!matchesReviewFilters(a)) return false
+    if (!isFreshWithinHours(a, freshnessHours)) return false
     return true
   })
 
   const hasLocalVisibilityFilters = localDismissedCount > 0 || localHiddenSourcesCount > 0
   const shouldSuggestLocalReset = isAnon && !loading && !searchResults && selectedTopic === null && displayArticles.length <= 2 && hasLocalVisibilityFilters
+  const activeFilterCount = [
+    Boolean(filterSource),
+    filterMultiAngle,
+    filterHighTrust,
+    reviewMode !== 'all',
+    freshnessHours !== 0,
+    sortBy !== defaultSortBy,
+    sortOrder !== 'desc',
+  ].filter(Boolean).length
+  const hasActiveFilters = activeFilterCount > 0
 
   return (
     <>
@@ -904,11 +965,10 @@ export default function FeedPage() {
                       onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic.name) }}
                       title={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
                       aria-label={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
-                      className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-all ${
-                        isFollowed
+                      className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-all ${isFollowed
                           ? 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10'
                           : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/10'
-                      }`}
+                        }`}
                     >
                       {isFollowed ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
                     </button>
@@ -1064,28 +1124,28 @@ export default function FeedPage() {
                     </div>
                     <div className="flex items-center gap-1">
                       <button
-                          onClick={handleShareAnalysis}
-                          disabled={!angleSummary || angleSummaryStreaming}
-                          title={t('feed.shareAnalysis')}
-                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => angleArticle && loadAngleSummary(angleArticle.id, selectedAngle, true)}
-                          disabled={angleSummaryStreaming}
-                          title={t('feed.reanalyze')}
-                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${angleSummaryStreaming ? 'animate-spin' : ''}`} />
-                        </button>
-                        <button
-                          onClick={() => { setAngleArticle(null); setAngleSummary(''); setAnalysisPanelOpen(false); }}
-                          className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                        onClick={handleShareAnalysis}
+                        disabled={!angleSummary || angleSummaryStreaming}
+                        title={t('feed.shareAnalysis')}
+                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => angleArticle && loadAngleSummary(angleArticle.id, selectedAngle, true)}
+                        disabled={angleSummaryStreaming}
+                        title={t('feed.reanalyze')}
+                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-colors disabled:opacity-40"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${angleSummaryStreaming ? 'animate-spin' : ''}`} />
+                      </button>
+                      <button
+                        onClick={() => { setAngleArticle(null); setAngleSummary(''); setAnalysisPanelOpen(false); }}
+                        className="p-1 rounded-md hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* Article header */}
@@ -1582,84 +1642,175 @@ export default function FeedPage() {
                   </button>
                 )}
               </div>
-              {/* Filter chips row */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {/* Sort chips — click active to toggle direction */}
-                {(['date', 'trust', 'relevance'] as const).map((key) => {
-                  const labels: Record<string, string> = { date: t('feed.sortDate'), trust: t('feed.sortTrust'), relevance: t('feed.sortRelevance') }
-                  const tooltips: Record<string, string | undefined> = { trust: t('feed.trustTooltip') }
-                  const isActive = sortBy === key
-                  return (
+              {/* Progressive filter panel */}
+              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)]/50 p-2.5 sm:p-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] uppercase tracking-wide font-semibold text-[var(--color-text-tertiary)]">{t('feed.quickSort')}</span>
+                    {(['date', 'trust'] as const).map((key) => {
+                      const labels: Record<string, string> = { date: t('feed.sortDate'), trust: t('feed.sortTrust') }
+                      const tooltips: Record<string, string | undefined> = { trust: t('feed.trustTooltip') }
+                      const isActive = sortBy === key
+                      return (
+                        <button
+                          key={key}
+                          title={tooltips[key]}
+                          onClick={() => {
+                            if (isActive) {
+                              const v = sortOrder === 'desc' ? 'asc' : 'desc'
+                              setSortOrder(v)
+                              if (isAnon) setLocalSortPref(key, v)
+                            } else {
+                              setSortBy(key)
+                              if (isAnon) setLocalSortPref(key, sortOrder)
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 !text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-all ${isActive
+                            ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
+                            : 'bg-transparent border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
+                            }`}
+                        >
+                          {isActive && <span className="font-bold">{sortOrder === 'desc' ? '↓' : '↑'}</span>}
+                          {labels[key]}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
-                      key={key}
-                      title={tooltips[key]}
-                      onClick={() => {
-                        if (isActive) {
-                          const v = sortOrder === 'desc' ? 'asc' : 'desc'
-                          setSortOrder(v)
-                          if (isAnon) setLocalSortPref(key, v)
-                        } else {
-                          setSortBy(key)
-                          if (isAnon) setLocalSortPref(key, sortOrder)
-                        }
-                      }}
-                      className={`inline-flex items-center gap-1 !text-xs px-2.5 py-1 rounded-lg border font-medium transition-all ${isActive
+                      onClick={() => setShowAdvancedFilters((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 !text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-all ${showAdvancedFilters || hasActiveFilters
                         ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
                         : 'bg-transparent border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]'
                         }`}
                     >
-                      {isActive && <span className="font-bold">{sortOrder === 'desc' ? '↓' : '↑'}</span>}
-                      {labels[key]}
+                      <Settings2 className="w-3.5 h-3.5" />
+                      {t('feed.advancedFilters')}
+                      {hasActiveFilters && (
+                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-[var(--color-ai-accent)] text-white">
+                          {activeFilterCount}
+                        </span>
+                      )}
+                      {showAdvancedFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
-                  )
-                })}
 
-                {!isAnon && (
-                  <Link
-                    to="/preferences"
-                    className="inline-flex items-center gap-1 !text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--color-ai-accent)]/20 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
-                  >
-                    <Settings2 className="w-3 h-3" />
-                    {t('feed.editInterests')}
-                  </Link>
-                )}
+                    {!isAnon && (
+                      <Link
+                        to="/preferences"
+                        className="inline-flex items-center gap-1 !text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/20 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
+                      >
+                        <Star className="w-3 h-3" />
+                        {t('feed.editInterests')}
+                      </Link>
+                    )}
 
-                {/* Separator */}
-                {sources.length > 0 && <div className="w-px h-3.5 bg-[var(--color-border)]/80 mx-0.5 shrink-0" />}
-
-                {/* Source filter */}
-                {sources.length > 0 && (
-                  <div className="relative shrink-0">
-                    <select
-                      value={filterSource}
-                      onChange={(e) => setFilterSource(e.target.value)}
-                      className={`!text-xs pl-2.5 pr-6 py-1 rounded-lg border appearance-none cursor-pointer transition-all ${filterSource
-                        ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
-                        : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface-card)] hover:text-[var(--color-text-secondary)]'
-                        }`}
-                    >
-                      <option value="">{t('feed.filterSource')}</option>
-                      {sources.map((s) => <option key={s.id} value={s.id}>{s.name || s.url}</option>)}
-                    </select>
-                    <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-[var(--color-text-tertiary)]" />
+                    {hasActiveFilters && (
+                      <button
+                        onClick={() => {
+                          setFilterSource('')
+                          setFilterMultiAngle(false)
+                          setFilterHighTrust(false)
+                          setReviewMode('all')
+                          setFreshnessHours(0)
+                          setSortBy(defaultSortBy)
+                          setSortOrder('desc')
+                          if (isAnon) setLocalSortPref('date', 'desc')
+                        }}
+                        className="shrink-0 !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
+                      >
+                        {t('feed.clearFilters')}
+                      </button>
+                    )}
                   </div>
-                )}
+                </div>
 
-                {/* Clear all — visible when any non-default filter is active */}
-                {(filterSource || filterMultiAngle || filterHighTrust || sortBy !== defaultSortBy || sortOrder !== 'desc') && (
-                  <button
-                    onClick={() => {
-                      setFilterSource('')
-                      setFilterMultiAngle(false)
-                      setFilterHighTrust(false)
-                      setSortBy(defaultSortBy)
-                      setSortOrder('desc')
-                      if (isAnon) setLocalSortPref('date', 'desc')
-                    }}
-                    className="shrink-0 ml-2 !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
-                  >
-                    {t('feed.clearFilters')}
-                  </button>
+                {showAdvancedFilters && (
+                  <div className="mt-3 pt-3 border-t border-[var(--color-border)]/70 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {sources.length > 0 && (
+                      <div className="relative">
+                        <select
+                          value={filterSource}
+                          onChange={(e) => setFilterSource(e.target.value)}
+                          className={`w-full !text-xs pl-2.5 pr-6 py-2 rounded-lg border appearance-none cursor-pointer transition-all ${filterSource
+                            ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                            : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]'
+                            }`}
+                        >
+                          <option value="">{t('feed.filterSource')}</option>
+                          {sources.map((s) => <option key={s.id} value={s.id}>{s.name || s.url}</option>)}
+                        </select>
+                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-[var(--color-text-tertiary)]" />
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg p-1">
+                      <button
+                        onClick={() => setReviewMode('all')}
+                        className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'all'
+                          ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)]'
+                          : 'text-[var(--color-text-tertiary)]'
+                          }`}
+                      >
+                        {t('feed.reviewModeAll')}
+                      </button>
+                      <button
+                        onClick={() => setReviewMode('focused')}
+                        className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'focused'
+                          ? 'bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
+                          : 'text-[var(--color-text-tertiary)]'
+                          }`}
+                        title={t('feed.smartReviewHint')}
+                      >
+                        {t('feed.reviewModeFocused')}
+                      </button>
+                    </div>
+
+                    <div className="relative">
+                      <select
+                        value={freshnessHours}
+                        onChange={(e) => setFreshnessHours(Number(e.target.value))}
+                        className={`w-full !text-xs pl-2.5 pr-6 py-2 rounded-lg border appearance-none cursor-pointer transition-all ${freshnessHours > 0
+                          ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                          : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]'
+                          }`}
+                        title={t('feed.freshnessWindow')}
+                      >
+                        <option value={0}>{t('feed.freshnessAny')}</option>
+                        <option value={24}>{t('feed.freshness24h')}</option>
+                        <option value={72}>{t('feed.freshness72h')}</option>
+                      </select>
+                      <Clock className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-[var(--color-text-tertiary)]" />
+                    </div>
+
+                    <div className="flex items-center gap-3 px-2.5 py-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={filterMultiAngle}
+                          onChange={(e) => setFilterMultiAngle(e.target.checked)}
+                        />
+                        {t('feed.multiAngleOnly')}
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={filterHighTrust}
+                          onChange={(e) => setFilterHighTrust(e.target.checked)}
+                        />
+                        {t('feed.highTrustOnly')}
+                      </label>
+                    </div>
+
+                    <button
+                      onClick={archiveOlderArticles}
+                      className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 !text-xs px-2.5 py-2 rounded-lg border border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-all"
+                      title={t('feed.archiveOldHint')}
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      {t('feed.archiveOld')}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -1678,6 +1829,19 @@ export default function FeedPage() {
                 <button onClick={dismissPersonalizeNudge} className="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
                   <X className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            )}
+
+            {/* No sources banner — prompt authenticated users to add sources */}
+            {!isAnon && !loading && sources.length === 0 && (
+              <div className="flex items-center gap-3 px-4 py-3 mb-4 rounded-xl bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/20">
+                <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
+                <p className="flex-1 text-xs text-[var(--color-text-secondary)]">
+                  <span className="font-semibold text-[var(--color-text-primary)]">{t('sources.proRecommend')} </span>
+                </p>
+                <Link to="/sources" className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline shrink-0">
+                  {t('sources.proRecommendCta')}
+                </Link>
               </div>
             )}
 
@@ -1704,19 +1868,6 @@ export default function FeedPage() {
                 </div>
               </div>
             )} */}
-
-            {/* No sources banner — prompt authenticated users to add sources */}
-            {!isAnon && !loading && sources.length === 0 && (
-              <div className="flex items-center gap-3 px-4 py-3 mb-4 rounded-xl bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/20">
-                <Sparkles className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
-                <p className="flex-1 text-xs text-[var(--color-text-secondary)]">
-                  <span className="font-semibold text-[var(--color-text-primary)]">{t('sources.proRecommend')} </span>
-                </p>
-                <Link to="/sources" className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline shrink-0">
-                  {t('sources.proRecommendCta')}
-                </Link>
-              </div>
-            )}
 
 
 
