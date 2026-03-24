@@ -788,6 +788,32 @@ export default function SourcesPage() {
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        {(source.is_owner || source.is_subscribed) && (
+                          confirmDelete === source.id ? (
+                            <>
+                              <button
+                                onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
+                                className="inline-flex items-center justify-center px-2.5 py-2 !text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[40px]"
+                              >
+                                {t('sources.confirm')}
+                              </button>
+                              <button
+                                onClick={() => setConfirmDelete(null)}
+                                className="inline-flex items-center justify-center px-2.5 py-2 !text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[40px]"
+                              >
+                                {t('sources.cancel')}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmDelete(source.id)}
+                              className="inline-flex items-center justify-center p-2 !text-[var(--color-text-tertiary)] hover:!text-[var(--color-trust-low)] hover:!bg-red-50 rounded-lg transition-colors min-h-[40px]"
+                              title={source.is_owner ? t('sources.deleteSource') : t('sources.removeSource')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
                       </div>
                     </div>
                   </div>

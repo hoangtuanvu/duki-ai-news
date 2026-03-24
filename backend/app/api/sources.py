@@ -441,7 +441,7 @@ async def delete_source(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Delete a source and cascade-delete all dependent records."""
+    """Delete an owned source; if shared, transfer ownership to another subscriber."""
     from sqlalchemy import delete as sql_delete
     from app.models.article import Article
     from app.models.anchor import Anchor
@@ -458,6 +458,19 @@ async def delete_source(
     source = result.scalar_one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Source not found")
+
+    # If other users are subscribed, keep the source and promote a subscriber.
+    promoted_sub_result = await db.execute(
+        select(UserSourceSubscription)
+        .where(UserSourceSubscription.source_id == source.id)
+        .order_by(UserSourceSubscription.created_at.asc())
+        .limit(1)
+    )
+    promoted_sub = promoted_sub_result.scalar_one_or_none()
+    if promoted_sub:
+        source.user_id = promoted_sub.user_id
+        await db.delete(promoted_sub)
+        return {"status": "deleted"}
 
     # Collect article IDs for this source
     article_ids_result = await db.execute(
