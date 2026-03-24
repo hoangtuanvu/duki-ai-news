@@ -8,6 +8,7 @@ from app.api.deps import get_current_user
 from app.models.user import User
 from app.models.source import Source
 from app.models.subscription import UserSourceSubscription
+from app.models.user_preference import UserPreference
 from app.schemas.source import (
     SourceCreate,
     SourceUpdate,
@@ -20,6 +21,44 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+async def _get_blocked_source_ids(user_id: UUID, db: AsyncSession) -> set[UUID]:
+    result = await db.execute(
+        select(UserPreference.blocked_source_ids).where(
+            UserPreference.user_id == user_id
+        )
+    )
+    blocked = result.scalar_one_or_none()
+    return set(blocked or [])
+
+
+def _to_source_response(
+    source: Source,
+    current_user: User,
+    blocked_source_ids: set[UUID] | None = None,
+    subscribed_ids: set[UUID] | None = None,
+) -> SourceResponse:
+    blocked_ids = blocked_source_ids or set()
+    subs = subscribed_ids or set()
+    effective_active = bool(source.is_active and source.id not in blocked_ids)
+    return SourceResponse(
+        id=str(source.id),
+        url=source.url,
+        feed_url=source.feed_url,
+        name=source.name,
+        health_score=source.health_score,
+        fetch_success_rate=source.fetch_success_rate,
+        last_fetched_at=source.last_fetched_at,
+        error_count=source.error_count,
+        fetch_interval_minutes=source.fetch_interval_minutes,
+        paywall_flag=source.paywall_flag,
+        is_active=effective_active,
+        created_at=source.created_at,
+        is_owner=source.user_id == current_user.id,
+        is_subscribed=source.id in subs,
+        is_system=source.user_id is None,
+    )
 
 
 @router.get("", response_model=List[SourceResponse])
@@ -37,7 +76,7 @@ async def list_sources(
     subscribed_ids = set(row[0] for row in sub_result.all())
 
     conditions = [
-        Source.user_id == None,
+        Source.user_id.is_(None),
         Source.user_id == current_user.id,
     ]
     if subscribed_ids:
@@ -47,22 +86,13 @@ async def list_sources(
         select(Source).where(or_(*conditions)).order_by(Source.created_at.desc())
     )
     sources = result.scalars().all()
+    blocked_source_ids = await _get_blocked_source_ids(current_user.id, db)
     return [
-        SourceResponse(
-            id=str(s.id),
-            url=s.url,
-            feed_url=s.feed_url,
-            name=s.name,
-            health_score=s.health_score,
-            fetch_success_rate=s.fetch_success_rate,
-            last_fetched_at=s.last_fetched_at,
-            error_count=s.error_count,
-            fetch_interval_minutes=s.fetch_interval_minutes,
-            paywall_flag=s.paywall_flag,
-            is_active=s.is_active,
-            created_at=s.created_at,
-            is_owner=s.user_id == current_user.id,
-            is_subscribed=s.id in subscribed_ids,
+        _to_source_response(
+            s,
+            current_user=current_user,
+            blocked_source_ids=blocked_source_ids,
+            subscribed_ids=subscribed_ids,
         )
         for s in sources
     ]
@@ -167,6 +197,9 @@ async def create_source(
             paywall_flag=existing_source.paywall_flag,
             is_active=existing_source.is_active,
             created_at=existing_source.created_at,
+            is_owner=False,
+            is_subscribed=True,
+            is_system=existing_source.user_id is None,
         )
 
     # New source — create and start ingestion
@@ -213,6 +246,9 @@ async def create_source(
         paywall_flag=source.paywall_flag,
         is_active=source.is_active,
         created_at=source.created_at,
+        is_owner=True,
+        is_subscribed=False,
+        is_system=False,
     )
 
 
@@ -225,26 +261,18 @@ async def get_source(
     result = await db.execute(
         select(Source).where(
             Source.id == UUID(source_id),
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            or_(Source.user_id.is_(None), Source.user_id == current_user.id),
         )
     )
     source = result.scalar_one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Source not found")
 
-    return SourceResponse(
-        id=str(source.id),
-        url=source.url,
-        feed_url=source.feed_url,
-        name=source.name,
-        health_score=source.health_score,
-        fetch_success_rate=source.fetch_success_rate,
-        last_fetched_at=source.last_fetched_at,
-        error_count=source.error_count,
-        fetch_interval_minutes=source.fetch_interval_minutes,
-        paywall_flag=source.paywall_flag,
-        is_active=source.is_active,
-        created_at=source.created_at,
+    blocked_source_ids = await _get_blocked_source_ids(current_user.id, db)
+    return _to_source_response(
+        source,
+        current_user=current_user,
+        blocked_source_ids=blocked_source_ids,
     )
 
 
@@ -255,15 +283,65 @@ async def update_source(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(Source).where(
-            Source.id == UUID(source_id),
-            Source.user_id == current_user.id,
-        )
-    )
+    result = await db.execute(select(Source).where(Source.id == UUID(source_id)))
     source = result.scalar_one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Source not found")
+
+    is_owner = source.user_id == current_user.id
+    is_subscribed = False
+    if not is_owner and source.user_id is not None:
+        sub_result = await db.execute(
+            select(UserSourceSubscription).where(
+                UserSourceSubscription.user_id == current_user.id,
+                UserSourceSubscription.source_id == source.id,
+            )
+        )
+        is_subscribed = sub_result.scalar_one_or_none() is not None
+        if not is_subscribed:
+            raise HTTPException(status_code=404, detail="Source not found")
+
+    if not is_owner:
+        if any(
+            value is not None
+            for value in [
+                body.name,
+                body.url,
+                body.feed_url,
+                body.fetch_interval_minutes,
+            ]
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Only source owners can edit source metadata",
+            )
+
+        pref_result = await db.execute(
+            select(UserPreference).where(UserPreference.user_id == current_user.id)
+        )
+        pref = pref_result.scalar_one_or_none()
+        if not pref:
+            pref = UserPreference(user_id=current_user.id)
+            db.add(pref)
+            await db.flush()
+
+        blocked_sources = list(pref.blocked_source_ids or [])
+        if body.is_active is not None:
+            if body.is_active:
+                blocked_sources = [sid for sid in blocked_sources if sid != source.id]
+            elif source.id not in blocked_sources:
+                blocked_sources.append(source.id)
+            pref.blocked_source_ids = blocked_sources
+
+        await db.flush()
+
+        effective_blocked = set(pref.blocked_source_ids or [])
+        return _to_source_response(
+            source,
+            current_user=current_user,
+            blocked_source_ids=effective_blocked,
+            subscribed_ids={source.id} if is_subscribed else set(),
+        )
 
     if body.name is not None:
         source.name = body.name
@@ -278,21 +356,11 @@ async def update_source(
 
     await db.flush()
 
-    return SourceResponse(
-        id=str(source.id),
-        url=source.url,
-        feed_url=source.feed_url,
-        name=source.name,
-        health_score=source.health_score,
-        fetch_success_rate=source.fetch_success_rate,
-        last_fetched_at=source.last_fetched_at,
-        error_count=source.error_count,
-        fetch_interval_minutes=source.fetch_interval_minutes,
-        paywall_flag=source.paywall_flag,
-        is_active=source.is_active,
-        created_at=source.created_at,
-        is_owner=True,
-        is_subscribed=False,
+    return _to_source_response(
+        source,
+        current_user=current_user,
+        blocked_source_ids=set(),
+        subscribed_ids=set(),
     )
 
 
@@ -305,7 +373,7 @@ async def get_source_health(
     result = await db.execute(
         select(Source).where(
             Source.id == UUID(source_id),
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            or_(Source.user_id.is_(None), Source.user_id == current_user.id),
         )
     )
     source = result.scalar_one_or_none()
@@ -337,7 +405,7 @@ async def trigger_ingestion(
     result = await db.execute(
         select(Source).where(
             Source.id == UUID(source_id),
-            or_(Source.user_id == None, Source.user_id == current_user.id),
+            or_(Source.user_id.is_(None), Source.user_id == current_user.id),
         )
     )
     source = result.scalar_one_or_none()
@@ -433,8 +501,6 @@ async def unsubscribe_source(
     db: AsyncSession = Depends(get_db),
 ):
     """Remove a subscription to a shared/global source."""
-    from sqlalchemy import delete as sql_delete
-
     result = await db.execute(
         select(UserSourceSubscription).where(
             UserSourceSubscription.user_id == current_user.id,

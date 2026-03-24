@@ -180,6 +180,13 @@ def _normalize_url(url: str) -> str:
     return urlunparse(cleaned)
 
 
+def _same_site_url(a: str | None, b: str | None) -> bool:
+    """Treat site root URLs as equal even if one has a trailing slash."""
+    if not a or not b:
+        return False
+    return a.rstrip("/") == b.rstrip("/")
+
+
 def _extract_og_image(html: str) -> Optional[str]:
     """Extract Open Graph image from HTML."""
     patterns = [
@@ -318,8 +325,8 @@ async def ingest_source(
             since_timestamp=since_ts,
         )
 
-    # 2. If no items and feed_url == site url, try auto-discovery
-    if not items and source.feed_url == source.url:
+    # 2. If no items and feed_url points to site root, try auto-discovery
+    if not items and _same_site_url(source.feed_url, source.url):
         logger.info("No feed entries from %s, trying auto-discovery", source.feed_url)
         discovered = await _discover_feed_url(source.url)
         if discovered:

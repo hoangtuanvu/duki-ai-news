@@ -26,6 +26,7 @@ interface Source {
   last_fetched_at: string | null
   is_owner: boolean
   is_subscribed: boolean
+  is_system?: boolean
 }
 
 function timeAgo(dateStr: string | null, t?: (key: string, options?: any) => string) {
@@ -319,7 +320,11 @@ export default function SourcesPage() {
     setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: newActive } : s))
     try {
       await updateSource(source.id, { is_active: newActive })
-      showOk(newActive ? t('sources.resumed') : t('sources.paused'))
+      if (source.is_owner) {
+        showOk(newActive ? t('sources.resumed') : t('sources.paused'))
+      } else {
+        showOk(newActive ? t('sources.visibleForYou') : t('sources.hiddenForYou'))
+      }
     } catch (err: any) {
       setSources((prev) => prev.map((s) => s.id === source.id ? { ...s, is_active: source.is_active } : s))
       showErr(err.message)
@@ -436,7 +441,7 @@ export default function SourcesPage() {
           <button
             onClick={() => setShowAdd(!showAdd)}
             disabled={isAtLimit}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
+            className="inline-flex items-center gap-2 px-4 py-2.5 !text-sm font-medium text-white bg-[var(--color-ai-accent)] rounded-xl hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-50 transition-colors duration-150 min-h-[44px]"
           >
             <Plus className="w-4 h-4" /> {t('sources.add')}
           </button>
@@ -595,7 +600,7 @@ export default function SourcesPage() {
                       <button
                         onClick={() => handleAddDiscover(item)}
                         disabled={isAdding || isAtLimit}
-                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white rounded-xl disabled:opacity-50 transition-colors min-h-[36px]"
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 !text-xs font-medium text-white rounded-xl disabled:opacity-50 transition-colors min-h-[36px]"
                         style={{ backgroundColor: isAtLimit ? 'var(--color-text-tertiary)' : accentColor }}
                       >
                         {isAdding ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
@@ -620,9 +625,9 @@ export default function SourcesPage() {
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`flex-1 text-xs font-medium py-2 px-3 rounded-lg transition-colors ${activeTab === tab
+                className={`flex-1 !text-xs font-medium py-2 px-3 rounded-lg transition-colors ${activeTab === tab
                   ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)] shadow-sm'
-                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+                  : 'text-[var(--color-text-tertiary)] hover:!text-[var(--color-text-secondary)]'
                   }`}
               >
                 {label}{count > 0 && <span className="ml-1 opacity-60">{count}</span>}
@@ -719,9 +724,9 @@ export default function SourcesPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
                         <Globe className="w-4 h-4 text-[var(--color-text-tertiary)] shrink-0" />
                         <h3 className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
                           {source.name || source.url}
@@ -735,6 +740,11 @@ export default function SourcesPage() {
                         {source.is_subscribed && !source.is_owner && (
                           <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8">
                             {t('sources.shared')}
+                          </span>
+                        )}
+                        {source.is_system && (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)]">
+                            {t('sources.system')}
                           </span>
                         )}
                       </div>
@@ -753,66 +763,32 @@ export default function SourcesPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => handleIngest(source.id)}
-                        disabled={ingesting.has(source.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 rounded-lg hover:bg-[var(--color-ai-accent)]/12 transition-colors duration-150 disabled:opacity-50 min-h-[36px]"
-                        title={t('sources.fetchNew')}
-                      >
-                        {ingesting.has(source.id) ? (
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Zap className="w-3.5 h-3.5" />
-                        )}
-                        {t('sources.fetch')}
-                      </button>
-                      {source.is_owner && (
+                    <div className="w-full sm:w-auto sm:shrink-0">
+                      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                         <button
                           onClick={() => handleToggleActive(source)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors ${source.is_active
+                          className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 !text-xs font-medium rounded-lg transition-colors min-h-[40px] ${source.is_active
                             ? 'text-[var(--color-trust-mid)] bg-[var(--color-trust-mid)]/8 hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-mid)]/15'
                             : 'text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8 hover:text-[var(--color-trust-high)] hover:bg-[var(--color-trust-high)]/15'
                             }`}
-                          title={source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')}
+                          title={source.is_owner
+                            ? source.is_active ? t('sources.pauseSource') : t('sources.resumeSource')
+                            : source.is_active ? t('sources.disableForMe') : t('sources.enableForMe')
+                          }
                         >
                           {source.is_active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                           {source.is_active ? t('sources.disable') : t('sources.enable')}
                         </button>
-                      )}
-                      {source.is_owner && (
-                        <button
-                          onClick={() => startEdit(source)}
-                          className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] rounded-lg transition-colors"
-                          title={t('sources.editSource')}
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {confirmDelete === source.id ? (
-                        <div className="flex items-center gap-1.5">
+                        {source.is_owner && (
                           <button
-                            onClick={() => source.is_owner ? handleDelete(source.id) : handleUnsubscribe(source.id)}
-                            className="px-2.5 py-1.5 text-xs font-medium text-white bg-[var(--color-trust-low)] rounded-lg hover:bg-red-600 transition-colors min-h-[36px]"
+                            onClick={() => startEdit(source)}
+                            className="inline-flex items-center justify-center p-2 !text-[var(--color-text-tertiary)] hover:!text-[var(--color-text-primary)] hover:!bg-[var(--color-surface)] rounded-lg transition-colors min-h-[40px]"
+                            title={t('sources.editSource')}
                           >
-                            {t('sources.confirm')}
+                            <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => setConfirmDelete(null)}
-                            className="px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] rounded-lg hover:bg-[var(--color-border)] transition-colors min-h-[36px]"
-                          >
-                            {t('sources.cancel')}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setConfirmDelete(source.id)}
-                          className="p-2 text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-red-50 rounded-lg transition-colors"
-                          title={source.is_owner ? t('sources.deleteSource') : t('sources.removeSource')}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}

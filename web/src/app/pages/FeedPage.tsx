@@ -1695,7 +1695,7 @@ export default function FeedPage() {
                       {showAdvancedFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
 
-                    {!isAnon && (
+                    {/* {!isAnon && (
                       <Link
                         to="/preferences"
                         className="inline-flex items-center gap-1 !text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--color-ai-accent)]/20 text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 transition-colors"
@@ -1703,7 +1703,7 @@ export default function FeedPage() {
                         <Star className="w-3 h-3" />
                         {t('feed.editInterests')}
                       </Link>
-                    )}
+                    )} */}
 
                     {hasActiveFilters && (
                       <button
@@ -1802,14 +1802,14 @@ export default function FeedPage() {
                       </label>
                     </div>
 
-                    <button
+                    {/* <button
                       onClick={archiveOlderArticles}
                       className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 !text-xs px-2.5 py-2 rounded-lg border border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-all"
                       title={t('feed.archiveOldHint')}
                     >
                       <History className="w-3.5 h-3.5" />
                       {t('feed.archiveOld')}
-                    </button>
+                    </button> */}
                   </div>
                 )}
               </div>

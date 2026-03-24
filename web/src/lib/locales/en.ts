@@ -194,7 +194,7 @@ export default {
   'landing.nf3Desc': 'AI watermark, source article links, and provenance notes are embedded in every published piece.',
 
   // Feed
-  'feed.title': 'Unseen Feed',
+  'feed.title': 'Feed',
   'feed.unseen': 'unseen articles',
   'feed.unseenOne': 'unseen article',
   'feed.noArticles': 'No articles yet.',
@@ -495,6 +495,11 @@ export default {
   'sources.nameAutoFilledHint': 'Name auto-filled from your site URL. You can edit it anytime.',
   'sources.enable': 'Enable',
   'sources.disable': 'Disable',
+  'sources.system': 'System',
+  'sources.hiddenForYou': 'Source disabled for your feed.',
+  'sources.visibleForYou': 'Source enabled for your feed.',
+  'sources.disableForMe': 'Hide from my feed',
+  'sources.enableForMe': 'Show in my feed',
   'bookmarks.title': 'Saved Articles',
   'bookmarks.count': '{{count}} bookmarked',
   'bookmarks.empty': 'No saved articles',

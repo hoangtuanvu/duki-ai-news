@@ -33,6 +33,7 @@ class SourceResponse(BaseModel):
     created_at: datetime
     is_owner: bool = False
     is_subscribed: bool = False
+    is_system: bool = False
 
     class Config:
         from_attributes = True

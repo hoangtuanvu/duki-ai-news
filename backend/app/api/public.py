@@ -21,13 +21,38 @@ from app.schemas.article import ArticleResponse, UnseenResponse
 
 router = APIRouter()
 
+
+def _date_sort_key():
+    """Sort by published_at when available, otherwise fallback to ingested_at."""
+    return func.coalesce(Article.published_at, Article.ingested_at)
+
+
 # All known topics used in the system
 ALL_TOPICS = [
-    "AI", "Machine Learning", "Robotics", "Healthcare", "Finance",
-    "Climate", "Science", "Technology", "Business", "Education",
-    "Security", "Space", "Energy", "Politics", "Startups",
-    "Gaming", "Cryptocurrency", "Social Media", "Cloud Computing",
-    "Data Science", "Mobile", "Open Source", "Privacy", "Sustainability",
+    "AI",
+    "Machine Learning",
+    "Robotics",
+    "Healthcare",
+    "Finance",
+    "Climate",
+    "Science",
+    "Technology",
+    "Business",
+    "Education",
+    "Security",
+    "Space",
+    "Energy",
+    "Politics",
+    "Startups",
+    "Gaming",
+    "Cryptocurrency",
+    "Social Media",
+    "Cloud Computing",
+    "Data Science",
+    "Mobile",
+    "Open Source",
+    "Privacy",
+    "Sustainability",
 ]
 
 
@@ -112,12 +137,12 @@ async def get_public_articles(
     if sort_by == "trust":
         order_col = Article.trust_score
     else:
-        order_col = Article.ingested_at
+        order_col = _date_sort_key()
 
     if sort_order == "asc":
-        query = query.order_by(order_col.asc())
+        query = query.order_by(order_col.asc(), Article.id.asc())
     else:
-        query = query.order_by(order_col.desc())
+        query = query.order_by(order_col.desc(), Article.id.desc())
 
     query = query.offset(offset).limit(limit)
     result = await db.execute(query)
@@ -146,9 +171,7 @@ async def get_public_articles(
         angles = summary_data.get("angles", [])
         if not extractive and article.metadata_:
             extractive = article.metadata_.get("extractive_summary")
-        articles.append(
-            _article_to_response(article, source_name, extractive, angles)
-        )
+        articles.append(_article_to_response(article, source_name, extractive, angles))
 
     return UnseenResponse(
         articles=articles,
@@ -231,8 +254,7 @@ async def get_topics(
     sorted_topics = sorted(topic_counts.items(), key=lambda x: x[1], reverse=True)
     return {
         "topics": [
-            {"name": name, "article_count": count}
-            for name, count in sorted_topics
+            {"name": name, "article_count": count} for name, count in sorted_topics
         ],
         "all_topics": ALL_TOPICS,
     }
@@ -289,13 +311,17 @@ async def get_public_trends_summary(
                 if tp not in topic_articles:
                     topic_articles[tp] = []
                 if len(topic_articles[tp]) < 5:
-                    topic_articles[tp].append({
-                        "id": str(aid),
-                        "title": title,
-                        "url": url,
-                        "source_name": source_name,
-                        "published_at": ingested_at.isoformat() if ingested_at else None,
-                    })
+                    topic_articles[tp].append(
+                        {
+                            "id": str(aid),
+                            "title": title,
+                            "url": url,
+                            "source_name": source_name,
+                            "published_at": ingested_at.isoformat()
+                            if ingested_at
+                            else None,
+                        }
+                    )
 
     top_topics = topic_counts.most_common(limit)
     if not top_topics:
@@ -352,9 +378,7 @@ async def get_trending(
         extractive = None
         if article.metadata_:
             extractive = article.metadata_.get("extractive_summary")
-        articles.append(
-            _article_to_response(article, source_name, extractive)
-        )
+        articles.append(_article_to_response(article, source_name, extractive))
 
     return {"articles": articles}
 
@@ -491,10 +515,12 @@ async def get_public_sources(
 ):
     """List global (non-user-owned) sources."""
     result = await db.execute(
-        select(Source).where(
+        select(Source)
+        .where(
             Source.user_id == None,
             Source.is_active == True,
-        ).order_by(Source.name)
+        )
+        .order_by(Source.name)
     )
     sources = result.scalars().all()
     return [
@@ -509,14 +535,16 @@ async def get_public_sources(
 
 
 @router.get("/check-embed")
-async def check_embed(url: str = Query(..., description="Article URL to check for iframe embedding")):
+async def check_embed(
+    url: str = Query(..., description="Article URL to check for iframe embedding"),
+):
     """
     Check whether a URL allows iframe embedding by inspecting X-Frame-Options
     and Content-Security-Policy response headers via a HEAD request.
     Returns { allowed: bool }.
     """
     # Validate URL looks like http(s)
-    if not re.match(r'^https?://', url, re.IGNORECASE):
+    if not re.match(r"^https?://", url, re.IGNORECASE):
         return {"allowed": False}
 
     try:

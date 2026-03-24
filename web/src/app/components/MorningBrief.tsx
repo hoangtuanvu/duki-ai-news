@@ -255,31 +255,6 @@ export default function MorningBrief({ articles, onArticleRead }: Props) {
                             </Link>
                         )
                     })}
-
-                    {/* AI Insight strip */}
-                    {insightText && (
-                        <div className="flex items-start gap-2 mt-3 pt-3 border-t border-[var(--color-ai-accent)]/10">
-                            <div className="w-5 h-5 rounded-lg bg-[var(--color-ai-accent)]/12 flex items-center justify-center shrink-0 mt-0.5">
-                                <Sparkles className="w-2.5 h-2.5 text-[var(--color-ai-accent)]" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-ai-accent)] mb-0.5">{t('brief.aiInsightLabel')}</p>
-                                <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{insightText}</p>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Est. time footer */}
-                    <div className="flex items-center gap-1.5 pt-1">
-                        <Clock className="w-3 h-3 text-[var(--color-text-tertiary)]" />
-                        <p className="text-[10px] text-[var(--color-text-tertiary)]">
-                            {allDone
-                                ? t('brief.estComplete')
-                                : t('brief.estTime', { mins: remaining > 0 ? remaining : totalMins })
-                            }
-                        </p>
-                        {allDone && <Zap className="w-3 h-3 text-[var(--color-trust-high)]" />}
-                    </div>
                 </div>
             )}
 

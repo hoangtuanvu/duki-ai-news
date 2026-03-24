@@ -24,6 +24,11 @@ from app.config import settings
 router = APIRouter()
 
 
+def _date_sort_key():
+    """Sort by published_at when available, otherwise fallback to ingested_at."""
+    return func.coalesce(Article.published_at, Article.ingested_at)
+
+
 def _article_to_response(
     article: Article,
     source_name: str = None,
@@ -292,7 +297,11 @@ async def get_unseen_articles(
         # Convert to similarity: 1 - distance/2
         distance = Article.embedding.cosine_distance(user_pref.interest_embedding)
         query = query.where(Article.embedding.isnot(None))
-        query = query.order_by(distance.asc())  # lowest distance = most relevant
+        query = query.order_by(
+            distance.asc(),  # lowest distance = most relevant
+            desc(_date_sort_key()),
+            desc(Article.id),
+        )
     elif (
         sort_by == "relevance"
         and user_pref
@@ -316,23 +325,28 @@ async def get_unseen_articles(
             query = query.order_by(
                 weighted_topic_score.desc(),
                 desc(Article.trust_score),
-                desc(Article.ingested_at),
+                desc(_date_sort_key()),
+                desc(Article.id),
             )
         else:
-            query = query.order_by(desc(Article.trust_score), desc(Article.ingested_at))
+            query = query.order_by(
+                desc(Article.trust_score),
+                desc(_date_sort_key()),
+                desc(Article.id),
+            )
     else:
         # Standard sorting
         if sort_by == "trust":
             order_col = Article.trust_score
         elif sort_by == "reading_time":
-            order_col = Article.ingested_at
+            order_col = _date_sort_key()
         else:
-            order_col = Article.ingested_at
+            order_col = _date_sort_key()
 
         if sort_order == "asc":
-            query = query.order_by(asc(order_col))
+            query = query.order_by(asc(order_col), asc(Article.id))
         else:
-            query = query.order_by(desc(order_col))
+            query = query.order_by(desc(order_col), desc(Article.id))
 
     query = query.offset(offset).limit(limit)
     result = await db.execute(query)
