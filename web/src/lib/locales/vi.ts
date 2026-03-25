@@ -251,8 +251,8 @@ export default {
   'feed.likedNoted': 'Đã thích!',
   'feed.followSource': 'Theo dõi nguồn',
   'feed.unfollowSource': 'Bỏ theo dõi nguồn',
-  'feed.followTopic': 'Theo dõi chủ đề',
-  'feed.unfollowTopic': 'Bỏ theo dõi chủ đề',
+  'feed.followTopic': 'Theo dõi "{{topic}}"',
+  'feed.unfollowTopic': 'Bỏ theo dõi "{{topic}}"',
   'feed.bookmark': 'Lưu lại',
   'feed.bookmarkSaved': 'Đã lưu vào danh sách',
   'feed.bookmarkRemoved': 'Đã bỏ lưu',
@@ -366,7 +366,7 @@ export default {
   'article.original': 'Gốc',
   'article.context': 'Bối cảnh',
   'article.implications': 'Tác động',
-  'article.counterpoint': 'Phản biện',
+  'article.counterpoint': 'Tranh luận',
   'article.generateSummary': 'Tạo tóm tắt AI',
   'article.generating': 'Đang tạo…',
   'article.generatingSummary': 'Đang tạo tóm tắt AI…',
@@ -1058,7 +1058,7 @@ export default {
   'verifyEmail.signIn': 'Đăng nhập vào tài khoản',
   'verifyEmail.backToLogin': 'Quay lại đăng nhập',
   'verifyEmail.requestNewLink': 'Đăng nhập để yêu cầu link xác minh mới.',
-  'verifyEmail.redirecting': 'Đang chuyển hướng đến bảng tin…',
+  'verifyEmail.redirecting': 'Đang chuyển hướng đến đăng nhập…',
 
   // Login Promo Banner
   'loginPromo.unlock': 'Đọc tin quốc tế bằng bất kỳ ngôn ngữ nào, trong vài phút',

@@ -3,6 +3,7 @@
 import json
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from openai import RateLimitError
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,6 +73,9 @@ async def _stream_with_own_session(user_id, session_id, message, language):
                 yield f"data: {json.dumps({'type': 'credits', 'credits_remaining': credits_remaining})}\n\n"
             else:
                 await db.commit()
+        except RateLimitError:
+            await db.rollback()
+            yield f"data: {json.dumps({'type': 'error', 'code': 'rate_limit', 'message': 'AI rate limit exceeded. Please try again in a moment.'})}\n\n"
         except Exception:
             await db.rollback()
             raise

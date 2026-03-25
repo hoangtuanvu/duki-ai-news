@@ -168,16 +168,31 @@ async def get_daily_digest_articles_for_user(
 
 async def create_welcome_notification(user_id: UUID, db: AsyncSession):
     """Send a welcome notification to a newly registered user."""
-    notif = Notification(
-        user_id=user_id,
-        type=NotificationType.WELCOME.value,
-        title="Welcome to DukiNews! 🎉",
-        body=(
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    locale = _normalize_locale(user.locale if user else None)
+
+    title = _text(locale, "Welcome to DukiNews! 🎉", "Chào mừng đến DukiNews! 🎉")
+    body = _text(
+        locale,
+        (
             "Your AI-powered news feed is ready. "
             "Add your favorite sources, explore trending articles, "
             "and let AI help you stay informed. "
             "Start by reading your first article to begin your reading streak!"
         ),
+        (
+            "Bảng tin AI của bạn đã sẵn sàng. "
+            "Thêm các nguồn yêu thích, khám phá bài xu hướng "
+            "và để AI giúp bạn luôn cập nhật tin tức. "
+            "Đọc bài viết đầu tiên để bắt đầu chuỗi đọc liên tiếp!"
+        ),
+    )
+    notif = Notification(
+        user_id=user_id,
+        type=NotificationType.WELCOME.value,
+        title=title,
+        body=body,
         action_url="/feed",
     )
     db.add(notif)

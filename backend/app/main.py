@@ -221,9 +221,18 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+# Build a specific list of allowed origins — "*" with credentials is rejected by browsers.
+_allowed_origins: list[str] = [settings.FRONTEND_URL.rstrip("/")]
+if settings.ENVIRONMENT.lower() != "production":
+    # Permit common local dev ports when not in production
+    for _dev_port in ["5173", "5174", "3000", "8080"]:
+        _origin = f"http://localhost:{_dev_port}"
+        if _origin not in _allowed_origins:
+            _allowed_origins.append(_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure properly in production
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

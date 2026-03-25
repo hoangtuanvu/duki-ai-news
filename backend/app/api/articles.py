@@ -192,7 +192,12 @@ async def get_unseen_articles(
     sort_by: str = Query("relevance", pattern="^(date|trust|reading_time|relevance)$"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
     source_id: str = Query(None),
-    topic: Optional[str] = Query(None, max_length=100),
+    topic: Optional[str] = Query(
+        None,
+        max_length=100,
+        pattern=r'^[a-zA-Z0-9 \-_&/+#.]+$',
+        description="Topic filter — alphanumeric characters, spaces, and common punctuation only",
+    ),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -261,11 +266,11 @@ async def get_unseen_articles(
             query = query.where(Article.source_id.notin_(user_pref.blocked_source_ids))
         # Filter by blocked topics
         if user_pref.blocked_topics:
-            for topic in user_pref.blocked_topics:
+            for btopic in user_pref.blocked_topics:
                 query = query.where(
                     or_(
                         Article.topics == None,
-                        ~Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),
+                        ~Article.topics.op("@>")(cast(literal(f'["{btopic}"]'), JSONB)),
                     )
                 )
         # Filter by preferred topics (only show matching articles when user has preferences)

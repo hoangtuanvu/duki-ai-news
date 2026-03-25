@@ -148,6 +148,10 @@ async def publish_generation_job(
     if not job:
         raise HTTPException(status_code=404, detail="Generation job not found")
 
+    # Verify the job belongs to the current user (admins may override)
+    if job.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=404, detail="Generation job not found")
+
     if job.status != JobStatus.APPROVED:
         raise HTTPException(
             status_code=400, detail="Job must be approved before publishing"

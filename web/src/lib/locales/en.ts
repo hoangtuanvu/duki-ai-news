@@ -366,7 +366,7 @@ export default {
   'article.original': 'Original',
   'article.context': 'Context',
   'article.implications': 'Implications',
-  'article.counterpoint': 'Counterpoint',
+  'article.counterpoint': 'Debate',
   'article.generateSummary': 'Generate AI Summary',
   'article.generating': 'Generating…',
   'article.generatingSummary': 'Generating AI summary…',
@@ -1058,7 +1058,7 @@ export default {
   'verifyEmail.signIn': 'Sign in to your account',
   'verifyEmail.backToLogin': 'Back to sign in',
   'verifyEmail.requestNewLink': 'Sign in to request a new verification link.',
-  'verifyEmail.redirecting': 'Redirecting to your feed…',
+  'verifyEmail.redirecting': 'Redirecting to sign in…',
 
   // Login Promo Banner
   'loginPromo.unlock': 'AI news in your language, in minutes',

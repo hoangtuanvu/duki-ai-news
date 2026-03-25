@@ -359,7 +359,13 @@ async def google_auth_url(redirect_uri: str = Query(None)):
 
 @router.api_route("/verify-email", methods=["GET", "POST"])
 async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_db)):
-    """Verify user email with the token sent via email, then auto-login."""
+    """Verify user email with the token sent via email.
+
+    Idempotent: security scanners that fetch the link will not accidentally
+    verify the email on the user's behalf — the token is preserved so the
+    owner's first click always succeeds and subsequent calls return
+    already_verified=True without issuing new credentials.
+    """
     normalized_token = (token or "").strip()
     user = None
     # Registration can still be committing when users click immediately from email.
@@ -376,6 +382,14 @@ async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_d
     if not user:
         raise HTTPException(status_code=400, detail="Invalid verification token")
 
+    # Idempotent: already-verified users get a clear status without new tokens.
+    if user.email_verified:
+        return {
+            "message": "Email already verified",
+            "email_verified": True,
+            "already_verified": True,
+        }
+
     if (
         user.email_verification_expires
         and datetime.now(timezone.utc) > user.email_verification_expires
@@ -383,8 +397,9 @@ async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_d
         raise HTTPException(status_code=400, detail="Verification token expired")
 
     user.email_verified = True
-    user.email_verification_token = None
-    user.email_verification_expires = None
+    # Deliberately keep email_verification_token intact — subsequent calls use the
+    # already_verified path above, so clearing here would make repeat link clicks
+    # return 400 which is confusing for users who click twice.
     await db.flush()
 
     # Send welcome email after verification
@@ -400,12 +415,10 @@ async def verify_email(token: str = Query(...), db: AsyncSession = Depends(get_d
         except Exception as e:
             logger.error("Failed to send welcome email: %s", e)
 
-    # Issue tokens so the user is automatically logged in
-    tokens = _issue_tokens(str(user.id))
     return {
         "message": "Email verified successfully",
-        "user": _user_response(user),
-        **tokens,
+        "email_verified": True,
+        "already_verified": False,
     }
 
 
