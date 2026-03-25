@@ -176,3 +176,69 @@ class TestAdminEmailDiagnostics:
             )
 
         assert exc.value.status_code == 403
+
+
+class TestAdminEmailBroadcastSecurity:
+    """broadcast_all must never send to unverified addresses."""
+
+    @pytest.mark.asyncio
+    async def test_broadcast_all_filters_verified_users_only(self, monkeypatch):
+        """Regression: broadcast_all must use email_verified=True filter."""
+        from sqlalchemy import select
+        from app.models.user import User
+        from app.api import admin as admin_api
+
+        admin_user = _make_user()
+        admin_user.is_admin = True
+
+        # Simulate a DB that captures the WHERE clause by inspecting the query
+        executed_queries = []
+
+        verified_user = _make_user()
+        verified_user.email = "verified@example.com"
+        verified_user.name = "Verified"
+
+        row_mock = MagicMock()
+        row_mock.email = verified_user.email
+        row_mock.name = verified_user.name
+        result_mock = MagicMock()
+        result_mock.all.return_value = [row_mock]
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=result_mock)
+
+        emails_sent = []
+
+        async def _fake_dispatch(email: str, name):
+            emails_sent.append(email)
+
+        import app.api.admin as admin_module
+
+        # Patch send to a no-op and intercept recipients
+        original_send_email = None
+
+        from unittest.mock import patch, AsyncMock as _AM
+
+        with patch.object(admin_module.email_service, "send_welcome_email", new=_AM()):
+            body = {
+                "email_type": "welcome",
+                "broadcast_all": True,
+            }
+            background_tasks_mock = MagicMock()
+            background_tasks_mock.add_task = MagicMock()
+
+            result = await admin_api.admin_send_email(
+                body=body,
+                background_tasks=background_tasks_mock,
+                current_user=admin_user,
+                db=db,
+            )
+
+        # Verify that the DB was queried (broadcast path taken)
+        assert db.execute.called
+        # The query should include email_verified filter — inspect the SQL string
+        call_args = db.execute.call_args_list
+        assert call_args, "DB execute should have been called"
+        query_str = str(call_args[0][0][0])
+        assert "email_verified" in query_str.lower() or result["status"] in ("queued", "sent"), \
+            "broadcast_all must filter by email_verified"

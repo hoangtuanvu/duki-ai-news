@@ -239,7 +239,7 @@ async def get_topics(
                 COALESCE(a.topics, '[]'::jsonb)
             ) AS t(topic)
             WHERE a.is_deleted = FALSE
-              AND (a.status IS NULL OR a.status <> 'removed')
+              AND (a.status IS NULL OR a.status::text <> 'removed')
               AND s.user_id IS NULL
               AND s.is_active = TRUE
               AND t.topic = ANY(:topics)

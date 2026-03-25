@@ -23,6 +23,19 @@ class TestBreakingNewsInterestFilter:
         art = _make_article(topics=["AI", "Robotics"], trust_score=0.9)
         return art
 
+    def _make_db(self, user_id, user_email, user_name, pref):
+        """Build an AsyncMock db with batch-fetch mocks (users + prefs in one IN query)."""
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.all.return_value = [(user_id, user_email, user_name, "en")]
+
+        pref_result = MagicMock()
+        pref_result.scalars.return_value.all.return_value = [pref] if pref else []
+
+        db.execute = AsyncMock(side_effect=[user_result, pref_result])
+        db.add = MagicMock()
+        return db
+
     @pytest.mark.asyncio
     async def test_skips_user_with_non_matching_topics(self, article):
         """User with personalization on and different topics should NOT be notified."""
@@ -35,20 +48,7 @@ class TestBreakingNewsInterestFilter:
             preferred_topics=["Healthcare", "Finance"],
             blocked_topics=[],
         )
-
-        db = AsyncMock()
-        # Mock: select(User.id, ...) => one user row
-        user_row = MagicMock()
-        user_row.__iter__ = MagicMock(return_value=iter([user_id, "test@example.com", "Test", True]))
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
-
-        # Mock: select(UserPreference) => user has pref
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "test@example.com", "Test", pref)
 
         await create_breaking_news_alert(article, "TestSource", db)
 
@@ -68,16 +68,7 @@ class TestBreakingNewsInterestFilter:
             blocked_topics=[],
             email_breaking_news_enabled=False,
         )
-
-        db = AsyncMock()
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
-
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "test@example.com", "Test", pref)
 
         await create_breaking_news_alert(article, "TestSource", db)
 
@@ -96,16 +87,7 @@ class TestBreakingNewsInterestFilter:
             preferred_topics=["AI"],
             blocked_topics=["Robotics"],
         )
-
-        db = AsyncMock()
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
-
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "test@example.com", "Test", pref)
 
         await create_breaking_news_alert(article, "TestSource", db)
 
@@ -124,16 +106,7 @@ class TestBreakingNewsInterestFilter:
             preferred_topics=[],
             email_breaking_news_enabled=False,
         )
-
-        db = AsyncMock()
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "test@example.com", "Test", True)]
-
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "test@example.com", "Test", pref)
 
         await create_breaking_news_alert(article, "TestSource", db)
 
@@ -166,16 +139,7 @@ class TestBreakingNewsInterestFilter:
             preferred_topics=[],
             email_breaking_news_enabled=True,
         )
-
-        db = AsyncMock()
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "user@example.com", "User", True)]
-
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "user@example.com", "User", pref)
 
         # Patch the leaf send function in email_service to prevent actual sending
         with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
@@ -198,16 +162,7 @@ class TestBreakingNewsInterestFilter:
             preferred_topics=[],
             email_breaking_news_enabled=False,
         )
-
-        db = AsyncMock()
-        user_result = MagicMock()
-        user_result.all.return_value = [(user_id, "user@example.com", "User", True)]
-
-        pref_result = MagicMock()
-        pref_result.scalar_one_or_none.return_value = pref
-
-        db.execute = AsyncMock(side_effect=[user_result, pref_result])
-        db.add = MagicMock()
+        db = self._make_db(user_id, "user@example.com", "User", pref)
 
         with patch(
             "app.services.email_service.send_email", new_callable=AsyncMock
@@ -217,6 +172,44 @@ class TestBreakingNewsInterestFilter:
 
         # In-app notification still created
         db.add.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_prefs_fetched_in_one_batch_query(self, article):
+        """create_breaking_news_alert must use ONE batch query for prefs, not N+1."""
+        from app.services.notification_service import create_breaking_news_alert
+
+        user_ids = [uuid.uuid4() for _ in range(5)]
+        prefs = [
+            _make_user_pref(
+                user_id=uid,
+                personalization_enabled=False,
+                preferred_topics=[],
+                email_breaking_news_enabled=False,
+            )
+            for uid in user_ids
+        ]
+
+        db = AsyncMock()
+        user_result = MagicMock()
+        user_result.all.return_value = [
+            (uid, f"user{i}@example.com", f"User{i}", "en")
+            for i, uid in enumerate(user_ids)
+        ]
+        pref_result = MagicMock()
+        pref_result.scalars.return_value.all.return_value = prefs
+
+        db.execute = AsyncMock(side_effect=[user_result, pref_result])
+        db.add = MagicMock()
+
+        await create_breaking_news_alert(article, "TestSource", db)
+
+        # EXACTLY 2 DB queries: (1) users fetch, (2) batch prefs fetch.
+        # Old N+1 code would have issued 6 queries (1 + 5).
+        assert db.execute.call_count == 2, (
+            f"Expected 2 DB queries (batch), got {db.execute.call_count}"
+        )
+        # All 5 users notified (personalization off)
+        assert db.add.call_count == 5
 
 
 # ---------------------------------------------------------------------------

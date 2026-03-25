@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 # (e.g. invalid_grant) to avoid repeated failures and latency on every email send.
 _GMAIL_DISABLED_FOR_PROCESS = False
 
+# Module-level Gmail API service cache — avoids a Discovery API round-trip on
+# every outgoing email (each build() call fetches the discovery document).
+_GMAIL_SERVICE_CACHE: dict = {}
+
 
 def _is_gmail_auth_failure(exc: Exception) -> bool:
     msg = str(exc).lower()
@@ -232,20 +236,33 @@ def _build_mime(to: str, subject: str, html_content: str, sender: str) -> MIMEMu
     return msg
 
 
-def _send_via_gmail_api(to: str, subject: str, html_content: str) -> None:
-    """Send using Gmail API (OAuth2 - no password needed)."""
+def _get_gmail_service():
+    """Return a cached Gmail API service, building it once per process."""
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
-    creds = Credentials(
-        token=None,
-        refresh_token=settings.GMAIL_REFRESH_TOKEN,
-        token_uri="https://oauth2.googleapis.com/token",
-        client_id=settings.GOOGLE_CLIENT_ID,
-        client_secret=settings.GOOGLE_CLIENT_SECRET,
-        scopes=["https://www.googleapis.com/auth/gmail.send"],
+    cache_key = (
+        settings.GOOGLE_CLIENT_ID,
+        settings.GMAIL_REFRESH_TOKEN[:8] if settings.GMAIL_REFRESH_TOKEN else "",
     )
-    service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+    if cache_key not in _GMAIL_SERVICE_CACHE:
+        creds = Credentials(
+            token=None,
+            refresh_token=settings.GMAIL_REFRESH_TOKEN,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=settings.GOOGLE_CLIENT_ID,
+            client_secret=settings.GOOGLE_CLIENT_SECRET,
+            scopes=["https://www.googleapis.com/auth/gmail.send"],
+        )
+        _GMAIL_SERVICE_CACHE[cache_key] = build(
+            "gmail", "v1", credentials=creds, cache_discovery=True
+        )
+    return _GMAIL_SERVICE_CACHE[cache_key]
+
+
+def _send_via_gmail_api(to: str, subject: str, html_content: str) -> None:
+    """Send using Gmail API (OAuth2 - no password needed)."""
+    service = _get_gmail_service()
     msg = _build_mime(to, subject, html_content, settings.SMTP_FROM)
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     service.users().messages().send(userId="me", body={"raw": raw}).execute()
@@ -313,6 +330,8 @@ def _send_email(to: str, subject: str, html_content: str) -> None:
         except Exception as gmail_err:
             if _is_gmail_auth_failure(gmail_err):
                 _GMAIL_DISABLED_FOR_PROCESS = True
+                # Evict cached service so a re-enabled token gets a fresh build.
+                _GMAIL_SERVICE_CACHE.clear()
                 logger.error(
                     "Gmail API auth failed (%s); disabling Gmail API for this process and falling back to SMTP. "
                     "Regenerate GMAIL_REFRESH_TOKEN via scripts/get_gmail_token.py.",
@@ -406,7 +425,7 @@ async def send_welcome_email(
         ]
         if lang == "en"
         else [
-            "ảng tin ưu tiên bài chưa đọc - không bỏ lỡ tin quan trọng",
+            "Bảng tin ưu tiên bài chưa đọc - không bỏ lỡ tin quan trọng",
             "óm tắt AI - nắm ý chính trong vài giây",
             "Phân tích đa góc nhìn - hiểu bối cảnh và tác động",
             "Hỏi đáp trên mọi bài viết - đặt câu hỏi theo cách của bạn",
@@ -750,11 +769,13 @@ async def send_admin_broadcast_email(
 
 
 _STREAK_MILESTONES = {
+    3: ("3-Day Streak", "Great start - you're building a habit!", "First Streak"),
     7: ("7-Day Streak", "You're building a great habit!", "Keep It Up"),
     14: ("14-Day Streak", "Two weeks of daily reading!", "You're on Fire"),
     30: ("30-Day Streak", "A whole month of staying informed!", "Incredible"),
     50: ("50-Day Streak", "50 days of AI-powered news!", "Elite Reader"),
     100: ("100-Day Streak", "100 days - you're a true news champion!", "Legend"),
+    365: ("365-Day Streak", "A full year of daily news reading!", "365-Day Champion"),
 }
 
 
@@ -774,6 +795,11 @@ async def send_streak_milestone_email(
     )
     if lang == "vi":
         vi_map = {
+            3: (
+                "Chuỗi 3 ngày",
+                "Khởi đầu tuyệt vời - bạn đang xây dựng thói quen!",
+                "Bước khởi đầu",
+            ),
             7: (
                 "Chuỗi 7 ngày",
                 "Bạn đang xây dựng thói quen rất tốt!",
@@ -787,6 +813,11 @@ async def send_streak_milestone_email(
                 "Người đọc xuất sắc",
             ),
             100: ("Chuỗi 100 ngày", "100 ngày - thành tích đáng nể!", "Huyền thoại"),
+            365: (
+                "Chuỗi 365 ngày",
+                "Một năm đọc tin hàng ngày!",
+                "Nhà vô địch 365 ngày",
+            ),
         }
         milestone_title, milestone_msg, badge = vi_map.get(
             streak_days,

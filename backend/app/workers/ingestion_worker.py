@@ -220,16 +220,8 @@ async def _send_daily_digest():
                     )
                     continue
 
-                await send_news_digest_email(
-                    user.email,
-                    user.name,
-                    articles,
-                    user.locale,
-                )
-                logger.info(
-                    "Sent digest email to %s (%d articles)", user.email, len(articles)
-                )
-
+                # Commit in-app notification BEFORE sending email so the
+                # duplicate-check prevents re-sending if the email then fails.
                 try:
                     created = await create_daily_digest(user.id, db)
                     if created:
@@ -240,8 +232,18 @@ async def _send_daily_digest():
                 except Exception as notif_err:
                     await db.rollback()
                     logger.warning(
-                        "In-app digest failed for %s: %s", user.email, notif_err
+                        "In-app digest notification failed for %s: %s", user.email, notif_err
                     )
+
+                await send_news_digest_email(
+                    user.email,
+                    user.name,
+                    articles,
+                    user.locale,
+                )
+                logger.info(
+                    "Sent digest email to %s (%d articles)", user.email, len(articles)
+                )
             except Exception as e:
                 logger.error("Failed to send digest to %s: %s", user.email, e)
 
@@ -545,7 +547,7 @@ celery_app.conf.beat_schedule = {
     # Runs every hour — only sends to users whose digest_hour matches current UTC hour
     "send-daily-digest": {
         "task": "app.workers.ingestion_worker.send_daily_digest_task",
-        "schedule": celery.schedules.crontab(hour=7, minute=0),  # every hour on the hour
+        "schedule": celery.schedules.crontab(minute=0),  # every hour on the hour
     },
     # Check streak milestones once per day (8am UTC)
     "check-streak-milestones": {

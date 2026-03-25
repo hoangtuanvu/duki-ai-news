@@ -339,26 +339,31 @@ async def create_breaking_news_alert(
 
     article_topics = set(article.topics or [])
 
-    # Fetch all verified users with their preferences in one pass
+    # Fetch all verified users
     user_result = await db.execute(
-        select(User.id, User.email, User.name, User.locale, User.email_verified).where(
+        select(User.id, User.email, User.name, User.locale).where(
             User.email_verified.is_(True)
         )
     )
     user_rows = user_result.all()
+    if not user_rows:
+        return
+
+    user_ids = [row[0] for row in user_rows]
+
+    # Batch-fetch all preferences in ONE query (eliminates N+1)
+    pref_result = await db.execute(
+        select(UserPreference).where(UserPreference.user_id.in_(user_ids))
+    )
+    prefs_by_user: dict = {p.user_id: p for p in pref_result.scalars().all()}
 
     notified = 0
     email_sent = 0
-    for row in user_rows:
-        if len(row) == 5:
-            uid, user_email, user_name, user_locale, _ = row
-        else:
-            uid, user_email, user_name, _ = row
-            user_locale = "en"
-        pref_result = await db.execute(
-            select(UserPreference).where(UserPreference.user_id == uid)
-        )
-        user_pref = pref_result.scalar_one_or_none()
+    # Cap email sending to avoid hammering the transport for large user bases
+    _MAX_BREAKING_EMAILS_PER_ARTICLE = 200
+
+    for uid, user_email, user_name, user_locale in user_rows:
+        user_pref = prefs_by_user.get(uid)
 
         # Skip if personalization is on AND article topics don't match user interests
         if user_pref and user_pref.personalization_enabled:
@@ -383,13 +388,17 @@ async def create_breaking_news_alert(
         db.add(notif)
         notified += 1
 
-        # Send email if user has opted in
+        # Send email if user has opted in (honour per-article cap)
         breaking_email_enabled = (
             user_pref.email_breaking_news_enabled
             if user_pref and user_pref.email_breaking_news_enabled is not None
             else False
         )
-        if breaking_email_enabled and user_email:
+        if (
+            breaking_email_enabled
+            and user_email
+            and email_sent < _MAX_BREAKING_EMAILS_PER_ARTICLE
+        ):
             try:
                 from app.services.email_service import send_breaking_news_alert_email
 
@@ -527,7 +536,7 @@ async def run_scheduled_notifications(db: AsyncSession):
         )
 
 
-_STREAK_MILESTONE_DAYS = {7, 14, 30, 50, 100}
+_STREAK_MILESTONE_DAYS = {3, 7, 14, 30, 50, 100, 365}
 
 
 async def create_streak_milestone_notification(
@@ -554,11 +563,13 @@ async def create_streak_milestone_notification(
         return False
 
     badge_map = {
+        3: "First Streak 🙌",
         7: "Keep It Up 🔥",
         14: "You're on Fire 🔥🔥",
         30: "Incredible 🏆",
         50: "Elite Reader 🌟",
         100: "Legend 👑",
+        365: "365-Day Champion 🌟👑",
     }
     badge = badge_map.get(streak_days, "Well Done!")
 

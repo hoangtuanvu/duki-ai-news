@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
@@ -210,7 +210,11 @@ export default function FeedPage() {
   // Action menu — single fixed-position popup shared across all cards
   const [openMenuArticleId, setOpenMenuArticleId] = useState<string | null>(null)
   const [menuPos, setMenuPos] = useState<{ top: number; right: number }>(({ top: 0, right: 0 }))
-  const openMenuArticle = articles.find(a => a.id === openMenuArticleId) ?? null
+  // Memoized O(n) lookup — avoids re-scanning articles on every render (rerender-memo)
+  const openMenuArticle = useMemo(
+    () => articles.find(a => a.id === openMenuArticleId) ?? null,
+    [articles, openMenuArticleId],
+  )
   const closeMenu = useCallback(() => setOpenMenuArticleId(null), [])
 
   // Feedback toast
@@ -230,52 +234,40 @@ export default function FeedPage() {
   // Record visit for anonymous users
   useEffect(() => { if (isAnon) recordVisit() }, [isAnon, recordVisit])
 
-  // Load topics for filter bar — auth users get per-user unseen counts so the
-  // numbers shown in TopicFilterBar/TopicPulse match what the feed will show
+  // Load topics + sources in parallel on mount — both work for auth and anon (async-parallel)
   useEffect(() => {
-    const loader = isAnon ? getPublicTopics : getUnseenTopicCounts
-    loader().then((data: any) => {
-      if (data.topics) setTopicList(data.topics)
+    const topicLoader = isAnon ? getPublicTopics : getUnseenTopicCounts
+    const sourceLoader = isAnon ? getPublicSources : getSources
+    Promise.all([topicLoader(), sourceLoader()]).then(([topicData, sourceData]: any[]) => {
+      if (topicData.topics) setTopicList(topicData.topics)
+      setSources(sourceData.map((s: any) => ({ id: s.id, name: s.name, url: s.url })))
     }).catch(() => { })
   }, [isAnon])
 
-  // Load current preferences to know what's already followed (auth only)
+  // Load auth-only data in parallel — preferences, digest, and topic suggestions
+  // fire concurrently instead of sequentially (async-parallel)
   useEffect(() => {
     if (isAnon) return
-    getPreferences().then((p: any) => {
-      setFollowedTopics(new Set(p.preferred_topics || []))
-      setFollowedSources(new Set(p.preferred_source_ids || []))
-      // Sync reading preferences from backend to local store
+    Promise.all([
+      getPreferences(),
+      getSmartDigest(),
+      getSuggestedTopics(),
+    ]).then(([prefs, digest, sugg]: any[]) => {
+      // preferences
+      setFollowedTopics(new Set(prefs.preferred_topics || []))
+      setFollowedSources(new Set(prefs.preferred_source_ids || []))
       const store = useLocalPrefsStore.getState()
-      if (p.font_size) store.setFontSize(p.font_size)
-      if (p.content_density) store.setContentDensity(p.content_density)
-      if (p.feed_layout) store.setFeedLayout(p.feed_layout)
-      if (p.auto_mark_read_seconds != null) store.setAutoMarkReadSeconds(p.auto_mark_read_seconds)
-      if (p.summary_length_pref) store.setSummaryLengthPref(p.summary_length_pref)
-      if (p.highlight_keywords?.length) store.setHighlightKeywords(p.highlight_keywords)
-      if (p.daily_reading_goal != null) store.setDailyReadingGoal(p.daily_reading_goal)
-    }).catch(() => { })
-  }, [isAnon])
-
-  // Load Smart Digest (auth only)
-  useEffect(() => {
-    if (isAnon) return
-    getSmartDigest().then((d: any) => {
-      if (d.articles && d.articles.length > 0) setDigestArticles(d.articles)
-    }).catch(() => { })
-  }, [isAnon])
-
-  useEffect(() => {
-    if (isAnon) return
-    getSuggestedTopics().then((data) => {
-      setSuggestedTopics((data.suggestions || []).slice(0, 6))
-    }).catch(() => { })
-  }, [isAnon])
-
-  useEffect(() => {
-    const loadSources = isAnon ? getPublicSources : getSources
-    loadSources().then((data: any[]) => {
-      setSources(data.map((s) => ({ id: s.id, name: s.name, url: s.url })))
+      if (prefs.font_size) store.setFontSize(prefs.font_size)
+      if (prefs.content_density) store.setContentDensity(prefs.content_density)
+      if (prefs.feed_layout) store.setFeedLayout(prefs.feed_layout)
+      if (prefs.auto_mark_read_seconds != null) store.setAutoMarkReadSeconds(prefs.auto_mark_read_seconds)
+      if (prefs.summary_length_pref) store.setSummaryLengthPref(prefs.summary_length_pref)
+      if (prefs.highlight_keywords?.length) store.setHighlightKeywords(prefs.highlight_keywords)
+      if (prefs.daily_reading_goal != null) store.setDailyReadingGoal(prefs.daily_reading_goal)
+      // digest
+      if (digest.articles && digest.articles.length > 0) setDigestArticles(digest.articles)
+      // suggested topics
+      setSuggestedTopics((sugg.suggestions || []).slice(0, 6))
     }).catch(() => { })
   }, [isAnon])
 
@@ -758,13 +750,6 @@ export default function FeedPage() {
     setAnalysisPanelOpen(false)
   }, [selectedTopic]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    localStorage.setItem('duki_feed_review_mode', reviewMode)
-  }, [reviewMode])
-
-  useEffect(() => {
-    localStorage.setItem('duki_feed_freshness_hours', String(freshnessHours))
-  }, [freshnessHours])
 
   const isFreshWithinHours = (article: Article, hours: number) => {
     if (hours <= 0) return true
@@ -821,11 +806,28 @@ export default function FeedPage() {
     }
   }
 
-  const displayArticles = (searchResults ?? articles).filter((a) => {
-    if (!matchesReviewFilters(a)) return false
-    if (!isFreshWithinHours(a, freshnessHours)) return false
-    return true
-  })
+  // Memoized filtered view — only recomputes when articles or filter state changes (rerender-memo)
+  const displayArticles = useMemo(() => {
+    const base = searchResults ?? articles
+    return base.filter((a) => {
+      // matchesReviewFilters inlined
+      if (filterMultiAngle && a.angles_available.length === 0) return false
+      if (filterHighTrust && (a.trust_score == null || a.trust_score < 0.8)) return false
+      if (reviewMode === 'focused') {
+        const topicSet = isAnon ? new Set(localSelectedTopics) : followedTopics
+        const hasFocusedTopic = topicSet.size > 0 && (a.topics || []).some((t) => topicSet.has(t))
+        const hasFocusedSource = !isAnon && followedSources.has(a.source_id)
+        const noConstraints = topicSet.size === 0 && (isAnon || followedSources.size === 0)
+        if (!hasFocusedTopic && !hasFocusedSource && !noConstraints) return false
+      }
+      // isFreshWithinHours inlined
+      if (freshnessHours > 0) {
+        const stamp = a.published_at || a.ingested_at
+        if (stamp && new Date(stamp).getTime() < Date.now() - freshnessHours * 3_600_000) return false
+      }
+      return true
+    })
+  }, [searchResults, articles, filterMultiAngle, filterHighTrust, reviewMode, freshnessHours, isAnon, localSelectedTopics, followedTopics, followedSources])
 
   const hasLocalVisibilityFilters = localDismissedCount > 0 || localHiddenSourcesCount > 0
   const shouldSuggestLocalReset = isAnon && !loading && !searchResults && selectedTopic === null && displayArticles.length <= 2 && hasLocalVisibilityFilters
@@ -1720,8 +1722,8 @@ export default function FeedPage() {
                           setFilterSource('')
                           setFilterMultiAngle(false)
                           setFilterHighTrust(false)
-                          setReviewMode('all')
-                          setFreshnessHours(0)
+                          setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all')
+                          setFreshnessHours(0); localStorage.setItem('duki_feed_freshness_hours', '0')
                           setSortBy(defaultSortBy)
                           setSortOrder('desc')
                           if (isAnon) setLocalSortPref('date', 'desc')
@@ -1755,7 +1757,7 @@ export default function FeedPage() {
 
                     <div className="flex items-center gap-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg p-1">
                       <button
-                        onClick={() => setReviewMode('all')}
+                        onClick={() => { setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all') }}
                         className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'all'
                           ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)]'
                           : 'text-[var(--color-text-tertiary)]'
@@ -1764,7 +1766,7 @@ export default function FeedPage() {
                         {t('feed.reviewModeAll')}
                       </button>
                       <button
-                        onClick={() => setReviewMode('focused')}
+                        onClick={() => { setReviewMode('focused'); localStorage.setItem('duki_feed_review_mode', 'focused') }}
                         className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'focused'
                           ? 'bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
                           : 'text-[var(--color-text-tertiary)]'
@@ -1778,7 +1780,7 @@ export default function FeedPage() {
                     <div className="relative">
                       <select
                         value={freshnessHours}
-                        onChange={(e) => setFreshnessHours(Number(e.target.value))}
+                        onChange={(e) => { const h = Number(e.target.value); setFreshnessHours(h); localStorage.setItem('duki_feed_freshness_hours', String(h)) }}
                         className={`w-full !text-xs pl-2.5 pr-6 py-2 rounded-lg border appearance-none cursor-pointer transition-all ${freshnessHours > 0
                           ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
                           : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]'

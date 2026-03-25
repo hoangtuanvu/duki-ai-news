@@ -752,7 +752,9 @@ async def admin_send_email(
         )
         recipients = [(r.email, r.name) for r in result.all()]
     elif broadcast_all:
-        result = await db.execute(select(User.email, User.name))
+        result = await db.execute(
+            select(User.email, User.name).where(User.email_verified.is_(True))
+        )
         recipients = [(r.email, r.name) for r in result.all()]
     else:
         raise HTTPException(
