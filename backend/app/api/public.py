@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from collections import Counter
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, cast, literal, or_
+from sqlalchemy import select, func, desc, cast, literal, or_, text as sa_text
 from sqlalchemy.dialects.postgresql import JSONB
 import httpx
 import re
@@ -227,28 +227,28 @@ async def get_public_article(
 async def get_topics(
     db: AsyncSession = Depends(get_db),
 ):
-    """Return all known topics with their article counts."""
-    # Count articles per topic from the JSONB topics column
-    topic_counts: dict[str, int] = {}
-    for topic in ALL_TOPICS:
-        count_result = await db.execute(
-            select(func.count())
-            .select_from(Article)
-            .join(Source, Article.source_id == Source.id)
-            .where(
-                Article.is_deleted == False,
-                or_(
-                    Article.status.is_(None),
-                    Article.status != ArticleStatus.REMOVED,
-                ),
-                Source.user_id == None,
-                Source.is_active == True,
-                Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB)),
-            )
-        )
-        count = count_result.scalar() or 0
-        if count > 0:
-            topic_counts[topic] = count
+    """Return all known topics with their article counts — single query via LATERAL unnest."""
+    # Single query: unnest each article's topics JSONB array and count per topic.
+    # This replaces a previous N+1 loop (one DB round-trip per topic).
+    result = await db.execute(
+        sa_text("""
+            SELECT t.topic, COUNT(DISTINCT a.id)::int AS cnt
+            FROM articles a
+            JOIN sources s ON a.source_id = s.id
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+                COALESCE(a.topics, '[]'::jsonb)
+            ) AS t(topic)
+            WHERE a.is_deleted = FALSE
+              AND (a.status IS NULL OR a.status <> 'removed')
+              AND s.user_id IS NULL
+              AND s.is_active = TRUE
+              AND t.topic = ANY(:topics)
+            GROUP BY t.topic
+        """),
+        {"topics": ALL_TOPICS},
+    )
+    rows = result.fetchall()
+    topic_counts = {row[0]: row[1] for row in rows if row[1] > 0}
 
     # Sort by count descending
     sorted_topics = sorted(topic_counts.items(), key=lambda x: x[1], reverse=True)

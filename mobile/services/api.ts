@@ -126,9 +126,7 @@ api.interceptors.response.use(
       try {
         const refreshToken = await AsyncStorage.getItem('refreshToken');
         if (refreshToken) {
-          const { data } = await axios.post(`${API_BASE}/auth/refresh`, null, {
-            params: { refresh_token: refreshToken },
-          });
+          const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refresh_token: refreshToken });
           _accessToken = data.access_token;
           await AsyncStorage.setItem('accessToken', data.access_token);
           error.config.headers.Authorization = `Bearer ${data.access_token}`;

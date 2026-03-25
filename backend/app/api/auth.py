@@ -18,6 +18,7 @@ from app.schemas.auth import (
     OnboardingRequest,
     GoogleAuthRequest,
     ChangePasswordRequest,
+    RefreshTokenRequest,
 )
 from app.api.deps import get_current_user
 
@@ -584,12 +585,18 @@ async def change_password(
 
 
 @router.post("/refresh")
-async def refresh_token(refresh_token: str, db: AsyncSession = Depends(get_db)):
+async def refresh_token(body: RefreshTokenRequest, db: AsyncSession = Depends(get_db)):
+    """Exchange a refresh token (sent in the POST body) for a new access token.
+
+    The token is intentionally sent in the request body rather than as a URL
+    query parameter so it does not appear in server access logs, browser
+    history, or reverse-proxy cache headers.
+    """
     from jose import JWTError
 
     try:
         payload = jwt.decode(
-            refresh_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+            body.refresh_token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
         )
         if payload.get("type") != "refresh":
             raise HTTPException(status_code=401, detail="Invalid token type")

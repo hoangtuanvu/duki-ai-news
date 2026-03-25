@@ -89,6 +89,10 @@ async def get_generation_job(
     if not job:
         raise HTTPException(status_code=404, detail="Generation job not found")
 
+    # Prevent information disclosure: non-admins can only view their own jobs
+    if job.user_id != current_user.id and not current_user.is_admin:
+        raise HTTPException(status_code=404, detail="Generation job not found")
+
     return GenerationJobResponse(
         id=str(job.id),
         user_id=str(job.user_id),
@@ -116,6 +120,10 @@ async def review_generation_job(
     )
     job = result.scalar_one_or_none()
     if not job:
+        raise HTTPException(status_code=404, detail="Generation job not found")
+
+    # Owners can review their own jobs; admins can review any job
+    if job.user_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=404, detail="Generation job not found")
 
     if body.action == "approve":

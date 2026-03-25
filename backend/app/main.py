@@ -184,6 +184,20 @@ async def lifespan(app: FastAPI):
             settings.FRONTEND_URL,
         )
 
+    # Warn loudly when default secrets are used (critical in production)
+    _DEFAULT_SECRET = "your-secret-key-change-in-production-use-openssl-rand-hex-32"
+    _DEFAULT_ADMIN_KEY = "change-me-admin-setup-key"
+    if settings.SECRET_KEY == _DEFAULT_SECRET:
+        logger.warning(
+            "SECRET_KEY is the placeholder default — JWT tokens can be forged! "
+            "Set SECRET_KEY to a random 32-byte hex value (openssl rand -hex 32) in .env."
+        )
+    if settings.ADMIN_SETUP_KEY == _DEFAULT_ADMIN_KEY:
+        logger.warning(
+            "ADMIN_SETUP_KEY is the well-known default value — any user could promote "
+            "themselves to admin. Change ADMIN_SETUP_KEY in .env before going to production."
+        )
+
     await init_db()
     await _seed_default_sources()
     await _seed_discovery_pool()

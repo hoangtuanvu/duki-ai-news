@@ -22,6 +22,7 @@ GUEST_LIMITS = {
     "qa": 10,
     "agent": 5,
     "newsforge": 5,
+    "feedback": 5,
 }
 
 

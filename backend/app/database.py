@@ -2,11 +2,21 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import declarative_base
 from sqlalchemy import text
 from app.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DEBUG,
     future=True,
+    # Explicit pool settings prevent connection exhaustion under load.
+    # asyncpg uses a min_size/max_size pool internally; SQLAlchemy pool_size
+    # controls the number of persistent connections kept alive.
+    pool_size=10,
+    max_overflow=20,
+    pool_pre_ping=True,  # Detect stale connections before handing them out
+    pool_recycle=1800,   # Recycle connections every 30 min to avoid timeout kills
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -101,9 +111,15 @@ async def init_db():
             "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS input_topic VARCHAR(500)",
             "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS template VARCHAR(100)",
             "ALTER TABLE analysis_jobs ADD COLUMN IF NOT EXISTS cross_references JSONB",
+            # Performance indexes — generation_jobs, notifications, articles date range
+            "CREATE INDEX IF NOT EXISTS ix_generation_jobs_user ON generation_jobs (user_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_notifications_user ON notifications (user_id, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_articles_published ON articles (published_at DESC)",
         ]
         for stmt in alter_statements:
             try:
                 await conn.execute(text(stmt))
-            except Exception:
-                pass  # Column may already exist or constraint already dropped
+            except Exception as exc:
+                # Log at DEBUG — most failures are benign "column already exists"
+                # but surfacing them helps diagnose genuine migration errors.
+                logger.debug("Migration step skipped (%s): %s", type(exc).__name__, stmt)

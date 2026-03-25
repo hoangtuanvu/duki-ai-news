@@ -252,10 +252,10 @@ async def submit_personalization_feedback(
         if article.source_id in preferred_sources:
             preferred_sources.remove(article.source_id)
 
-    pref.preferred_topics = preferred_topics
-    pref.blocked_topics = blocked_topics
-    pref.preferred_source_ids = preferred_sources
-    pref.blocked_source_ids = blocked_sources
+    pref.preferred_topics = preferred_topics[:200]
+    pref.blocked_topics = blocked_topics[:200]
+    pref.preferred_source_ids = preferred_sources[:500]
+    pref.blocked_source_ids = blocked_sources[:500]
     await db.commit()
 
     return {

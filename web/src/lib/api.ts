@@ -49,12 +49,21 @@ export function setStoredUser(user: { id: string; email: string; name?: string }
   localStorage.setItem('user', JSON.stringify(user))
 }
 
+// Single shared promise to prevent concurrent token refresh races.
+// Multiple concurrent 401 responses all await the same refresh instead of
+// each triggering an independent (and conflicting) refresh request.
+let _refreshPromise: Promise<boolean> | null = null
+
 async function refreshAccessToken(): Promise<boolean> {
   if (!refreshToken) return false
   try {
-    const res = await fetch(`${API_BASE}/auth/refresh?refresh_token=${encodeURIComponent(refreshToken)}`, {
+    // Send the token in the POST body — NOT as a URL query parameter.
+    // Tokens in URLs appear in server access logs, browser history, and proxy
+    // cache headers, creating unnecessary exposure vectors.
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
     })
     if (!res.ok) { clearTokens(); return false }
     const data = await res.json()
@@ -74,7 +83,11 @@ export async function api(path: string, options: RequestInit = {}): Promise<any>
   let res = await fetch(`${API_BASE}${path}`, { ...options, headers })
 
   if (res.status === 401 && accessToken) {
-    const ok = await refreshAccessToken()
+    // Deduplicate concurrent refresh: reuse any in-flight refresh promise
+    if (!_refreshPromise) {
+      _refreshPromise = refreshAccessToken().finally(() => { _refreshPromise = null })
+    }
+    const ok = await _refreshPromise
     if (ok) {
       headers['Authorization'] = `Bearer ${accessToken}`
       res = await fetch(`${API_BASE}${path}`, { ...options, headers })

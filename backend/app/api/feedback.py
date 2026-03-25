@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 from uuid import UUID
 from app.database import get_db
-from app.api.deps import get_current_user, get_optional_user
+from fastapi import Request
+from app.api.deps import get_current_user, get_optional_user, check_guest_limit
 from app.models.user import User
 from app.models.feedback import Feedback
 from app.schemas.feedback import FeedbackCreate, FeedbackResponse
@@ -19,10 +20,13 @@ router = APIRouter()
 @router.post("", response_model=FeedbackResponse)
 async def submit_feedback(
     body: FeedbackCreate,
+    request: Request,
     current_user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Submit feedback — works for both authenticated and anonymous users."""
+    if current_user is None:
+        await check_guest_limit("feedback", request)
     fb = Feedback(
         user_id=current_user.id if current_user else None,
         category=body.category.value,

@@ -465,17 +465,20 @@ async def get_unseen_topic_counts(
                     )
                 )
 
+    # Single query: fetch all topic lists from qualifying unseen articles, then
+    # count in Python.  Replaces the previous N+1 loop (one DB round-trip per topic).
+    topics_only_query = base_query.with_only_columns(Article.topics)
+    topics_rows = await db.execute(topics_only_query)
+    all_topic_lists = topics_rows.scalars().all()
+
+    all_topics_set = set(ALL_TOPICS)
     topic_counts: dict[str, int] = {}
-    for topic in ALL_TOPICS:
-        topic_query = base_query.where(
-            Article.topics.op("@>")(cast(literal(f'["{topic}"]'), JSONB))
-        )
-        count_result = await db.execute(
-            select(func.count()).select_from(topic_query.subquery())
-        )
-        count = count_result.scalar() or 0
-        if count > 0:
-            topic_counts[topic] = count
+    for topic_list in all_topic_lists:
+        if not topic_list:
+            continue
+        for t in topic_list:
+            if t in all_topics_set:
+                topic_counts[t] = topic_counts.get(t, 0) + 1
 
     sorted_topics = sorted(topic_counts.items(), key=lambda x: x[1], reverse=True)
     return {
