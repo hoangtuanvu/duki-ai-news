@@ -1,5 +1,4 @@
 import { useRef, useState, useEffect } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 interface TopicFilterBarProps {
@@ -32,73 +31,74 @@ export default function TopicFilterBar({ topics, selectedTopic, onSelectTopic }:
         }
     }, [topics])
 
-    const scroll = (dir: 'left' | 'right') => {
-        const el = scrollRef.current
-        if (!el) return
-        el.scrollBy({ left: dir === 'left' ? -200 : 200, behavior: 'smooth' })
-    }
-
     if (topics.length === 0) return null
 
     return (
-        <div className="relative group/scroll mb-4">
-            {/* Scroll left button */}
+        <div className="relative mb-4">
+            {/* Gradient fade — left edge */}
             {canScrollLeft && (
-                <button
-                    onClick={() => scroll('left')}
-                    className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border)] shadow-md flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-all"
-                    aria-label={t('topicFilter.scrollLeft')}
-                >
-                    <ChevronLeft className="w-4 h-4" />
-                </button>
+                <div
+                    className="absolute left-0 top-0 bottom-0 w-10 z-10 pointer-events-none"
+                    style={{ background: 'linear-gradient(to right, var(--color-surface-card), transparent)' }}
+                />
             )}
 
             {/* Topic pills — horizontally scrollable */}
             <div
                 ref={scrollRef}
-                className="flex items-center gap-2 overflow-x-auto scrollbar-hide py-1 px-1"
+                className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-1 px-1"
                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
             >
                 {/* "All" pill */}
                 <button
                     onClick={() => onSelectTopic(null)}
-                    className={`shrink-0 px-4 py-2 !text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === null
-                        ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
-                        : 'bg-[var(--color-surface-card)] !text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
+                    className={`shrink-0 px-3.5 py-1.5 !text-[13px] font-semibold rounded-full border transition-all duration-200 whitespace-nowrap active:scale-95 ${selectedTopic === null
+                        ? 'text-white border-transparent shadow-sm'
+                        : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/50 hover:text-[var(--color-ai-accent)] hover:-translate-y-px'
                         }`}
+                    style={selectedTopic === null ? {
+                        background: 'linear-gradient(135deg, var(--color-ai-accent), color-mix(in srgb, var(--color-ai-accent) 80%, #7c3aed))',
+                        boxShadow: '0 2px 8px -2px rgba(99,102,241,0.5)',
+                    } : undefined}
                 >
                     {t('topicFilter.all')}
                 </button>
 
-                {topics.map((topic) => (
-                    <button
-                        key={topic.name}
-                        onClick={() => onSelectTopic(selectedTopic === topic.name ? null : topic.name)}
-                        className={`shrink-0 px-4 py-2 !text-sm font-medium rounded-full border transition-all duration-150 whitespace-nowrap ${selectedTopic === topic.name
-                            ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm'
-                            : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
-                            }`}
-                    >
-                        {t(`topic.${topic.name}`, topic.name)}
-                        {topic.article_count > 0 && (
-                            <span className={`ml-1.5 !text-[10px] font-normal ${selectedTopic === topic.name ? 'text-white/70' : 'text-[var(--color-text-tertiary)]'
-                                }`}>
-                                {topic.article_count}
-                            </span>
-                        )}
-                    </button>
-                ))}
+                {topics.map((topic) => {
+                    const isActive = selectedTopic === topic.name
+                    return (
+                        <button
+                            key={topic.name}
+                            onClick={() => onSelectTopic(isActive ? null : topic.name)}
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-medium rounded-full border transition-all duration-200 whitespace-nowrap active:scale-95 ${isActive
+                                ? 'text-white border-transparent shadow-sm'
+                                : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/50 hover:text-[var(--color-ai-accent)] hover:-translate-y-px'
+                                }`}
+                            style={isActive ? {
+                                background: 'linear-gradient(135deg, var(--color-ai-accent), color-mix(in srgb, var(--color-ai-accent) 80%, #7c3aed))',
+                                boxShadow: '0 2px 8px -2px rgba(99,102,241,0.5)',
+                            } : undefined}
+                        >
+                            {t(`topic.${topic.name}`, { defaultValue: topic.name })}
+                            {topic.article_count > 0 && (
+                                <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold leading-none transition-all ${isActive
+                                    ? 'bg-white/25 text-white'
+                                    : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]'
+                                    }`}>
+                                    {topic.article_count > 99 ? '99+' : topic.article_count}
+                                </span>
+                            )}
+                        </button>
+                    )
+                })}
             </div>
 
-            {/* Scroll right button */}
+            {/* Gradient fade — right edge */}
             {canScrollRight && (
-                <button
-                    onClick={() => scroll('right')}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[var(--color-surface-card)] border border-[var(--color-border)] shadow-md flex items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-all"
-                    aria-label={t('topicFilter.scrollRight')}
-                >
-                    <ChevronRight className="w-4 h-4" />
-                </button>
+                <div
+                    className="absolute right-0 top-0 bottom-0 w-10 z-10 pointer-events-none"
+                    style={{ background: 'linear-gradient(to left, var(--color-surface-card), transparent)' }}
+                />
             )}
         </div>
     )

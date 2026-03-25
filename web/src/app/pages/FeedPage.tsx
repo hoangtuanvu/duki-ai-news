@@ -92,14 +92,23 @@ function TrustBadge({ score }: { score: number | null }) {
       : 'text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8'
   const Icon = pct >= 80 ? Shield : AlertTriangle
   return (
-    <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${colorClass}`} aria-label={`Trust score: ${pct}%`}>
-      <Icon className="w-3 h-3" /> {pct}%
+    <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full border ${colorClass} ${pct >= 80 ? 'border-[var(--color-trust-high)]/20' : pct >= 50 ? 'border-[var(--color-trust-mid)]/20' : 'border-[var(--color-trust-low)]/20'}`} aria-label={`Trust score: ${pct}%`}>
+      <Icon className="w-2.5 h-2.5" /> {pct}%
     </span>
   )
 }
 
 function UnseenDot() {
-  return <span className="w-2 h-2 rounded-full bg-[var(--color-unseen-dot)] shrink-0" aria-label="New unseen article" />
+  return <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-unseen-dot)] shrink-0 unseen-dot-pulse" aria-label="New unseen article" />
+}
+
+/** Returns freshness class / label for article time — visually signals hot/recent articles */
+function getFreshnessInfo(dateStr: string | null): { className: string; isHot: boolean } {
+  if (!dateStr) return { className: '', isHot: false }
+  const mins = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000)
+  if (mins < 60) return { className: 'time-hot', isHot: true }
+  if (mins < 360) return { className: 'time-recent', isHot: false }
+  return { className: '', isHot: false }
 }
 
 export default function FeedPage() {
@@ -966,8 +975,8 @@ export default function FeedPage() {
                       title={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
                       aria-label={isFollowed ? t('feed.unfollowTopic', { topic: topic.name }) : t('feed.followTopic', { topic: topic.name })}
                       className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-all ${isFollowed
-                          ? 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10'
-                          : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/10'
+                        ? 'text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10'
+                        : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/10'
                         }`}
                     >
                       {isFollowed ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
@@ -1534,7 +1543,7 @@ export default function FeedPage() {
           {!isAnon && newArticlesBanner && newArticlesCount > 0 && (
             <button
               onClick={loadArticles}
-              className="w-full flex items-center justify-center gap-2.5 py-3 text-sm font-semibold text-white transition-all duration-200 active:scale-[0.98] shadow-sm shrink-0"
+              className="w-full flex items-center justify-center gap-2.5 py-3 text-sm font-semibold text-white transition-all duration-200 active:scale-[0.98] shadow-sm shrink-0 banner-slide-down"
               style={{ background: 'linear-gradient(135deg, var(--color-ai-accent), var(--color-unseen-dot))' }}
             >
               <span className="relative flex items-center justify-center w-6 h-6 rounded-full bg-white/25 text-xs font-bold shrink-0">
@@ -1976,228 +1985,230 @@ export default function FeedPage() {
                 )}
                 <div className={
                   feedLayout === 'magazine'
-                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+                    ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 card-enter-stagger'
                     : feedLayout === 'list'
-                      ? 'space-y-1'
-                      : 'space-y-3'
+                      ? 'space-y-1 card-enter-stagger'
+                      : 'space-y-3 card-enter-stagger'
                 } aria-live="polite">
-                  {displayArticles.map((article) => (
-                    <article
-                      key={article.id}
-                      data-article-id={article.id}
-                      className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-xl' : 'rounded-2xl'} border transition-all duration-250 overflow-hidden ${selectedIds.has(article.id)
-                        ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                        : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] hover:-translate-y-[2px]'
-                        }`}
-                      onClick={selectMode ? () => toggleSelect(article.id) : undefined}
-                      style={{
-                        boxShadow: selectedIds.has(article.id) ? undefined : 'var(--shadow-card)',
-                        ...(selectMode ? { cursor: 'pointer' } : undefined),
-                      }}
-                    >
-                      {/* Trust accent bar — animates width on hover */}
-                      <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'
-                        : (article.trust_score ?? 0) >= 0.5 ? 'bg-[var(--color-trust-mid)]'
-                          : article.trust_score != null ? 'bg-[var(--color-trust-low)]'
-                            : 'bg-[var(--color-border-hover)]'} opacity-60 group-hover:opacity-100`}
-                      />
+                  {displayArticles.map((article) => {
+                    const { className: freshnessClass, isHot } = getFreshnessInfo(article.published_at || article.ingested_at)
+                    return (
+                      <article
+                        key={article.id}
+                        data-article-id={article.id}
+                        className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-xl' : 'rounded-2xl'} border transition-all duration-250 overflow-hidden ${selectedIds.has(article.id)
+                          ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
+                          : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] hover:-translate-y-[2px]'
+                          } ${isHot ? 'fresh-article-glow' : ''}`}
+                        onClick={selectMode ? () => toggleSelect(article.id) : undefined}
+                        style={{
+                          boxShadow: selectedIds.has(article.id) ? undefined : 'var(--shadow-card)',
+                          ...(selectMode ? { cursor: 'pointer' } : undefined),
+                        }}
+                      >
+                        {/* Trust accent bar — animates width on hover */}
+                        <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'
+                          : (article.trust_score ?? 0) >= 0.5 ? 'bg-[var(--color-trust-mid)]'
+                            : article.trust_score != null ? 'bg-[var(--color-trust-low)]'
+                              : 'bg-[var(--color-border-hover)]'} opacity-60 group-hover:opacity-100`}
+                        />
 
-                      {/* Paywall ribbon */}
-                      {article.is_paywalled && (
-                        <div className="absolute top-3 right-3 z-10">
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--color-trust-mid)]/10 text-[var(--color-trust-mid)] border border-[var(--color-trust-mid)]/20 tracking-wide uppercase">
-                            {t('feed.paywall')}
-                          </span>
-                        </div>
-                      )}
+                        {/* Paywall ribbon */}
+                        {article.is_paywalled && (
+                          <div className="absolute top-3 right-3 z-10">
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--color-trust-mid)]/10 text-[var(--color-trust-mid)] border border-[var(--color-trust-mid)]/20 tracking-wide uppercase">
+                              {t('feed.paywall')}
+                            </span>
+                          </div>
+                        )}
 
-                      {/* Main card content */}
-                      <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-5 sm:p-6' : 'p-4 sm:p-5'}>
-                        <div className="flex gap-3.5">
-                          {/* Thumbnail — larger, with gradient fallback */}
-                          <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                            <div className={`${feedLayout === 'list' ? 'w-[64px] h-[64px]' : 'w-[88px] h-[88px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
-                              {article.thumbnail_url ? (
-                                <img
-                                  src={article.thumbnail_url}
-                                  alt=""
-                                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
-                                  loading="lazy"
-                                  onError={(e) => {
-                                    const el = e.target as HTMLImageElement
-                                    el.style.display = 'none'
-                                    const parent = el.parentElement
-                                    if (parent) {
-                                      parent.style.display = 'flex'
-                                      parent.style.alignItems = 'center'
-                                      parent.style.justifyContent = 'center'
-                                      parent.style.background = 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))'
-                                      const icon = document.createElement('div')
-                                      icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.25;color:var(--color-text-tertiary)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>'
-                                      parent.appendChild(icon)
-                                    }
-                                  }}
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}>
-                                  <Newspaper className="w-7 h-7 opacity-20 text-[var(--color-text-secondary)]" />
+                        {/* Main card content */}
+                        <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-5 sm:p-6' : 'p-4 sm:p-5'}>
+                          <div className="flex gap-3.5">
+                            {/* Thumbnail — larger, with gradient fallback */}
+                            <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                              <div className={`${feedLayout === 'list' ? 'w-[64px] h-[64px]' : 'w-[88px] h-[88px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
+                                {article.thumbnail_url ? (
+                                  <img
+                                    src={article.thumbnail_url}
+                                    alt=""
+                                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                      const el = e.target as HTMLImageElement
+                                      el.style.display = 'none'
+                                      const parent = el.parentElement
+                                      if (parent) {
+                                        parent.style.display = 'flex'
+                                        parent.style.alignItems = 'center'
+                                        parent.style.justifyContent = 'center'
+                                        parent.style.background = 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))'
+                                        const icon = document.createElement('div')
+                                        icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.25;color:var(--color-text-tertiary)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>'
+                                        parent.appendChild(icon)
+                                      }
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}>
+                                    <Newspaper className="w-7 h-7 opacity-20 text-[var(--color-text-secondary)]" />
+                                  </div>
+                                )}
+                              </div>
+                            </Link>
+
+                            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                              {/* Source + meta row */}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {selectMode ? (
+                                  <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
+                                ) : (
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isHot ? 'bg-[var(--color-trust-high)] unseen-dot-pulse' : 'bg-[var(--color-unseen-dot)]'}`} aria-label="Unseen" />
+                                )}
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
+                                  className={`inline-flex items-center gap-0.5 !text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
+                                    ? 'text-[var(--color-trust-high)]'
+                                    : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
+                                    }`}
+                                  title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
+                                >
+                                  {article.source_name || t('common.unknown')}
+                                  {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
+                                </button>
+                                <span className="text-[var(--color-border-hover)] text-xs">·</span>
+                                <span className={`text-[10px] flex items-center gap-0.5 ${freshnessClass}`}>
+                                  <Clock className="w-3 h-3" />
+                                  {article.published_at ? timeAgo(article.published_at, t) : timeAgo(article.ingested_at, t)}
+                                  {isHot && <span className="ml-0.5 inline-flex items-center px-1 py-px rounded text-[9px] font-bold bg-[var(--color-trust-high)]/10 text-[var(--color-trust-high)] border border-[var(--color-trust-high)]/20">NEW</span>}
+                                </span>
+                                {article.reading_time_minutes != null && (
+                                  <>
+                                    <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
+                                    <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
+                                      <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
+                                    </span>
+                                  </>
+                                )}
+                                <TrustBadge score={article.trust_score} />
+                              </div>
+
+                              {/* Headline */}
+                              <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                                <h2 className={`${fontSize === 'small' ? 'text-xs sm:text-sm' : fontSize === 'large' ? 'text-base sm:text-[17px]' : 'text-sm sm:text-[15px]'} font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight`}>
+                                  {article.title || t('common.untitled')}
+                                </h2>
+                              </Link>
+
+                              {/* AI Summary — always visible: AI-first experience */}
+                              {article.extractive_summary && (
+                                <div className="ai-summary-accent mt-0.5">
+                                  <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${feedLayout === 'list' || contentDensity === 'compact' ? 'line-clamp-1' : 'line-clamp-2'} leading-relaxed`}>
+                                    <HighlightedText text={stripMarkdown(article.extractive_summary)} />
+                                  </p>
+                                </div>
+                              )}
+
+                              {/* Topic chips + AI badge — hidden in list layout */}
+                              {feedLayout !== 'list' && ((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
+                                <div className="flex flex-wrap gap-1 mt-0.5">
+                                  {article.topics?.slice(0, 3).map((topic) => {
+                                    const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
+                                    return (
+                                      <button
+                                        key={topic}
+                                        onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
+                                        title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
+                                        className={`topic-pill inline-flex items-center gap-0.5 !text-[10px] font-medium px-2 py-0.5 rounded-full border transition-all duration-150 leading-none hover:-translate-y-px ${following
+                                          ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
+                                          : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
+                                          }`}
+                                      >
+                                        {following && <span className="text-[var(--color-ai-accent)]">✓</span>}{t(`topic.${topic}`, { defaultValue: topic })}
+                                      </button>
+                                    )
+                                  })}
+                                  {article.angles_available.length > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[var(--color-ai-accent)] bg-gradient-to-r from-[var(--color-ai-accent)]/10 to-[var(--color-ai-accent)]/5 border border-[var(--color-ai-accent)]/20 px-1.5 py-0.5 rounded-full">
+                                      <Sparkles className="w-2.5 h-2.5" /> {t('common.ai')}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </div>
-                          </Link>
-
-                          <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                            {/* Source + meta row */}
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {selectMode ? (
-                                <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
-                              ) : (
-                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-unseen-dot)] shrink-0" aria-label="Unseen" />
-                              )}
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
-                                className={`inline-flex items-center gap-0.5 !text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
-                                  ? 'text-[var(--color-trust-high)]'
-                                  : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
-                                  }`}
-                                title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
-                              >
-                                {article.source_name || t('common.unknown')}
-                                {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
-                              </button>
-                              <span className="text-[var(--color-border-hover)] text-xs">·</span>
-                              <span className="text-[10px] text-[var(--color-text-tertiary)] flex items-center gap-0.5">
-                                <Clock className="w-3 h-3" />
-                                {article.published_at ? timeAgo(article.published_at, t) : timeAgo(article.ingested_at, t)}
-                              </span>
-                              {article.reading_time_minutes != null && (
-                                <>
-                                  <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
-                                  <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
-                                    <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
-                                  </span>
-                                </>
-                              )}
-                              <TrustBadge score={article.trust_score} />
-                            </div>
-
-                            {/* Headline */}
-                            <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                              <h2 className={`${fontSize === 'small' ? 'text-xs sm:text-sm' : fontSize === 'large' ? 'text-base sm:text-[17px]' : 'text-sm sm:text-[15px]'} font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight`}>
-                                {article.title || t('common.untitled')}
-                              </h2>
-                            </Link>
-
-                            {/* AI Summary — always visible: AI-first experience */}
-                            {article.extractive_summary && (
-                              <div className="flex items-start gap-1.5 border-l-2 border-[var(--color-ai-accent)]/50 pl-2">
-                                <Sparkles className="w-3 h-3 text-[var(--color-ai-accent)] shrink-0 mt-0.5" />
-                                <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${feedLayout === 'list' || contentDensity === 'compact' ? 'line-clamp-1' : 'line-clamp-2'} leading-relaxed`}>
-                                  <HighlightedText text={stripMarkdown(article.extractive_summary)} />
-                                </p>
-                              </div>
-                            )}
-
-                            {/* Topic chips + AI badge — hidden in list layout */}
-                            {feedLayout !== 'list' && ((article.topics && article.topics.length > 0) || article.angles_available.length > 0) && (
-                              <div className="flex flex-wrap gap-1 mt-0.5">
-                                {article.topics?.slice(0, 3).map((topic) => {
-                                  const following = isAnon ? localSelectedTopics.includes(topic) : followedTopics.has(topic)
-                                  return (
-                                    <button
-                                      key={topic}
-                                      onClick={(e) => { e.stopPropagation(); handleFollowTopic(topic) }}
-                                      title={following ? t('feed.unfollowTopic', { topic }) : t('feed.followTopic', { topic })}
-                                      className={`font-normal px-1 py-px rounded border transition-all duration-150 leading-none ${following
-                                        ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] border-[var(--color-ai-accent)]/30'
-                                        : 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/40 hover:text-[var(--color-ai-accent)]'
-                                        }`}
-                                      style={{ fontSize: '10px' }}
-                                    >
-                                      {following ? '✓ ' : ''}{t(`topic.${topic}`, { defaultValue: topic })}
-                                    </button>
-                                  )
-                                })}
-                                {article.angles_available.length > 0 && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20 px-1.5 py-0.5 rounded-md">
-                                    <Sparkles className="w-2.5 h-2.5" /> {t('common.ai')}
-                                  </span>
-                                )}
-                              </div>
-                            )}
                           </div>
+
+                          {/* Action bar */}
+                          {!selectMode && (
+                            <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
+                              <div className="flex items-center gap-2">
+                                <Link
+                                  to={`/article/${article.id}`}
+                                  state={{ backgroundLocation: location }}
+                                  className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
+                                >
+                                  {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
+                                </Link>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    if (isAnon) { setGuestTrialModal('angle_locked'); return }
+                                    setAngleArticle(article)
+                                    setSelectedAngle('summary')
+                                    loadAngleSummary(article.id, 'summary')
+                                    markAnalyzeUsed()
+                                    addToAnalyzedHistory(article)
+                                    setAnalysisPanelOpen(true)
+                                  }}
+                                  className="inline-flex items-center gap-1.5 !text-xs font-semibold p-2 sm:px-3 sm:py-1.5 rounded-xl bg-[var(--color-ai-accent)] text-white shadow-sm hover:bg-[var(--color-ai-accent)]/90 hover:shadow-md transition-all duration-200 tracking-wide group"
+                                  title={t('feed.analyzeArticle')}
+                                >
+                                  <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
+                                  <span className="sm:inline">{t('feed.analyze')}</span>
+                                </button>
+                              </div>
+
+                              {/* Inline bookmark button */}
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
+                                  className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
+                                    ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                                    : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8'
+                                    }`}
+                                  title={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
+                                  aria-label={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
+                                  aria-pressed={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)}
+                                >
+                                  {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
+                                    ? <BookmarkCheck className="w-3.5 h-3.5" />
+                                    : <Bookmark className="w-3.5 h-3.5" />}
+                                </button>
+
+                                {/* More actions trigger */}
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect()
+                                    setMenuPos({
+                                      top: rect.bottom + 6,
+                                      right: window.innerWidth - rect.right,
+                                    })
+                                    setOpenMenuArticleId(prev => prev === article.id ? null : article.id)
+                                  }}
+                                  className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
+                                  title={t('feed.actionMenu')}
+                                  aria-label={t('feed.actionMenu')}
+                                >
+                                  <MoreVertical className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-
-                        {/* Action bar */}
-                        {!selectMode && (
-                          <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
-                            <div className="flex items-center gap-2">
-                              <Link
-                                to={`/article/${article.id}`}
-                                state={{ backgroundLocation: location }}
-                                className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline"
-                              >
-                                {t('feed.readMore')} <ChevronRight className="w-3 h-3" />
-                              </Link>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  if (isAnon) { setGuestTrialModal('angle_locked'); return }
-                                  setAngleArticle(article)
-                                  setSelectedAngle('summary')
-                                  loadAngleSummary(article.id, 'summary')
-                                  markAnalyzeUsed()
-                                  addToAnalyzedHistory(article)
-                                  setAnalysisPanelOpen(true)
-                                }}
-                                className="inline-flex items-center gap-1.5 !text-xs font-semibold p-2 sm:px-3 sm:py-1.5 rounded-xl bg-[var(--color-ai-accent)] text-white shadow-sm hover:bg-[var(--color-ai-accent)]/90 hover:shadow-md transition-all duration-200 tracking-wide group"
-                                title={t('feed.analyzeArticle')}
-                              >
-                                <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
-                                <span className="sm:inline">{t('feed.analyze')}</span>
-                              </button>
-                            </div>
-
-                            {/* Inline bookmark button */}
-                            <div className="flex items-center gap-0.5">
-                              <button
-                                onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
-                                className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
-                                  ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
-                                  : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8'
-                                  }`}
-                                title={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
-                                aria-label={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked) ? t('feed.removeBookmark') : t('feed.bookmark')}
-                                aria-pressed={(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)}
-                              >
-                                {(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)
-                                  ? <BookmarkCheck className="w-3.5 h-3.5" />
-                                  : <Bookmark className="w-3.5 h-3.5" />}
-                              </button>
-
-                              {/* More actions trigger */}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect()
-                                  setMenuPos({
-                                    top: rect.bottom + 6,
-                                    right: window.innerWidth - rect.right,
-                                  })
-                                  setOpenMenuArticleId(prev => prev === article.id ? null : article.id)
-                                }}
-                                className="p-2 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] active:scale-90 transition-all duration-150"
-                                title={t('feed.actionMenu')}
-                                aria-label={t('feed.actionMenu')}
-                              >
-                                <MoreVertical className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+                      </article>
+                    )
+                  })}
                 </div>
               </>
             )}

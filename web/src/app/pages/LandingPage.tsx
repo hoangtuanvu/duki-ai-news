@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   Eye, Sparkles, Shield, PenTool, Globe,
-  MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot, Tag,
+  MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot, Tag, Zap, BarChart3, CheckCircle2,
 } from 'lucide-react'
 
 // ─── Static data ──────────────────────────────────────────────
@@ -11,6 +11,13 @@ import {
 const FEATURE_ICONS = [Eye, Sparkles, Shield, TrendingUp, Bot, PenTool, Globe, MessageCircle]
 const FEATURE_KEYS = [
   'unseenFeed', 'multiAngle', 'trustScoring', 'trends', 'aiAgent', 'newsforge', 'sourceDiscovery', 'articleQA',
+]
+
+const STATS: { valueKey: string; labelKey: string; icon: React.ElementType }[] = [
+  { valueKey: 'landing.stat1Value', labelKey: 'landing.stat1Label', icon: BarChart3 },
+  { valueKey: 'landing.stat2Value', labelKey: 'landing.stat2Label', icon: Shield },
+  { valueKey: 'landing.stat3Value', labelKey: 'landing.stat3Label', icon: Sparkles },
+  { valueKey: 'landing.stat4Value', labelKey: 'landing.stat4Label', icon: Zap },
 ]
 
 // ─── Component ────────────────────────────────────────────────
@@ -156,6 +163,25 @@ export default function LandingPage() {
           </div>
         </div>
 
+        {/* ─────────────── STATS BAR ─────────────── */}
+        <div className="lp-stats-bar">
+          <div className="lp-container">
+            <div className="lp-stats-grid">
+              {STATS.map(({ valueKey, labelKey, icon: Icon }) => (
+                <div key={labelKey} className="lp-stat-item">
+                  <div className="lp-stat-icon">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="lp-stat-value">{t(valueKey)}</div>
+                    <div className="lp-stat-label">{t(labelKey)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
         {/* ─────────────── FEATURES ─────────────── */}
         <section id="features" className="lp-section">
           <div className="lp-container">
@@ -262,6 +288,48 @@ export default function LandingPage() {
                   <div className="lp-feature-icon"><Icon className="w-5 h-5" /></div>
                   <h3 className="lp-feature-title">{t(`landing.nf${i + 1}Title`)}</h3>
                   <p className="lp-feature-desc">{t(`landing.nf${i + 1}Desc`)}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ─────────────── WHY DIFFERENT ─────────────── */}
+        <section className="lp-section lp-section-alt">
+          <div className="lp-container">
+            <div className="lp-section-center">
+              <div className="lp-section-label" data-lp-reveal>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {t('landing.whyLabel', { defaultValue: 'Why DukiNews' })}
+              </div>
+              <h2 className="lp-section-title" data-lp-reveal>
+                {t('landing.whyTitle', { defaultValue: 'Read smarter, not' })}
+                <span className="lp-gradient-text">{t('landing.whyTitleGradient', { defaultValue: ' harder' })}</span>
+              </h2>
+            </div>
+            <div className="lp-compare-table" data-lp-reveal>
+              <div className="lp-compare-header">
+                <div />
+                <div className="lp-compare-col-header">{t('landing.compareTraditional', { defaultValue: 'Traditional News' })}</div>
+                <div className="lp-compare-col-header lp-compare-duki">
+                  <Sparkles className="w-4 h-4" style={{ display: 'inline', marginRight: 6 }} />
+                  {t('landing.compareDuki', { defaultValue: 'DukiNews' })}
+                </div>
+              </div>
+              {[
+                { feature: t('landing.cf1', { defaultValue: 'Content personalization' }), trad: t('landing.cf1Trad', { defaultValue: 'Algorithm-driven, opaque' }), duki: t('landing.cf1Duki', { defaultValue: 'Your topics, your sources' }) },
+                { feature: t('landing.cf2', { defaultValue: 'Source credibility' }), trad: t('landing.cf2Trad', { defaultValue: 'No visibility' }), duki: t('landing.cf2Duki', { defaultValue: 'AI trust score on every article' }) },
+                { feature: t('landing.cf3', { defaultValue: 'Multiple perspectives' }), trad: t('landing.cf3Trad', { defaultValue: 'Single editorial view' }), duki: t('landing.cf3Duki', { defaultValue: '4 AI-generated angles per story' }) },
+                { feature: t('landing.cf4', { defaultValue: 'News research' }), trad: t('landing.cf4Trad', { defaultValue: 'Manual search across tabs' }), duki: t('landing.cf4Duki', { defaultValue: 'Conversational AI agent' }) },
+                { feature: t('landing.cf5', { defaultValue: 'Reading history' }), trad: t('landing.cf5Trad', { defaultValue: 'Repeated stories, no tracking' }), duki: t('landing.cf5Duki', { defaultValue: 'Unseen-first feed, zero repeats' }) },
+              ].map(({ feature, trad, duki }) => (
+                <div key={feature} className="lp-compare-row">
+                  <div className="lp-compare-feature">{feature}</div>
+                  <div className="lp-compare-trad">{trad}</div>
+                  <div className="lp-compare-duki-cell">
+                    <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--color-trust-high)', flexShrink: 0, marginRight: 6 }} />
+                    {duki}
+                  </div>
                 </div>
               ))}
             </div>
@@ -684,6 +752,70 @@ const LP_CSS = `
     font-size: 13px; color: var(--color-text-secondary); line-height: 2.2;
   }
 
+  /* ── Stats bar ───────────────────────────────────────────── */
+  .lp-stats-bar {
+    background: color-mix(in srgb, var(--color-ai-accent) 5%, var(--color-surface-card));
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+    padding: 24px 0;
+  }
+  .lp-stats-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 12px; text-align: center;
+  }
+  .lp-stat-item {
+    display: flex; align-items: center; justify-content: center;
+    gap: 12px;
+  }
+  .lp-stat-icon {
+    width: 36px; height: 36px; border-radius: 8px; flex-shrink: 0;
+    background: color-mix(in srgb, var(--color-ai-accent) 10%, transparent);
+    color: var(--color-ai-accent);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .lp-stat-value {
+    font-size: 22px; font-weight: 800; line-height: 1;
+    font-family: var(--font-display, 'Poppins'), var(--font-sans);
+    background: linear-gradient(135deg, var(--color-ai-accent), color-mix(in srgb, var(--color-ai-accent) 75%, #7c3aed));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .lp-stat-label { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; }
+
+  /* ── Comparison table ────────────────────────────────────── */
+  .lp-compare-table {
+    margin-top: 40px;
+    border: 1px solid var(--color-border);
+    border-radius: 16px; overflow: hidden;
+    background: var(--color-surface-card);
+  }
+  .lp-compare-header {
+    display: grid; grid-template-columns: 2fr 1.5fr 1.5fr;
+    background: var(--color-surface);
+    padding: 12px 20px; gap: 16px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .lp-compare-col-header {
+    font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .06em; color: var(--color-text-tertiary);
+    display: flex; align-items: center;
+  }
+  .lp-compare-duki { color: var(--color-ai-accent) !important; }
+  .lp-compare-row {
+    display: grid; grid-template-columns: 2fr 1.5fr 1.5fr;
+    padding: 14px 20px; gap: 16px; align-items: center;
+    border-bottom: 1px solid var(--color-border);
+    transition: background .15s;
+  }
+  .lp-compare-row:last-child { border-bottom: none; }
+  .lp-compare-row:hover { background: color-mix(in srgb, var(--color-ai-accent) 3%, transparent); }
+  .lp-compare-feature { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+  .lp-compare-trad    { font-size: 12px; color: var(--color-text-tertiary); }
+  .lp-compare-duki-cell {
+    font-size: 12px; font-weight: 500; color: var(--color-text-primary);
+    display: flex; align-items: center;
+  }
+
   /* ── CTA section ─────────────────────────────────────────── */
   .lp-cta {
     background: linear-gradient(135deg, var(--color-ai-accent), var(--color-ai-accent-dark));
@@ -783,6 +915,8 @@ const LP_CSS = `
     .lp-hero-member { text-align: center; }
     .lp-nav-mobile-signin { display: block; color: var(--color-ai-accent); font-weight: 500; }
     .lp-steps, .lp-pricing-grid, .lp-three-col, .lp-two-col { grid-template-columns: 1fr; }
+    .lp-stats-grid { grid-template-columns: 1fr 1fr; gap: 16px; }
+    .lp-compare-header, .lp-compare-row { grid-template-columns: 1.4fr 1fr 1fr; font-size: 11px; padding: 10px 12px; }
     .lp-footer-grid { grid-template-columns: 1fr 1fr; gap: 28px; }
     .lp-footer-bottom { flex-direction: column; gap: 12px; text-align: center; }
   }
