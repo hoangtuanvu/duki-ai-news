@@ -395,6 +395,13 @@ export default function ArticleModal() {
                         if (err.includes('limit') || err.includes('429')) {
                             setSummaryLimitHit(true)
                             if (isAnon) guestTrial.exhaustToday()
+                        } else if (acc.trim().length > 0) {
+                            // If text already streamed, keep it as a usable summary even when
+                            // backend post-processing (e.g. cache save) fails at stream end.
+                            setSummaryCache(id, angle, langAtRequest, acc)
+                            setSummaries(p => ({ ...p, [angle]: { id: '', angle, text: acc, model: null, confidence: null } }))
+                            setStreamingText('')
+                            generated = true
                         } else {
                             setSummaryError(true)
                             setStreamingText('')

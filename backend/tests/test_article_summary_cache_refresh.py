@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+import json
 
 import pytest
 
@@ -114,3 +115,70 @@ async def test_get_article_summary_regenerates_when_cache_is_stale(monkeypatch):
     ai_call.assert_awaited_once()
     persist_mock.assert_awaited_once()
     assert response.text == "regenerated summary"
+
+
+@pytest.mark.asyncio
+async def test_summary_stream_returns_done_when_postprocess_fails(monkeypatch):
+    article_id = uuid.uuid4()
+    article = SimpleNamespace(id=article_id, plaintext="article body")
+
+    db = AsyncMock()
+    async def _execute_side_effect(*args, **kwargs):
+        stmt = str(args[0]) if args else ""
+        if "FROM summaries" in stmt:
+            return _scalar_result(None)  # no cached summary
+        if "FROM articles" in stmt:
+            return _scalar_result(article)
+        return _scalar_result(None)
+
+    db.execute = AsyncMock(side_effect=_execute_side_effect)
+    db.commit = AsyncMock()
+
+    monkeypatch.setattr(articles_api, "check_guest_limit", AsyncMock(return_value=3))
+
+    async def _fake_stream(*args, **kwargs):
+        yield "hello "
+        yield "world"
+
+    monkeypatch.setattr(
+        "app.services.ai_service.multi_angle_summary_stream", _fake_stream
+    )
+
+    fake_save_db = AsyncMock()
+    fake_save_db.execute = AsyncMock()
+    fake_save_db.commit = AsyncMock()
+
+    class _FakeSessionCtx:
+        async def __aenter__(self):
+            return fake_save_db
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr("app.database.AsyncSessionLocal", lambda: _FakeSessionCtx())
+    monkeypatch.setattr(
+        articles_api,
+        "_persist_summary",
+        AsyncMock(side_effect=RuntimeError("persist failed")),
+    )
+
+    response = await articles_api.get_article_summary_stream(
+        article_id=article_id,
+        angle="summary",
+        language="en",
+        request=SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1")),
+        current_user=None,
+        db=db,
+    )
+
+    sse_messages = []
+    async for chunk in response.body_iterator:
+        payload = chunk.decode() if isinstance(chunk, bytes) else chunk
+        for line in payload.splitlines():
+            if line.startswith("data: "):
+                sse_messages.append(json.loads(line[6:]))
+
+    assert any(msg.get("chunk") == "hello " for msg in sse_messages)
+    assert any(msg.get("chunk") == "world" for msg in sse_messages)
+    assert any(msg.get("done") is True for msg in sse_messages)
+    assert not any("error" in msg for msg in sse_messages)

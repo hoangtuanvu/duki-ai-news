@@ -21,8 +21,10 @@ from app.models.reading_streak import ReadingStreak
 from app.services import seen_service
 from app.schemas.article import ArticleResponse, UnseenResponse, MarkSeenRequest
 from app.config import settings
+import logging
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _is_summary_cache_current(summary: Summary) -> bool:
@@ -1131,30 +1133,47 @@ async def get_article_summary_stream(
 
             # Save to cache + increment usage after success
             from app.database import AsyncSessionLocal
+            usage_info = None
+            persist_error = None
+            try:
+                async with AsyncSessionLocal() as save_db:
+                    await _persist_summary(
+                        save_db,
+                        article_id=article.id,
+                        summary_angle=summary_angle,
+                        language=language,
+                        text="".join(full_text),
+                        source_offsets=[],
+                        confidence=0.85,
+                    )
+                    if current_user is not None:
+                        from sqlalchemy import select as _sel
+                        from app.models.user import User as _U
 
-            async with AsyncSessionLocal() as save_db:
-                await _persist_summary(
-                    save_db,
-                    article_id=article.id,
-                    summary_angle=summary_angle,
-                    language=language,
-                    text="".join(full_text),
-                    source_offsets=[],
-                    confidence=0.85,
+                        u = (
+                            await save_db.execute(
+                                _sel(_U).where(_U.id == current_user.id)
+                            )
+                        ).scalar_one()
+                        usage_info = await usage_service.increment_usage(u, save_db)
+                    await save_db.commit()
+            except Exception as exc:
+                # Do not fail the SSE after content has already streamed to the client.
+                # Preserve UX and surface server-side diagnostics for follow-up.
+                persist_error = str(exc)
+                logger.exception(
+                    "Summary post-processing failed for article=%s angle=%s lang=%s",
+                    article_id,
+                    summary_angle.value,
+                    language,
                 )
-                if current_user is not None:
-                    from sqlalchemy import select as _sel
-                    from app.models.user import User as _U
 
-                    u = (
-                        await save_db.execute(_sel(_U).where(_U.id == current_user.id))
-                    ).scalar_one()
-                    usage_info = await usage_service.increment_usage(u, save_db)
-                    await save_db.commit()
-                    yield f"data: {_json.dumps({'done': True, 'usage': usage_info})}\n\n"
-                else:
-                    await save_db.commit()
-                    yield f"data: {_json.dumps({'done': True})}\n\n"
+            done_payload = {"done": True}
+            if usage_info is not None:
+                done_payload["usage"] = usage_info
+            if persist_error:
+                done_payload["persist_warning"] = persist_error
+            yield f"data: {_json.dumps(done_payload)}\n\n"
         except RateLimitError:
             yield f"data: {_json.dumps({'error': 'AI service quota exceeded — please try again later'})}\n\n"
         except Exception:
