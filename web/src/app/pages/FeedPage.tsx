@@ -2224,7 +2224,11 @@ export default function FeedPage() {
                 <Link to="/preferences" className="text-xs font-semibold text-[var(--color-ai-accent)] hover:underline shrink-0" onClick={dismissPersonalizeNudge}>
                   {t('feed.personalizeNudgeCta')}
                 </Link>
-                <button onClick={dismissPersonalizeNudge} className="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]">
+                <button
+                  onClick={dismissPersonalizeNudge}
+                  className="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]"
+                  aria-label={t('common.close', { defaultValue: 'Close' })}
+                >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -2367,7 +2371,11 @@ export default function FeedPage() {
                       <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.analyzeTipTitle')}</p>
                       <p className="text-xs text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">{t('feed.analyzeTipDesc')}</p>
                     </div>
-                    <button onClick={dismissAnalyzeTip} className="shrink-0 p-1 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] transition-colors">
+                    <button
+                      onClick={dismissAnalyzeTip}
+                      className="shrink-0 p-1 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] transition-colors"
+                      aria-label={t('common.close', { defaultValue: 'Close' })}
+                    >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -2443,7 +2451,13 @@ export default function FeedPage() {
                         <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-4 sm:p-6' : 'p-3 sm:p-5'}>
                           <div className="flex gap-2.5 sm:gap-3.5">
                             {/* Thumbnail — larger, with gradient fallback */}
-                            <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                            <Link
+                              to={`/article/${article.id}`}
+                              state={{ backgroundLocation: location }}
+                              className="shrink-0 block"
+                              aria-label={article.title || t('common.untitled')}
+                              onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}
+                            >
                               <div className={`${feedLayout === 'list' ? 'w-[60px] h-[60px] sm:w-[64px] sm:h-[64px]' : 'w-[78px] h-[78px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
                                 <SourceThumbnail
                                   src={article.thumbnail_url}
@@ -2461,7 +2475,10 @@ export default function FeedPage() {
                                   {selectMode ? (
                                     <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
                                   ) : (
-                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isHot ? 'bg-[var(--color-trust-high)] unseen-dot-pulse' : 'bg-[var(--color-unseen-dot)]'}`} aria-label="Unseen" />
+                                    <>
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isHot ? 'bg-[var(--color-trust-high)] unseen-dot-pulse' : 'bg-[var(--color-unseen-dot)]'}`} aria-hidden="true" />
+                                      <span className="sr-only">{t('feed.unseen', { defaultValue: 'Unseen' })}</span>
+                                    </>
                                   )}
                                   <button
                                     onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
@@ -2495,7 +2512,13 @@ export default function FeedPage() {
                               </div>
 
                               {/* Headline */}
-                              <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
+                              <Link
+                                to={`/article/${article.id}`}
+                                state={{ backgroundLocation: location }}
+                                className="block"
+                                aria-label={article.title || t('common.untitled')}
+                                onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}
+                              >
                                 <h2 className={`${fontSize === 'small' ? 'text-xs sm:text-sm' : fontSize === 'large' ? 'text-base sm:text-[17px]' : 'text-sm sm:text-[15px]'} font-semibold text-[var(--color-text-primary)] group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug line-clamp-2 tracking-tight`}>
                                   {article.title || t('common.untitled')}
                                 </h2>

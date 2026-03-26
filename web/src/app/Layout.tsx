@@ -1,13 +1,14 @@
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, lazy, Suspense } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuthStore } from '../store/authStore'
 import { useThemeStore } from '../store/themeStore'
 import { logout, getUnreadNotificationCount, getNotifications, markAllNotificationsRead, markNotificationRead, deleteNotification, clearAllNotifications, getUnseenCount, getSuggestedTopics, getPreferences, updatePreferences } from '../lib/api'
 import { useTranslation } from 'react-i18next'
 import { Newspaper, Rss, LogOut, Bookmark, User, Shield, ChevronDown, Settings, Sun, Moon, Monitor, Globe, Bell, Zap, AlertTriangle, TrendingUp, Gift, Star, RotateCcw, ArrowLeft, X, Trash2, Bot, BarChart3, PenTool, Brain, Microscope, Info, Sparkles, Plus, Check } from 'lucide-react'
-import AgentModal from './pages/AgentModal'
 // FeedbackWidget moved to ProfilePage
+
+const AgentModal = lazy(() => import('./pages/AgentModal'))
 
 const SUGGESTED_TOPICS_LAST_SHOWN_KEY = 'duki_suggested_topics_last_shown_at'
 const SUGGESTED_TOPICS_REMINDER_INTERVAL_MS = 1000 * 60 * 60 * 24 * 3 // 3 days
@@ -41,6 +42,15 @@ function NotifIcon({ type }: { type: string }) {
       {c.icon}
     </div>
   )
+}
+
+function isSafeExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 export default function Layout() {
@@ -213,7 +223,9 @@ export default function Layout() {
         navigate(url)
       }
     } else {
-      window.open(url, '_blank', 'noopener,noreferrer')
+      if (isSafeExternalUrl(url)) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
     }
   }
 
@@ -258,6 +270,12 @@ export default function Layout() {
 
   return (
     <div className="min-h-dvh bg-[var(--color-surface)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[1000] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--color-surface-card)] focus:text-[var(--color-text-primary)] focus:border focus:border-[var(--color-border)]"
+      >
+        Skip to main content
+      </a>
       {/* Top nav — glassmorphism floating pill */}
       <header className="sticky top-0 z-40 flex items-center justify-center px-3 sm:px-4 pt-2 sm:pt-3 pb-1" style={{ height: '60px' }}>
         <div
@@ -287,11 +305,11 @@ export default function Layout() {
               <NavLink to="/trends" className={navLink}>
                 <TrendingUp className="w-3.5 h-3.5" /> {t('nav.trends')}
               </NavLink>
-              <NavLink to="/newsforge" className={navLink}>
+              <NavLink to="/newsforge" className={navLink} aria-label={t('nav.newsforge')}>
                 <PenTool className="w-3.5 h-3.5" /> <span className="hidden md:inline">{t('nav.newsforge')}</span>
               </NavLink>
               {/* Deep Analysis — visible to all; guest gate shown inside the page */}
-              <NavLink to="/deep-analysis" className={navLink}>
+              <NavLink to="/deep-analysis" className={navLink} aria-label={t('nav.deepAnalysis')}>
                 <Microscope className="w-3.5 h-3.5" /> <span className="hidden lg:inline">{t('nav.deepAnalysis')}</span>
               </NavLink>
               {/* About — only for guests; styled as a subtle discovery pill */}
@@ -493,8 +511,12 @@ export default function Layout() {
         </div>
       </div>
 
-      {/* Agent Chat Modal — rendered for all users; shows guest teaser for non-auth */}
-      <AgentModal isOpen={agentModalOpen} onClose={() => { setAgentModalOpen(false) }} />
+      {/* Agent Chat Modal — lazy loaded only when opened to keep initial bundle lighter */}
+      {agentModalOpen && (
+        <Suspense fallback={null}>
+          <AgentModal isOpen={agentModalOpen} onClose={() => { setAgentModalOpen(false) }} />
+        </Suspense>
+      )}
 
       {/* Mobile bottom nav — glass, safe area aware */}
       <nav
@@ -540,7 +562,7 @@ export default function Layout() {
       </nav>
 
       {/* Content area — each page manages its own layout */}
-      <main className="pb-16 sm:pb-0">
+      <main id="main-content" className="pb-16 sm:pb-0">
         <Outlet />
       </main>
 

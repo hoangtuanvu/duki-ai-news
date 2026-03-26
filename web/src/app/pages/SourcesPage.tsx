@@ -119,6 +119,15 @@ function deriveSourceNameFromUrl(rawUrl: string): string {
   }
 }
 
+function isSafeExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export default function SourcesPage() {
   const { t } = useTranslation()
 
@@ -350,6 +359,7 @@ export default function SourcesPage() {
   }
 
   const openLink = (url: string) => {
+    if (!isSafeExternalUrl(url)) return
     window.open(url, '_blank', 'noopener,noreferrer')
   }
 

@@ -103,6 +103,27 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+function openPrintWindow(title: string, text: string) {
+  const win = window.open('', '_blank', 'noopener,noreferrer')
+  if (!win) return
+
+  win.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px;color:#222;line-height:1.8}h1{font-size:1.4em;margin-bottom:.5em}p{margin:.8em 0}strong{font-weight:700}ul{padding-left:1.2em}li{margin:.4em 0}@media print{body{margin:20px}}</style></head><body></body></html>')
+  win.document.close()
+
+  const h1 = win.document.createElement('h1')
+  h1.textContent = title
+  win.document.body.appendChild(h1)
+
+  for (const line of text.split('\n')) {
+    const p = win.document.createElement('p')
+    p.textContent = line
+    win.document.body.appendChild(p)
+  }
+
+  win.focus()
+  win.print()
+}
+
 function SummaryActions({ text, title, articleId }: { text: string; title: string; articleId: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -141,10 +162,7 @@ function SummaryActions({ text, title, articleId }: { text: string; title: strin
   }
 
   const handleExportPDF = () => {
-    const win = window.open('', '_blank')
-    if (!win) return
-    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px;color:#222;line-height:1.8}h1{font-size:1.4em;margin-bottom:.5em}p{margin:.8em 0}strong{font-weight:700}ul{padding-left:1.2em}li{margin:.4em 0}@media print{body{margin:20px}}</style></head><body><h1>${title}</h1>${text.split('\n').map(l => `<p>${l}</p>`).join('')}<script>window.print()</script></body></html>`)
-    win.document.close()
+    openPrintWindow(title, text)
     setOpen(false)
   }
 
@@ -519,7 +537,12 @@ export default function ArticlePage() {
       {/* Hero thumbnail */}
       {article.thumbnail_url && (
         <div className="mb-6 rounded-2xl overflow-hidden bg-[var(--color-surface)]">
-          <img src={article.thumbnail_url} alt="" className="w-full h-48 sm:h-56 object-cover" loading="lazy" />
+          <img
+            src={article.thumbnail_url}
+            alt={article.title ? `Hero image for ${article.title}` : 'Article hero image'}
+            className="w-full h-48 sm:h-56 object-cover"
+            loading="lazy"
+          />
         </div>
       )}
 

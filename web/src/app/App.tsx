@@ -53,6 +53,81 @@ function AppRoutes() {
     trackPageView(location.pathname)
   }, [location.pathname])
 
+  // Keep title/description/canonical aligned with the active SPA route for SEO and sharing.
+  useEffect(() => {
+    const seoByPath: Array<{ match: (path: string) => boolean; title: string; description: string }> = [
+      {
+        match: (path) => path === '/' || path === '/feeds',
+        title: 'DukiNews Feed — AI-Powered News Intelligence',
+        description: 'Read an unseen-first feed with trust scoring, source anchors, and multi-angle AI summaries.',
+      },
+      {
+        match: (path) => path.startsWith('/article/'),
+        title: 'Article — DukiNews',
+        description: 'Explore source-backed articles with AI summaries, context, implications, and counterpoints.',
+      },
+      {
+        match: (path) => path === '/trends',
+        title: 'Trends — DukiNews',
+        description: 'Track trending topics with evidence articles, source diversity, and signal strength.',
+      },
+      {
+        match: (path) => path === '/newsforge',
+        title: 'NewsForge — DukiNews',
+        description: 'Draft and refine journalism with AI assistance, provenance, and source-aware workflows.',
+      },
+      {
+        match: (path) => path === '/deep-analysis',
+        title: 'Deep Analysis — DukiNews',
+        description: 'Analyze narratives and source coverage depth with AI-guided reasoning and evidence links.',
+      },
+      {
+        match: (path) => path === '/landing',
+        title: 'DukiNews — AI-Powered News Intelligence',
+        description: 'Your AI-powered newsroom with multi-angle summaries, trust scoring, and a personalized unseen feed.',
+      },
+      {
+        match: (path) => path === '/privacy',
+        title: 'Privacy Policy — DukiNews',
+        description: 'Read how DukiNews handles data, privacy, and account security.',
+      },
+      {
+        match: (path) => path === '/terms',
+        title: 'Terms of Service — DukiNews',
+        description: 'Review the terms and conditions for using DukiNews products and services.',
+      },
+      {
+        match: (path) => path === '/login',
+        title: 'Sign In — DukiNews',
+        description: 'Sign in to DukiNews to unlock personalized feeds, bookmarks, and AI tools.',
+      },
+    ]
+
+    const match = seoByPath.find((item) => item.match(location.pathname))
+    const title = match?.title ?? 'DukiNews — AI-Powered News Intelligence'
+    const description =
+      match?.description ??
+      'AI-powered news intelligence with multi-angle summaries, trust scoring, source anchors, and an unseen-first feed.'
+
+    document.title = title
+
+    let descriptionMeta = document.querySelector('meta[name="description"]') as HTMLMetaElement | null
+    if (!descriptionMeta) {
+      descriptionMeta = document.createElement('meta')
+      descriptionMeta.setAttribute('name', 'description')
+      document.head.appendChild(descriptionMeta)
+    }
+    descriptionMeta.setAttribute('content', description)
+
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
+    if (!canonical) {
+      canonical = document.createElement('link')
+      canonical.setAttribute('rel', 'canonical')
+      document.head.appendChild(canonical)
+    }
+    canonical.setAttribute('href', `https://dukiai-news.com${location.pathname}`)
+  }, [location.pathname])
+
   // Set GA user properties when logged in
   useEffect(() => {
     if (user) {

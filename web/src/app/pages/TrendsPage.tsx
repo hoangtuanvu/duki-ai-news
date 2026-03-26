@@ -475,8 +475,8 @@ export default function TrendsPage() {
                 onClick={() => setMomentumFilter(filter.key)}
                 aria-pressed={momentumFilter === filter.key}
                 className={`px-2 py-1 rounded-full !text-[10px] font-semibold border transition-colors ${momentumFilter === filter.key
-                    ? 'border-[var(--color-ai-accent)]/40 bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
-                    : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]'
+                  ? 'border-[var(--color-ai-accent)]/40 bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
+                  : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)]'
                   }`}
               >
                 {filter.label}
@@ -621,8 +621,8 @@ export default function TrendsPage() {
                 key={trend.id}
                 onClick={() => selectTrend(trend)}
                 className={`flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full !text-[11px] font-medium border transition-all whitespace-nowrap touch-manipulation min-h-[32px] ${selectedTrend?.id === trend.id
-                    ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/40 text-[var(--color-ai-accent)]'
-                    : 'bg-[var(--color-surface-card)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-ai-accent)]/30 hover:text-[var(--color-ai-accent)]'
+                  ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/40 text-[var(--color-ai-accent)]'
+                  : 'bg-[var(--color-surface-card)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-ai-accent)]/30 hover:text-[var(--color-ai-accent)]'
                   }`}
               >
                 {idx < 3 && <Flame className="w-3 h-3 text-orange-500 shrink-0" />}
@@ -640,8 +640,8 @@ export default function TrendsPage() {
                 onClick={() => setMomentumFilter(filter.key)}
                 aria-pressed={momentumFilter === filter.key}
                 className={`flex-shrink-0 px-2.5 py-1 rounded-full !text-[10px] font-semibold border ${momentumFilter === filter.key
-                    ? 'border-[var(--color-ai-accent)]/40 bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
-                    : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface-card)]'
+                  ? 'border-[var(--color-ai-accent)]/40 bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
+                  : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface-card)]'
                   }`}
               >
                 {filter.label}
@@ -1017,7 +1017,7 @@ export default function TrendsPage() {
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={`Open source article: ${ea.title}`}
-                            className="shrink-0 opacity-0 group-hover/ev:opacity-100 p-1 rounded-md hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-all"
+                            className="shrink-0 opacity-0 group-hover/ev:opacity-100 group-focus-within/ev:opacity-100 focus:opacity-100 p-1 rounded-md hover:bg-[var(--color-surface-elevated)] text-[var(--color-text-tertiary)] hover:text-[var(--color-ai-accent)] transition-all"
                           >
                             <ExternalLink className="w-3 h-3" />
                           </a>
@@ -1072,7 +1072,7 @@ export default function TrendsPage() {
                         {article.thumbnail_url && (
                           <img
                             src={article.thumbnail_url}
-                            alt=""
+                            alt={article.title ? `Thumbnail for ${article.title}` : 'Article thumbnail'}
                             width={64}
                             height={48}
                             loading="lazy"

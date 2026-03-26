@@ -1,41 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <!-- Favicon & Icons -->
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
-    <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#2563EB" />
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <!-- Primary SEO -->
-    <title>DukiNews — AI-Powered News Intelligence</title>
-    <meta name="description" content="AI-powered news intelligence with multi-angle summaries, trust scoring, source anchors, and an unseen-first feed. Read smarter, not harder." />
-    <meta name="keywords" content="AI news, news aggregator, trust scoring, multi-angle summary, unseen feed, news intelligence, DukiNews" />
-    <meta name="author" content="DukiNews" />
-    <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://dukiai-news.com" />
+  <!-- Favicon & Icons -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#2563EB" />
 
-    <!-- Open Graph -->
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="DukiNews" />
-    <meta property="og:title" content="DukiNews — AI-Powered News Intelligence" />
-    <meta property="og:description" content="Multi-angle AI summaries, trust scoring, and a personalized unseen feed — so you never miss what matters." />
-    <meta property="og:url" content="https://dukiai-news.com" />
-    <meta property="og:image" content="https://dukiai-news.com/og-image.svg" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="vi_VN" />
+  <!-- Primary SEO -->
+  <title>DukiNews — AI-Powered News Intelligence</title>
+  <meta name="description"
+    content="AI-powered news intelligence with multi-angle summaries, trust scoring, source anchors, and an unseen-first feed. Read smarter, not harder." />
+  <meta name="keywords"
+    content="AI news, news aggregator, trust scoring, multi-angle summary, unseen feed, news intelligence, DukiNews" />
+  <meta name="author" content="DukiNews" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://dukiai-news.com" />
 
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="DukiNews — AI-Powered News Intelligence" />
-    <meta name="twitter:description" content="Multi-angle AI summaries, trust scoring, and a personalized unseen feed." />
-    <meta name="twitter:image" content="https://dukiai-news.com/og-image.svg" />
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="DukiNews" />
+  <meta property="og:title" content="DukiNews — AI-Powered News Intelligence" />
+  <meta property="og:description"
+    content="Multi-angle AI summaries, trust scoring, and a personalized unseen feed — so you never miss what matters." />
+  <meta property="og:url" content="https://dukiai-news.com" />
+  <meta property="og:image" content="https://dukiai-news.com/og-image.svg" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="vi_VN" />
 
-    <!-- Structured Data (JSON-LD) -->
-    <script type="application/ld+json">
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DukiNews — AI-Powered News Intelligence" />
+  <meta name="twitter:description" content="Multi-angle AI summaries, trust scoring, and a personalized unseen feed." />
+  <meta name="twitter:image" content="https://dukiai-news.com/og-image.svg" />
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
@@ -59,27 +63,20 @@
     }
     </script>
 
-    <!-- Google Analytics (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-CPD368DY7D"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-CPD368DY7D');
-    </script>
+  <!-- Google Analytics (deferred in analytics-init.js to avoid competing with first paint) -->
+  <script defer src="/analytics-init.js"></script>
 
-    <!-- Preconnect for performance -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Preconnect for performance -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
-    <!-- Inter — clean neutral sans-serif (closest free alternative to OpenAI's typeface) -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,300..800;1,14..32,300..800&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+  <!-- Inter — clean neutral sans-serif (closest free alternative to OpenAI's typeface) -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+
 </html>

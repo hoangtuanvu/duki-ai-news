@@ -89,6 +89,27 @@ function CopyBtn({ text }: { text: string }) {
     )
 }
 
+function openPrintWindow(title: string, text: string) {
+    const w = window.open('', '_blank', 'noopener,noreferrer')
+    if (!w) return
+
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Print</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px;color:#222;line-height:1.8}h1{font-size:1.4em;margin-bottom:.5em}p{margin:.8em 0}@media print{body{margin:20px}}</style></head><body></body></html>')
+    w.document.close()
+
+    const h1 = w.document.createElement('h1')
+    h1.textContent = title
+    w.document.body.appendChild(h1)
+
+    for (const line of text.split('\n')) {
+        const p = w.document.createElement('p')
+        p.textContent = line
+        w.document.body.appendChild(p)
+    }
+
+    w.focus()
+    w.print()
+}
+
 function SummaryActionsMenu({ text, title, articleId }: { text: string; title: string; articleId: string }) {
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
@@ -106,10 +127,8 @@ function SummaryActionsMenu({ text, title, articleId }: { text: string; title: s
         setOpen(false)
     }
     const handleExportPDF = () => {
-        const w = window.open('', '_blank')
-        if (!w) return
-        w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px;color:#222;line-height:1.8}h1{font-size:1.4em}@media print{body{margin:20px}}</style></head><body><h1>${title}</h1>${text.split('\n').map(l => `<p>${l}</p>`).join('')}<script>window.print()</script></body></html>`)
-        w.document.close(); setOpen(false)
+        openPrintWindow(title, text)
+        setOpen(false)
     }
     return (
         <div className="relative" ref={ref}>
