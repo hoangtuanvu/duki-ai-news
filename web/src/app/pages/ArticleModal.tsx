@@ -395,6 +395,9 @@ export default function ArticleModal() {
                         if (err.includes('limit') || err.includes('429')) {
                             setSummaryLimitHit(true)
                             if (isAnon) guestTrial.exhaustToday()
+                        } else {
+                            setSummaryError(true)
+                            setStreamingText('')
                         }
                     },
                     langAtRequest)

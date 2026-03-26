@@ -78,6 +78,7 @@ async def init_db():
             "UPDATE user_preferences SET preferred_summary_language = NULL WHERE preferred_summary_language = 'en'",
             # Summary language column (2026-03-13)
             "ALTER TABLE summaries ADD COLUMN IF NOT EXISTS language VARCHAR(10) DEFAULT 'en'",
+            "ALTER TABLE summaries ADD COLUMN IF NOT EXISTS prompt_template VARCHAR(128)",
             # Business account verification columns
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_business_account BOOLEAN DEFAULT FALSE",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS business_verified BOOLEAN DEFAULT FALSE",

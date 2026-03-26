@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from openai import RateLimitError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import select, func, desc, asc, or_, literal, cast, case
 from sqlalchemy.dialects.postgresql import JSONB
 from app.database import get_db
@@ -22,6 +23,78 @@ from app.schemas.article import ArticleResponse, UnseenResponse, MarkSeenRequest
 from app.config import settings
 
 router = APIRouter()
+
+
+def _is_summary_cache_current(summary: Summary) -> bool:
+    """Return True when cached summary matches current model + prompt version."""
+    return (summary.model or "") == settings.OPENAI_MODEL and (
+        summary.prompt_template or ""
+    ) == settings.SUMMARY_CACHE_VERSION
+
+
+async def _persist_summary(
+    db: AsyncSession,
+    *,
+    article_id: UUID,
+    summary_angle: SummaryAngle,
+    language: str,
+    text: str,
+    source_offsets: list[int],
+    confidence: float = 0.85,
+) -> Summary:
+    """Persist summary in a way that supports both modern and legacy DB constraints."""
+    same_lang_result = await db.execute(
+        select(Summary).where(
+            Summary.article_id == article_id,
+            Summary.angle == summary_angle,
+            Summary.language == language,
+        )
+    )
+    existing_same_lang = same_lang_result.scalar_one_or_none()
+    if existing_same_lang:
+        existing_same_lang.text = text
+        existing_same_lang.model = settings.OPENAI_MODEL
+        existing_same_lang.prompt_template = settings.SUMMARY_CACHE_VERSION
+        existing_same_lang.source_offsets = source_offsets
+        existing_same_lang.confidence = confidence
+        await db.flush()
+        return existing_same_lang
+
+    candidate = Summary(
+        article_id=article_id,
+        angle=summary_angle,
+        language=language,
+        text=text,
+        model=settings.OPENAI_MODEL,
+        prompt_template=settings.SUMMARY_CACHE_VERSION,
+        source_offsets=source_offsets,
+        confidence=confidence,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(candidate)
+            await db.flush()
+        return candidate
+    except IntegrityError:
+        # Legacy production databases may still enforce uniqueness on (article_id, angle)
+        # instead of (article_id, angle, language). Fall back to update-in-place.
+        legacy_result = await db.execute(
+            select(Summary).where(
+                Summary.article_id == article_id,
+                Summary.angle == summary_angle,
+            )
+        )
+        legacy_row = legacy_result.scalar_one_or_none()
+        if legacy_row is None:
+            raise
+        legacy_row.language = language
+        legacy_row.text = text
+        legacy_row.model = settings.OPENAI_MODEL
+        legacy_row.prompt_template = settings.SUMMARY_CACHE_VERSION
+        legacy_row.source_offsets = source_offsets
+        legacy_row.confidence = confidence
+        await db.flush()
+        return legacy_row
 
 
 def _date_sort_key():
@@ -195,7 +268,7 @@ async def get_unseen_articles(
     topic: Optional[str] = Query(
         None,
         max_length=100,
-        pattern=r'^[a-zA-Z0-9 \-_&/+#.]+$',
+        pattern=r"^[a-zA-Z0-9 \-_&/+#.]+$",
         description="Topic filter — alphanumeric characters, spaces, and common punctuation only",
     ),
     current_user: User = Depends(get_current_user),
@@ -600,7 +673,7 @@ async def get_article_summary(
     )
     summary = result.scalar_one_or_none()
 
-    if summary:
+    if summary and _is_summary_cache_current(summary):
         from app.schemas.summary import SummaryResponse
 
         return SummaryResponse(
@@ -613,6 +686,10 @@ async def get_article_summary(
             source_offsets=summary.source_offsets,
             created_at=summary.created_at,
         )
+
+    if summary:
+        await db.delete(summary)
+        await db.flush()
 
     # On-demand generation: check AI usage limits
     from app.services import usage_service, ai_service
@@ -648,17 +725,15 @@ async def get_article_summary(
         await usage_service.increment_usage(current_user, db)
 
     summary_text, paragraphs_used = result_data
-    new_summary = Summary(
+    new_summary = await _persist_summary(
+        db,
         article_id=article.id,
-        angle=summary_angle,
+        summary_angle=summary_angle,
         language=language,
         text=summary_text,
-        model=settings.OPENAI_MODEL,
         source_offsets=paragraphs_used,
         confidence=0.85,
     )
-    db.add(new_summary)
-    await db.flush()
 
     from app.schemas.summary import SummaryResponse
 
@@ -1011,7 +1086,7 @@ async def get_article_summary_stream(
         )
     )
     cached = result.scalar_one_or_none()
-    if cached:
+    if cached and _is_summary_cache_current(cached):
         import json as _json
 
         async def _cached_stream():
@@ -1019,6 +1094,10 @@ async def get_article_summary_stream(
             yield f"data: {_json.dumps({'done': True, 'cached': True})}\n\n"
 
         return StreamingResponse(_cached_stream(), media_type="text/event-stream")
+
+    if cached:
+        await db.delete(cached)
+        await db.flush()
 
     from app.services import usage_service
 
@@ -1054,16 +1133,15 @@ async def get_article_summary_stream(
             from app.database import AsyncSessionLocal
 
             async with AsyncSessionLocal() as save_db:
-                new_summary = Summary(
+                await _persist_summary(
+                    save_db,
                     article_id=article.id,
-                    angle=summary_angle,
+                    summary_angle=summary_angle,
                     language=language,
                     text="".join(full_text),
-                    model=settings.OPENAI_MODEL,
                     source_offsets=[],
                     confidence=0.85,
                 )
-                save_db.add(new_summary)
                 if current_user is not None:
                     from sqlalchemy import select as _sel
                     from app.models.user import User as _U

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4-turbo"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-large"
+    SUMMARY_CACHE_VERSION: str = "2026-03"
     EMBEDDING_DIM: int = 1536
 
     # S3/MinIO Storage (for article snapshots)

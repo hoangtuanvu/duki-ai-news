@@ -116,6 +116,7 @@ nano .env
 | `REDIS_PASSWORD`      | Choose a strong password                              |
 | `MINIO_ROOT_PASSWORD` | Choose a strong password                              |
 | `OPENAI_API_KEY`      | [platform.openai.com](https://platform.openai.com/)   |
+| `SUMMARY_CACHE_VERSION` | Bump this value when summary prompts/models change so stale cached summaries are regenerated |
 | `FRONTEND_ORIGINS`    | `https://dukiai-news.com,https://app.dukiai-news.com` |
 | `FRONTEND_URL`        | `https://dukiai-news.com` (used in verification emails) |
 | `SMTP_PASSWORD`       | Gmail App Password (if using SMTP fallback)            |
@@ -211,6 +212,7 @@ safe to run against a live database.
 | Date | Change |
 | ---------- | ------ |
 | 2026-03-13 | `user_preferences.preferred_summary_language VARCHAR DEFAULT 'en'` — persists the user's chosen AI-summary language |
+| 2026-03-27 | `summaries.prompt_template VARCHAR(128)` auto-added if missing; summary cache invalidation now controlled by `SUMMARY_CACHE_VERSION` |
 
 To apply manually on a running production instance (e.g. `--init` was already run):
 ```bash
