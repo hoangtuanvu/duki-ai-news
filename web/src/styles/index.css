@@ -203,8 +203,17 @@ textarea {
 
 /* ── Unseen dot pulse ── */
 @keyframes unseen-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.6; transform: scale(0.8); }
+
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.6;
+    transform: scale(0.8);
+  }
 }
 
 .unseen-dot-pulse {
@@ -213,8 +222,15 @@ textarea {
 
 /* ── Freshness glow — articles < 1 hour old ── */
 @keyframes freshness-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); }
-  50% { box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0);
+  }
+
+  50% {
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+  }
 }
 
 .fresh-article-glow {
@@ -223,8 +239,15 @@ textarea {
 
 /* ── AI typing cursor ── */
 @keyframes ai-cursor-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
 }
 
 .ai-cursor {
@@ -244,27 +267,52 @@ textarea {
     opacity: 0;
     transform: translateY(10px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
 
-.card-enter-stagger > * {
+.card-enter-stagger>* {
   animation: card-enter 0.3s var(--ease-out) both;
 }
 
-.card-enter-stagger > *:nth-child(1) { animation-delay: 0ms; }
-.card-enter-stagger > *:nth-child(2) { animation-delay: 40ms; }
-.card-enter-stagger > *:nth-child(3) { animation-delay: 80ms; }
-.card-enter-stagger > *:nth-child(4) { animation-delay: 120ms; }
-.card-enter-stagger > *:nth-child(5) { animation-delay: 160ms; }
-.card-enter-stagger > *:nth-child(n+6) { animation-delay: 200ms; }
+.card-enter-stagger>*:nth-child(1) {
+  animation-delay: 0ms;
+}
+
+.card-enter-stagger>*:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.card-enter-stagger>*:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.card-enter-stagger>*:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.card-enter-stagger>*:nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.card-enter-stagger>*:nth-child(n+6) {
+  animation-delay: 200ms;
+}
 
 /* ── Trust score bar shimmer ── */
 @keyframes trust-bar-enter {
-  from { transform: scaleX(0); transform-origin: left; }
-  to { transform: scaleX(1); transform-origin: left; }
+  from {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  to {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
 }
 
 .trust-bar-enter {
@@ -276,7 +324,8 @@ textarea {
 .scroll-fade-right::after {
   content: '';
   position: absolute;
-  top: 0; bottom: 0;
+  top: 0;
+  bottom: 0;
   width: 40px;
   pointer-events: none;
   z-index: 2;
@@ -295,16 +344,19 @@ textarea {
 
 /* ── Topic pill active shine ── */
 @keyframes pill-shine {
-  from { background-position: -200% center; }
-  to { background-position: 200% center; }
+  from {
+    background-position: -200% center;
+  }
+
+  to {
+    background-position: 200% center;
+  }
 }
 
 .topic-pill-active {
-  background: linear-gradient(
-    135deg,
-    var(--color-ai-accent),
-    color-mix(in srgb, var(--color-ai-accent) 85%, #a78bfa)
-  );
+  background: linear-gradient(135deg,
+      var(--color-ai-accent),
+      color-mix(in srgb, var(--color-ai-accent) 85%, #a78bfa));
   background-size: 200% 100%;
 }
 
@@ -314,6 +366,7 @@ textarea {
     opacity: 0;
     transform: translateY(-100%);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -322,6 +375,49 @@ textarea {
 
 .banner-slide-down {
   animation: banner-slide-down 0.35s var(--ease-spring) both;
+}
+
+/* ── Mobile swipe commit feedback (Feed cards) ── */
+@keyframes swipe-bookmark-glow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+    filter: saturate(1);
+  }
+
+  50% {
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.18);
+    filter: saturate(1.12);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+    filter: saturate(1);
+  }
+}
+
+@keyframes swipe-dismiss-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0);
+    background-color: transparent;
+  }
+
+  55% {
+    box-shadow: 0 0 0 5px rgba(185, 28, 28, 0.16);
+    background-color: rgba(185, 28, 28, 0.08);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(185, 28, 28, 0);
+    background-color: transparent;
+  }
+}
+
+.swipe-bookmark-commit {
+  animation: swipe-bookmark-glow 0.34s ease-out both;
+}
+
+.swipe-dismiss-commit {
+  animation: swipe-dismiss-flash 0.3s ease-out both;
 }
 
 /* ── Scrollbar — minimal and elegant ── */
@@ -596,11 +692,9 @@ article.group:hover .article-thumbnail-img {
 
 /* ── Feed column gradient top edge ── */
 .feed-gradient-top {
-  background: linear-gradient(
-    to bottom,
-    var(--color-surface) 0%,
-    transparent 100%
-  );
+  background: linear-gradient(to bottom,
+      var(--color-surface) 0%,
+      transparent 100%);
   height: 24px;
   pointer-events: none;
 }
@@ -628,8 +722,15 @@ article.group:hover .article-thumbnail-img {
 
 /* ── Notification badge bounce ── */
 @keyframes badge-bounce {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.2); }
+
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.2);
+  }
 }
 
 .badge-new {

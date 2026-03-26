@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, Link } from 'react-router-dom'
-import { generateDraft, guestGenerateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob, reviewGenerationJob } from '../../lib/api'
+import { generateDraft, guestGenerateDraft, getGenerationJob, listGenerationJobs, getBookmarks, deleteGenerationJob, reviewGenerationJob, publishGenerationJob, suggestNewsforgeTitles, searchArticlesForNewsforge, suggestNewsforgeSeoDescript } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useGuestTrialStore, GUEST_NEWSFORGE_LIMIT } from '../../store/guestTrialStore'
 import GuestTrialModal from '../components/GuestTrialModal'
@@ -10,7 +10,8 @@ import {
   Sparkles, Loader2, PenTool, Save,
   AlertCircle, ChevronDown, ChevronUp, Newspaper, TrendingUp,
   Globe, Lightbulb, History, Edit3, Eye, Copy, Check, Search, X, Bookmark, Trash2,
-  Download, RotateCcw, Clock, FileText, PanelLeftClose, PanelLeftOpen, Zap, ArrowRight, ShieldCheck, FileEdit, Link as LinkIcon
+  Download, RotateCcw, Clock, FileText, PanelLeftClose, PanelLeftOpen, Zap, ArrowRight, ShieldCheck, FileEdit, Link as LinkIcon,
+  ThumbsUp, ThumbsDown, Send, Wand2, Tag, Target, Code2
 } from 'lucide-react'
 
 interface GenerationJob {
@@ -41,6 +42,22 @@ function estimateReadTime(text: string): number {
   return Math.max(1, Math.ceil(countWords(text) / 200))
 }
 
+/** Simple Flesch-Kincaid readability grade estimate */
+function readabilityGrade(text: string): string {
+  const sentences = (text.match(/[.!?]+/g) || []).length || 1
+  const words = countWords(text)
+  const syllables = text.replace(/[^a-zA-Z]/g, ' ').split(/\s+/).reduce((acc, w) => {
+    return acc + Math.max(1, (w.toLowerCase().match(/[aeiou]{1,2}/g) || []).length)
+  }, 0)
+  if (words < 20) return ''
+  const score = 0.39 * (words / sentences) + 11.8 * (syllables / words) - 15.59
+  if (score < 6) return 'Elementary'
+  if (score < 9) return 'Middle School'
+  if (score < 12) return 'High School'
+  if (score < 16) return 'College'
+  return 'Expert'
+}
+
 export default function NewsForgePage() {
   const { t } = useTranslation()
   const location = useLocation()
@@ -64,10 +81,29 @@ export default function NewsForgePage() {
   const [history, setHistory] = useState<GenerationJob[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
   const [showHistory, setShowHistory] = useState(true)
+  const [showMobileHistory, setShowMobileHistory] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [editedDraft, setEditedDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
+  // Source picker: tab between bookmarks and article search
+  const [sourceTab, setSourceTab] = useState<'bookmarks' | 'search'>('bookmarks')
+  const [articleSearchResults, setArticleSearchResults] = useState<{ id: string; title: string; source_name: string | null; published_at: string | null }[]>([])
+  const [articleSearchLoading, setArticleSearchLoading] = useState(false)
+  const articleSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Title suggestions
+  const [titleSuggestions, setTitleSuggestions] = useState<string[]>([])
+  const [titlesLoading, setTitlesLoading] = useState(false)
+  const [titleApplied, setTitleApplied] = useState(false)
+  // SEO description
+  const [seoDesc, setSeoDesc] = useState('')
+  const [seoLoading, setSeoLoading] = useState(false)
+  const [showSeoPanel, setShowSeoPanel] = useState(false)
+  // Editorial workflow
+  const [approving, setApproving] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [rejecting, setRejecting] = useState(false)
+  const [workflowSuccess, setWorkflowSuccess] = useState('')
 
   // Load history + bookmarks on mount (auth users only for history)
   useEffect(() => {
@@ -178,6 +214,14 @@ export default function NewsForgePage() {
     setEditMode(false)
   }
 
+  const handleToggleHistory = () => {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
+      setShowMobileHistory(true)
+      return
+    }
+    setShowHistory(!showHistory)
+  }
+
   const handleCopyDraft = () => {
     const text = editMode ? editedDraft : (job?.draft || '')
     navigator.clipboard.writeText(text).then(() => {
@@ -221,6 +265,153 @@ export default function NewsForgePage() {
     }
   }
 
+  const handleSuggestTitles = async () => {
+    const text = editMode ? editedDraft : (job?.draft || '')
+    if (!text || text.length < 50) return
+    setTitlesLoading(true)
+    setTitleSuggestions([])
+    try {
+      const result = await suggestNewsforgeTitles(text)
+      setTitleSuggestions(result.titles || [])
+    } catch {
+      // silently ignore
+    } finally {
+      setTitlesLoading(false)
+    }
+  }
+
+  const handleApplyTitle = (title: string) => {
+    const current = editMode ? editedDraft : (job?.draft || '')
+    // Prepend the title as an H1 if the draft doesn't start with one, else replace the first heading
+    const withTitle = current.replace(/^#+ .+\n?/, '') 
+    const newDraft = `# ${title}\n\n${withTitle.trimStart()}`
+    setEditedDraft(newDraft)
+    if (!editMode) setEditMode(true)
+    setTitleApplied(true)
+    setTimeout(() => setTitleApplied(false), 2000)
+  }
+
+  const handleSuggestSeo = async () => {
+    const text = editMode ? editedDraft : (job?.draft || '')
+    if (!text || text.length < 50) return
+    setSeoLoading(true)
+    try {
+      const result = await suggestNewsforgeSeoDescript(text)
+      setSeoDesc(result.description || '')
+      setShowSeoPanel(true)
+    } catch {
+      // silently ignore
+    } finally {
+      setSeoLoading(false)
+    }
+  }
+
+  const handleApprove = async () => {
+    if (!job?.id) return
+    setApproving(true)
+    try {
+      await reviewGenerationJob(job.id, 'approve')
+      const updated = { ...job, status: 'approved' }
+      setJob(updated as any)
+      setHistory(prev => prev.map(h => h.id === job.id ? { ...h, status: 'approved' } : h))
+      setWorkflowSuccess(t('newsforge.approveSuccess'))
+      setTimeout(() => setWorkflowSuccess(''), 3000)
+    } catch {
+      // ignore
+    } finally {
+      setApproving(false)
+    }
+  }
+
+  const handlePublish = async () => {
+    if (!job?.id) return
+    setPublishing(true)
+    try {
+      await publishGenerationJob(job.id)
+      const updated = { ...job, status: 'published', published_at: new Date().toISOString() }
+      setJob(updated as any)
+      setHistory(prev => prev.map(h => h.id === job.id ? { ...h, status: 'published' } : h))
+      setWorkflowSuccess(t('newsforge.publishSuccess'))
+      setTimeout(() => setWorkflowSuccess(''), 4000)
+    } catch {
+      // ignore
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const handleReject = async () => {
+    if (!job?.id) return
+    setRejecting(true)
+    try {
+      await reviewGenerationJob(job.id, 'reject')
+      const updated = { ...job, status: 'rejected' }
+      setJob(updated as any)
+      setHistory(prev => prev.map(h => h.id === job.id ? { ...h, status: 'rejected' } : h))
+    } catch {
+      // ignore
+    } finally {
+      setRejecting(false)
+    }
+  }
+
+  const handleExportHtml = () => {
+    const text = editMode ? editedDraft : (job?.draft || '')
+    // Convert basic Markdown to a minimal self-contained HTML document
+    const escaped = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+    // Very basic md→html — wraps each line, handles headers and bold
+    const htmlBody = escaped
+      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      .replace(/^- (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>[\s\S]+?<\/li>)/gm, '<ul>$1</ul>')
+      .replace(/\n\n/g, '</p><p>')
+      .replace(/^(?!<[huplb])(.+)$/gm, '$1')
+    const html = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>NewsForge Draft</title>\n<style>body{font-family:Georgia,serif;max-width:800px;margin:40px auto;padding:0 20px;line-height:1.75;color:#111}h1,h2,h3{font-family:-apple-system,sans-serif}h1{font-size:2em;margin-bottom:0.5em}h2{font-size:1.4em;margin-top:2em}blockquote{border-left:3px solid #6366f1;padding-left:1em;color:#555}</style>\n</head>\n<body>\n<p>${htmlBody}</p>\n</body>\n</html>`
+    const blob = new Blob([html], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `newsforge-draft-${Date.now()}.html`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // Debounced article search for source picker
+  const handleArticleSearch = (q: string) => {
+    setArticleSearch(q)
+    if (sourceTab !== 'search') return
+    if (articleSearchTimer.current) clearTimeout(articleSearchTimer.current)
+    if (!q.trim()) {
+      setArticleSearchResults([])
+      return
+    }
+    articleSearchTimer.current = setTimeout(async () => {
+      setArticleSearchLoading(true)
+      try {
+        const results = await searchArticlesForNewsforge(q.trim(), 12)
+        setArticleSearchResults(results)
+      } catch {
+        setArticleSearchResults([])
+      } finally {
+        setArticleSearchLoading(false)
+      }
+    }, 350)
+  }
+
+  // Trigger search when switching to search tab
+  const handleSourceTabChange = (tab: 'bookmarks' | 'search') => {
+    setSourceTab(tab)
+    setArticleSearch('')
+    setArticleSearchResults([])
+  }
+
   const statusConfig: Record<string, { labelKey: string; color: string }> = {
     pending: { labelKey: 'newsforge.statusPending', color: 'text-[var(--color-trust-mid)] bg-[var(--color-trust-mid)]/10' },
     generated: { labelKey: 'newsforge.statusDraft', color: 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/10' },
@@ -251,8 +442,13 @@ export default function NewsForgePage() {
   const draftText = editMode ? editedDraft : (job?.draft || '')
   const draftWords = countWords(draftText)
   const draftReadTime = estimateReadTime(draftText)
+  const draftReadability = readabilityGrade(draftText)
   const promptCharCount = prompt.length
   const hasOutput = !!(job && (job.status !== 'pending' || loading))
+  // Can approve only if draft exists and not yet approved/published/rejected
+  const canApprove = job && ['generated', 'in_review'].includes(job.status)
+  const canPublish = job && job.status === 'approved'
+  const canReject = job && ['generated', 'in_review', 'approved'].includes(job.status)
 
   return (
     <div className="duki-page-shell flex flex-col h-[calc(100vh-3.5rem)] overflow-hidden">
@@ -287,10 +483,10 @@ export default function NewsForgePage() {
             {/* History toggle — auth users only */}
             {user && (
             <button
-              onClick={() => setShowHistory(!showHistory)}
+              onClick={handleToggleHistory}
               aria-label={t('newsforge.history')}
               aria-pressed={showHistory}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-lg border transition-all duration-150 min-h-[36px] cursor-pointer ${showHistory
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-lg border transition-all duration-150 min-h-[44px] cursor-pointer ${showHistory
                 ? 'text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border-[var(--color-ai-accent)]/25'
                 : 'text-[var(--color-text-secondary)] bg-[var(--color-surface)] border-[var(--color-border)] hover:bg-[var(--color-surface-dark)] hover:border-[var(--color-border-hover)]'
                 }`}
@@ -309,7 +505,7 @@ export default function NewsForgePage() {
             {job && (
               <button
                 onClick={handleNewDraft}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-surface-dark)] transition-colors min-h-[36px] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium text-[var(--color-text-secondary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-surface-dark)] transition-colors min-h-[44px] cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{t('newsforge.newDraft')}</span>
@@ -377,7 +573,7 @@ export default function NewsForgePage() {
                     </button>
                     <button
                       onClick={(e) => handleDeleteJob(h.id, e)}
-                      className="shrink-0 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 cursor-pointer"
+                      className="shrink-0 w-8 h-8 inline-flex items-center justify-center rounded opacity-0 group-hover:opacity-100 transition-opacity text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/10 cursor-pointer"
                       title={t('common.delete')}
                       aria-label={t('common.delete')}
                     >
@@ -465,19 +661,39 @@ export default function NewsForgePage() {
                   />
                 </div>
 
-                {/* Source bookmarks picker */}
+                {/* Source article picker */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-1.5">
-                      <Bookmark className="w-3 h-3 text-[var(--color-text-tertiary)]" />
+                      <FileText className="w-3 h-3 text-[var(--color-text-tertiary)]" />
                       <label className="text-xs font-medium text-[var(--color-text-secondary)]">{t('newsforge.sourceIds')}</label>
                     </div>
-                    {allBookmarks.length > 0 && (
-                      <span className="text-[10px] text-[var(--color-text-tertiary)]">
-                        {t('newsforge.bookmarkCount', { count: allBookmarks.length })}
-                      </span>
+                    {selectedArticles.length > 0 && (
+                      <span className="text-[10px] text-[var(--color-ai-accent)] font-medium">{selectedArticles.length} {t('newsforge.selected')}</span>
                     )}
                   </div>
+
+                  {/* Source tab bar — only for auth users */}
+                  {user && (
+                    <div className="flex rounded-lg border border-[var(--color-border)] overflow-hidden mb-2 bg-[var(--color-surface)]">
+                      <button
+                        type="button"
+                        onClick={() => handleSourceTabChange('bookmarks')}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 !text-xs font-medium transition-colors cursor-pointer ${sourceTab === 'bookmarks' ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-dark)]'}`}
+                      >
+                        <Bookmark className="w-3 h-3" />
+                        {t('newsforge.bookmarks')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSourceTabChange('search')}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2 !text-xs font-medium transition-colors cursor-pointer ${sourceTab === 'search' ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-dark)]'}`}
+                      >
+                        <Search className="w-3 h-3" />
+                        {t('newsforge.allArticles')}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Selected chips */}
                   {selectedArticles.length > 0 && (
@@ -491,63 +707,85 @@ export default function NewsForgePage() {
                           <button
                             type="button"
                             onClick={() => removeArticle(a.id)}
-                            className="shrink-0 w-4 h-4 flex items-center justify-center rounded hover:bg-[var(--color-trust-low)]/15 hover:text-[var(--color-trust-low)] transition-colors cursor-pointer"
+                            className="shrink-0 w-6 h-6 flex items-center justify-center rounded hover:bg-[var(--color-trust-low)]/15 hover:text-[var(--color-trust-low)] transition-colors cursor-pointer"
                             aria-label={t('common.remove')}
                           >
-                            <X className="w-2.5 h-2.5" />
+                            <X className="w-3 h-3" />
                           </button>
                         </span>
                       ))}
                     </div>
                   )}
 
-                  {/* Inline bookmarks panel */}
-                  {allBookmarks.length === 0 ? (
-                    <div className="flex items-center gap-2 px-3.5 py-3.5 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-surface)]">
-                      <Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)] opacity-40 shrink-0" />
-                      <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noBookmarks')}</p>
-                    </div>
-                  ) : (
+                  {/* Bookmarks panel */}
+                  {(sourceTab === 'bookmarks' || !user) && (
+                    allBookmarks.length === 0 ? (
+                      <div className="flex items-center gap-2 px-3.5 py-3.5 rounded-xl border border-[var(--color-border)]/60 bg-[var(--color-surface)]">
+                        <Bookmark className="w-4 h-4 text-[var(--color-text-tertiary)] opacity-40 shrink-0" />
+                        <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noBookmarks')}</p>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[var(--color-border)] overflow-hidden">
+                        <div className="relative border-b border-[var(--color-border)]">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-tertiary)] pointer-events-none" />
+                          <input
+                            type="text"
+                            value={articleSearch}
+                            onChange={(e) => setArticleSearch(e.target.value)}
+                            className="w-full pl-8 pr-8 py-2.5 bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--color-ai-accent)]/30"
+                            placeholder={t('newsforge.searchBookmarks')}
+                          />
+                          {articleSearch && (
+                            <button type="button" onClick={() => setArticleSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] cursor-pointer" aria-label={t('common.remove')}>
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="max-h-48 overflow-y-auto bg-[var(--color-surface-card)] divide-y divide-[var(--color-border)]/50">
+                          {pickerItems.length > 0 ? pickerItems.map((b) => (
+                            <button type="button" key={b.id} onClick={() => addArticle(b)} className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--color-surface)] transition-colors cursor-pointer">
+                              <span className="text-sm text-[var(--color-text-primary)] line-clamp-1 leading-snug">{b.title}</span>
+                              {b.source_name && <span className="block text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{b.source_name}</span>}
+                            </button>
+                          )) : (
+                            <div className="px-3.5 py-5 text-center"><p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noResults')}</p></div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  )}
+
+                  {/* All Articles search panel */}
+                  {sourceTab === 'search' && user && (
                     <div className="rounded-xl border border-[var(--color-border)] overflow-hidden">
-                      {/* Search inside panel */}
                       <div className="relative border-b border-[var(--color-border)]">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-tertiary)] pointer-events-none" />
                         <input
                           type="text"
                           value={articleSearch}
-                          onChange={(e) => setArticleSearch(e.target.value)}
+                          onChange={(e) => handleArticleSearch(e.target.value)}
                           className="w-full pl-8 pr-8 py-2.5 bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[var(--color-ai-accent)]/30"
-                          placeholder={t('newsforge.searchBookmarks')}
+                          placeholder={t('newsforge.searchAllArticles')}
+                          autoFocus
                         />
                         {articleSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setArticleSearch('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] cursor-pointer"
-                            aria-label={t('common.remove')}
-                          >
+                          <button type="button" onClick={() => { setArticleSearch(''); setArticleSearchResults([]) }} className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 inline-flex items-center justify-center rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] cursor-pointer" aria-label={t('common.remove')}>
                             <X className="w-3 h-3" />
                           </button>
                         )}
                       </div>
-                      {/* Scrollable list — always visible, no dropdown */}
-                      <div className="max-h-60 overflow-y-auto bg-[var(--color-surface-card)] divide-y divide-[var(--color-border)]/50">
-                        {pickerItems.length > 0 ? (
-                          pickerItems.map((b) => (
-                            <button
-                              type="button"
-                              key={b.id}
-                              onClick={() => addArticle(b)}
-                              className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
-                            >
-                              <span className="text-sm text-[var(--color-text-primary)] line-clamp-1 leading-snug">{b.title}</span>
-                              {b.source_name && <span className="block text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{b.source_name}</span>}
-                            </button>
-                          ))
-                        ) : (
-                          <div className="px-3.5 py-5 text-center">
-                            <p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noResults')}</p>
-                          </div>
+                      <div className="max-h-48 overflow-y-auto bg-[var(--color-surface-card)] divide-y divide-[var(--color-border)]/50">
+                        {articleSearchLoading ? (
+                          <div className="flex items-center justify-center py-6"><Loader2 className="w-4 h-4 text-[var(--color-ai-accent)] animate-spin" /></div>
+                        ) : !articleSearch.trim() ? (
+                          <div className="px-3.5 py-5 text-center"><p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.typeToSearch')}</p></div>
+                        ) : articleSearchResults.length > 0 ? articleSearchResults.filter(r => !selectedArticles.some(s => s.id === r.id)).map((r) => (
+                          <button type="button" key={r.id} onClick={() => addArticle({ id: r.id, title: r.title, source_name: r.source_name || undefined })} className="w-full text-left px-3.5 py-2.5 hover:bg-[var(--color-surface)] transition-colors cursor-pointer">
+                            <span className="text-sm text-[var(--color-text-primary)] line-clamp-1 leading-snug">{r.title}</span>
+                            {r.source_name && <span className="block text-[10px] text-[var(--color-text-tertiary)] mt-0.5">{r.source_name}</span>}
+                          </button>
+                        )) : (
+                          <div className="px-3.5 py-5 text-center"><p className="text-xs text-[var(--color-text-tertiary)]">{t('newsforge.noResults')}</p></div>
                         )}
                       </div>
                     </div>
@@ -658,9 +896,58 @@ export default function NewsForgePage() {
                       <span className="flex items-center gap-1">
                         <Clock className="w-3 h-3" />{t('newsforge.readTime', { count: draftReadTime })}
                       </span>
+                      {draftReadability && (
+                        <span className="flex items-center gap-1">
+                          <Target className="w-3 h-3" />{draftReadability}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
+
+                {/* Editorial workflow success banner */}
+                {workflowSuccess && (
+                  <div className="flex items-center gap-2 text-xs text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/8 border border-[var(--color-trust-high)]/20 px-3 py-2.5 rounded-xl mb-4" role="status">
+                    <Check className="w-3.5 h-3.5 shrink-0" /> {workflowSuccess}
+                  </div>
+                )}
+
+                {/* Title suggestions panel */}
+                {user && job.draft && (
+                  <div className="mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-medium text-[var(--color-text-secondary)] flex items-center gap-1.5">
+                        <Tag className="w-3 h-3" />{t('newsforge.titleSuggestions')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleSuggestTitles}
+                        disabled={titlesLoading}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 !text-xs font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/20 rounded-lg hover:bg-[var(--color-ai-accent)]/15 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {titlesLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
+                        {titlesLoading ? t('newsforge.suggestingTitles') : t('newsforge.suggestTitles')}
+                      </button>
+                    </div>
+                    {titleSuggestions.length > 0 && (
+                      <div className="space-y-1.5">
+                        {titleSuggestions.map((title, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => handleApplyTitle(title)}
+                            className="group w-full text-left px-3 py-2 text-xs text-[var(--color-text-primary)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/4 transition-all cursor-pointer"
+                          >
+                            <span className="text-[10px] text-[var(--color-text-tertiary)] mr-2">{i + 1}.</span>
+                            {title}
+                            <span className="ml-2 text-[10px] text-[var(--color-ai-accent)] opacity-0 group-hover:opacity-100 transition-opacity">{t('newsforge.clickToUse')}</span>
+                          </button>
+                        ))}
+                        {titleApplied && <p className="text-[10px] text-[var(--color-trust-high)] text-center">{t('newsforge.titleApplied')}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Draft card */}
                 <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
@@ -692,6 +979,18 @@ export default function NewsForgePage() {
                       )}
                     </div>
                     <div className="flex items-center gap-0.5">
+                      {/* SEO Button */}
+                      {user && (
+                        <button
+                          onClick={handleSuggestSeo}
+                          disabled={seoLoading}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 !text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-ai-accent)] hover:bg-[var(--color-ai-accent)]/8 rounded-lg transition-colors cursor-pointer"
+                          title={t('newsforge.seoPanel')}
+                        >
+                          {seoLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Globe className="w-3 h-3" />}
+                          <span className="hidden sm:inline">{t('newsforge.seoShort')}</span>
+                        </button>
+                      )}
                       <button
                         onClick={handleCopyDraft}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 !text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-dark)] rounded-lg transition-colors cursor-pointer"
@@ -706,7 +1005,15 @@ export default function NewsForgePage() {
                         title={t('newsforge.download')}
                       >
                         <Download className="w-3 h-3" />
-                        <span className="hidden sm:inline">{t('newsforge.download')}</span>
+                        <span className="hidden sm:inline">.md</span>
+                      </button>
+                      <button
+                        onClick={handleExportHtml}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 !text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-dark)] rounded-lg transition-colors cursor-pointer"
+                        title={t('newsforge.exportHtml')}
+                      >
+                        <Code2 className="w-3 h-3" />
+                        <span className="hidden sm:inline">.html</span>
                       </button>
                     </div>
                   </div>
@@ -733,49 +1040,117 @@ export default function NewsForgePage() {
                   </div>
 
                   {/* Footer */}
-                  <div className="px-5 pb-5 flex flex-wrap items-center gap-2">
-                    {job.ai_watermark && (
-                      <div
-                        className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/12 px-2.5 py-1 rounded-full"
-                        aria-label="AI-generated content"
-                      >
-                        <Sparkles className="w-3 h-3" /> {t('newsforge.watermark')}
+                  <div className="px-5 pb-4 space-y-3">
+                    {/* SEO meta description panel */}
+                    {showSeoPanel && seoDesc && (
+                      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-3">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-[10px] font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider flex items-center gap-1">
+                            <Globe className="w-3 h-3" />{t('newsforge.seoPanel')}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-[10px] tabular-nums ${seoDesc.length > 150 ? 'text-[var(--color-trust-mid)]' : 'text-[var(--color-trust-high)]'}`}>{seoDesc.length}/160</span>
+                            <button onClick={() => setShowSeoPanel(false)} className="w-6 h-6 inline-flex items-center justify-center rounded text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] cursor-pointer"><X className="w-3 h-3" /></button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">{seoDesc}</p>
+                        <button
+                          onClick={() => { navigator.clipboard.writeText(seoDesc).catch(() => {}) }}
+                          className="mt-2 inline-flex items-center gap-1 text-[10px] text-[var(--color-ai-accent)] hover:underline cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />{t('article.copy')}
+                        </button>
                       </div>
                     )}
 
-                    {/* Provenance toggle */}
-                    {(job.model || job.temperature != null) && (
-                      <button
-                        onClick={() => setShowProvenance(!showProvenance)}
-                        className="inline-flex items-center gap-1 text-[10px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
-                        aria-expanded={showProvenance}
-                      >
-                        {t('newsforge.provenance')}
-                        {showProvenance ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Provenance panel */}
-                  {showProvenance && (
-                    <div className="mx-5 mb-5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4 space-y-1.5">
-                      {job.model && (
-                        <p className="text-xs text-[var(--color-text-secondary)]">
-                          <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.model')}: </strong>{job.model}
-                        </p>
+                    {/* AI Watermark + provenance toggle */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {job.ai_watermark && (
+                        <div
+                          className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/6 border border-[var(--color-ai-accent)]/12 px-2.5 py-1 rounded-full"
+                          aria-label={t('newsforge.aiGeneratedContentAria')}
+                        >
+                          <Sparkles className="w-3 h-3" /> {t('newsforge.watermark')}
+                        </div>
                       )}
-                      {job.temperature != null && (
-                        <p className="text-xs text-[var(--color-text-secondary)]">
-                          <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.temperature')}: </strong>{job.temperature}
-                        </p>
-                      )}
-                      {job.source_article_ids && job.source_article_ids.length > 0 && (
-                        <p className="text-xs text-[var(--color-text-secondary)]">
-                          <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.sourceArticles')}: </strong>{job.source_article_ids.length}
-                        </p>
+                      {(job.model || job.temperature != null) && (
+                        <button
+                          onClick={() => setShowProvenance(!showProvenance)}
+                          className="inline-flex items-center gap-1 text-[10px] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors cursor-pointer"
+                          aria-expanded={showProvenance}
+                        >
+                          {t('newsforge.provenance')}
+                          {showProvenance ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </button>
                       )}
                     </div>
-                  )}
+
+                    {/* Provenance panel */}
+                    {showProvenance && (
+                      <div className="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-4 space-y-1.5">
+                        {job.model && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.model')}: </strong>{job.model}
+                          </p>
+                        )}
+                        {job.temperature != null && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.temperature')}: </strong>{job.temperature}
+                          </p>
+                        )}
+                        {job.source_article_ids && job.source_article_ids.length > 0 && (
+                          <p className="text-xs text-[var(--color-text-secondary)]">
+                            <strong className="text-[var(--color-text-primary)] font-medium">{t('newsforge.sourceArticles')}: </strong>{job.source_article_ids.length}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Editorial workflow buttons — only for authenticated users */}
+                    {user && (canApprove || canPublish || canReject) && (
+                      <div className="flex items-center gap-2 pt-1 border-t border-[var(--color-border)]">
+                        <span className="text-[10px] font-semibold text-[var(--color-text-tertiary)] uppercase tracking-wider shrink-0">{t('newsforge.workflow')}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {canApprove && (
+                            <button
+                              onClick={handleApprove}
+                              disabled={approving}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium text-[var(--color-trust-high)] bg-[var(--color-trust-high)]/10 border border-[var(--color-trust-high)]/25 rounded-lg hover:bg-[var(--color-trust-high)]/18 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {approving ? <Loader2 className="w-3 h-3 animate-spin" /> : <ThumbsUp className="w-3 h-3" />}
+                              {t('newsforge.approve')}
+                            </button>
+                          )}
+                          {canPublish && (
+                            <button
+                              onClick={handlePublish}
+                              disabled={publishing}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              style={{ background: 'linear-gradient(135deg, var(--color-ai-accent) 0%, var(--color-ai-accent-dark) 100%)' }}
+                            >
+                              {publishing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                              {t('newsforge.publish')}
+                            </button>
+                          )}
+                          {canReject && (
+                            <button
+                              onClick={handleReject}
+                              disabled={rejecting}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium text-[var(--color-trust-low)] bg-[var(--color-trust-low)]/8 border border-[var(--color-trust-low)]/20 rounded-lg hover:bg-[var(--color-trust-low)]/15 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {rejecting ? <Loader2 className="w-3 h-3 animate-spin" /> : <ThumbsDown className="w-3 h-3" />}
+                              {t('newsforge.reject')}
+                            </button>
+                          )}
+                          {job.status === 'published' && job.published_at && (
+                            <span className="text-[10px] text-[var(--color-trust-high)] flex items-center gap-1">
+                              <Check className="w-3 h-3" />{t('newsforge.publishedSuccess')} · {formatDate(job.published_at)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -787,17 +1162,22 @@ export default function NewsForgePage() {
                 >
                   <PenTool className="w-8 h-8 text-[var(--color-ai-accent)] opacity-60" />
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('newsforge.noActive')}</h3>
-                <p className="text-xs text-[var(--color-text-tertiary)] leading-relaxed mb-3">{t('newsforge.noActiveDesc')}</p>
-                <p className="text-[11px] text-[var(--color-ai-accent)] font-medium mb-5">{t('newsforge.persona')}</p>
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">{t('newsforge.emptyTitle')}</h3>
+                <p className="text-xs text-[var(--color-text-tertiary)] leading-relaxed mb-4">{t('newsforge.emptyDesc')}</p>
+                {/* Feature chips */}
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-5">
+                  {[t('newsforge.featureMultiSource'), t('newsforge.featureTitles'), t('newsforge.featureSeo'), t('newsforge.featurePublish')].map((f) => (
+                    <span key={f} className="text-[10px] font-medium px-2.5 py-1 rounded-full bg-[var(--color-ai-accent)]/8 text-[var(--color-ai-accent)] border border-[var(--color-ai-accent)]/15">{f}</span>
+                  ))}
+                </div>
                 {/* Example output preview */}
                 <div className="w-full text-left bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl p-3 opacity-60 pointer-events-none select-none">
                   <div className="flex items-center gap-1.5 mb-2">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-ai-accent)]" />
-                    <span className="text-[10px] font-semibold text-[var(--color-ai-accent)] uppercase tracking-wide">AI Draft Preview</span>
+                    <span className="text-[10px] font-semibold text-[var(--color-ai-accent)] uppercase tracking-wide">{t('newsforge.previewBadge')}</span>
                   </div>
-                  <p className="text-xs font-semibold text-[var(--color-text-primary)] mb-1 line-clamp-1">Vietnam's EV Market Accelerates in Q1 2025</p>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)] line-clamp-3 leading-relaxed">Electric vehicle registrations in Vietnam surged 43% year-on-year in Q1 2025, driven by local manufacturer VinFast and favorable government incentives. Analysts cite improved charging infrastructure and falling battery costs as key tailwinds…</p>
+                  <p className="text-xs font-semibold text-[var(--color-text-primary)] mb-1 line-clamp-1">{t('newsforge.previewExampleTitle')}</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)] line-clamp-3 leading-relaxed">{t('newsforge.previewExampleBody')}</p>
                 </div>
               </div>
             )}
@@ -807,9 +1187,9 @@ export default function NewsForgePage() {
       </div>{/* end main layout */}
 
       {/* Mobile Draft History Bottom Sheet */}
-      {showHistory && (
+      {showMobileHistory && (
         <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setShowHistory(false)} />
+          <div className="absolute inset-0 bg-black/50" onClick={() => setShowMobileHistory(false)} />
           <div className="relative bg-[var(--color-surface-card)] rounded-t-2xl max-h-[72vh] flex flex-col shadow-2xl">
             <div className="flex justify-center pt-2.5 pb-1 shrink-0">
               <div className="w-8 h-1 rounded-full bg-[var(--color-border)]" />
@@ -821,7 +1201,7 @@ export default function NewsForgePage() {
                 {history.length > 0 && <span className="text-xs text-[var(--color-text-tertiary)]">{history.length}</span>}
               </div>
               <button
-                onClick={() => setShowHistory(false)}
+                onClick={() => setShowMobileHistory(false)}
                 className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
                 aria-label={t('common.close')}
               >
@@ -845,7 +1225,7 @@ export default function NewsForgePage() {
                 >
                   <div className="flex items-start gap-1 px-2 py-3">
                     <button
-                      onClick={() => { setJob(h); setEditMode(false); setShowHistory(false) }}
+                      onClick={() => { setJob(h); setEditMode(false); setShowMobileHistory(false) }}
                       className="min-w-0 flex-1 text-left cursor-pointer"
                     >
                       <p className="text-sm font-medium text-[var(--color-text-primary)] line-clamp-2 leading-snug">{h.prompt}</p>

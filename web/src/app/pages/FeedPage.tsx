@@ -7,7 +7,6 @@ import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulk
 import { trackSearch, trackTopicSelect, trackBookmark, trackSourceAction } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
-import TopicFilterBar from '../components/TopicFilterBar'
 import LoginPromoBanner from '../components/LoginPromoBanner'
 import MorningBrief from '../components/MorningBrief'
 import HighlightedText from '../components/HighlightedText'
@@ -96,10 +95,6 @@ function TrustBadge({ score }: { score: number | null }) {
       <Icon className="w-2.5 h-2.5" /> {pct}%
     </span>
   )
-}
-
-function UnseenDot() {
-  return <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-unseen-dot)] shrink-0 unseen-dot-pulse" aria-label="New unseen article" />
 }
 
 /** Returns freshness class / label for article time — visually signals hot/recent articles */
@@ -244,8 +239,13 @@ export default function FeedPage() {
   const handleArticleTouchStart = useCallback((articleId: string, e: React.TouchEvent<HTMLElement>) => {
     if (selectMode) return
     const touch = e.touches[0]
+    const card = e.currentTarget as HTMLElement
+    card.classList.remove('swipe-bookmark-commit', 'swipe-dismiss-commit')
+    card.style.transition = ''
+    card.style.transform = ''
+    card.style.opacity = ''
     swipingRef.current = {
-      id: articleId, el: e.currentTarget as HTMLElement,
+      id: articleId, el: card,
       startX: touch.clientX, startY: touch.clientY, dx: 0, cancelled: false,
     }
   }, [selectMode])
@@ -258,12 +258,22 @@ export default function FeedPage() {
     // Cancel when the gesture is more vertical than horizontal (let list scroll)
     if (state.dx === 0 && Math.abs(dy) > Math.abs(dx) + 8) { state.cancelled = true; return }
     state.dx = dx
-    state.el.style.transform = `translateX(${dx * 0.75}px)`
-    state.el.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 280))
+    const dampedDx = dx * 0.72
+    const tilt = Math.max(-6, Math.min(6, dampedDx / 28))
+    state.el.style.transform = `translateX(${dampedDx}px) rotate(${tilt}deg)`
+    state.el.style.opacity = String(Math.max(0.48, 1 - Math.abs(dx) / 300))
     const lo = state.el.querySelector<HTMLElement>('[data-swipe="left"]')
     const ro = state.el.querySelector<HTMLElement>('[data-swipe="right"]')
-    if (lo) lo.style.opacity = dx < -20 ? String(Math.min(1, (-dx - 20) / 70)) : '0'
-    if (ro) ro.style.opacity = dx > 20 ? String(Math.min(1, (dx - 20) / 70)) : '0'
+    if (lo) {
+      const progress = dx < -16 ? Math.min(1, (-dx - 16) / 84) : 0
+      lo.style.opacity = String(progress)
+      lo.style.transform = `scale(${0.92 + progress * 0.08})`
+    }
+    if (ro) {
+      const progress = dx > 16 ? Math.min(1, (dx - 16) / 84) : 0
+      ro.style.opacity = String(progress)
+      ro.style.transform = `scale(${0.92 + progress * 0.08})`
+    }
   }, [])
 
   // handleArticleTouchEnd is NOT memoized intentionally — it closes over the current
@@ -281,6 +291,8 @@ export default function FeedPage() {
       setTimeout(() => {
         if (lo) lo.style.opacity = '0'
         if (ro) ro.style.opacity = '0'
+        if (lo) lo.style.transform = ''
+        if (ro) ro.style.transform = ''
         state.el.style.transition = ''
       }, 300)
     }
@@ -288,14 +300,18 @@ export default function FeedPage() {
     const THRESHOLD = 90
     if (state.dx < -THRESHOLD) {
       // Left swipe → skip / dismiss
+      state.el.classList.add('swipe-dismiss-commit')
       state.el.style.transition = 'transform 0.25s cubic-bezier(0.4,0,0.6,1), opacity 0.2s'
-      state.el.style.transform = 'translateX(-110%)'
+      state.el.style.transform = 'translateX(-112%) rotate(-5deg)'
       state.el.style.opacity = '0'
       setTimeout(() => handleMarkSeen(article.id), 260)
     } else if (state.dx > THRESHOLD) {
       // Right swipe → bookmark
+      state.el.classList.add('swipe-bookmark-commit')
       handleToggleBookmark(article.id)
-      snapBack()
+      state.el.style.transition = 'transform 0.16s cubic-bezier(0.22,1,0.36,1), opacity 0.16s'
+      state.el.style.transform = 'translateX(22px) rotate(2deg)'
+      setTimeout(() => snapBack(), 120)
     } else {
       snapBack()
     }
@@ -684,6 +700,7 @@ export default function FeedPage() {
   const [filterMultiAngle, setFilterMultiAngle] = useState(false)
   const [filterHighTrust, setFilterHighTrust] = useState(false)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [reviewMode, setReviewMode] = useState<'all' | 'focused'>(() => {
     const saved = localStorage.getItem('duki_feed_review_mode')
     return saved === 'focused' ? 'focused' : 'all'
@@ -916,6 +933,7 @@ export default function FeedPage() {
   const hasLocalVisibilityFilters = localDismissedCount > 0 || localHiddenSourcesCount > 0
   const shouldSuggestLocalReset = isAnon && !loading && !searchResults && selectedTopic === null && displayArticles.length <= 2 && hasLocalVisibilityFilters
   const activeFilterCount = [
+    Boolean(selectedTopic),
     Boolean(filterSource),
     filterMultiAngle,
     filterHighTrust,
@@ -1647,17 +1665,6 @@ export default function FeedPage() {
           {/* Login promo banner */}
           {isAnon && <div className="px-4 pt-3 shrink-0"><LoginPromoBanner /></div>}
 
-          {/* Mobile: horizontal topic filter (hidden on desktop where left sidebar shows) */}
-          {topicList.length > 0 && (
-            <div className="lg:hidden px-4 pt-3 shrink-0">
-              <TopicFilterBar
-                topics={topicList}
-                selectedTopic={selectedTopic}
-                onSelectTopic={handleSelectTopic}
-              />
-            </div>
-          )}
-
           {/* Feed content with padding */}
           <div className="px-4 sm:px-5 py-4 flex-1 min-w-0 max-w-4xl mx-auto w-full">
             {/* Morning Brief — 5-minute value session (auth only, above fold) */}
@@ -1668,13 +1675,10 @@ export default function FeedPage() {
               />
             )}
 
-            <div className="flex items-end justify-between mb-5">
+            <div className="hidden sm:flex items-end justify-between mb-5">
               <div>
                 <h1 className="duki-page-title">{t('feed.title')}</h1>
-                <p className="text-xs sm:text-sm text-[var(--color-text-tertiary)] mt-0.5 flex items-center gap-2">
-                  {!isAnon && totalUnseen > 0 && <UnseenDot />}
-                  {isAnon ? t('feed.browsingPublic') : totalUnseen === 1 ? t('feed.unseenOne') : `${totalUnseen} ${t('feed.unseen')}`}
-                </p>
+                <p className="text-xs sm:text-sm text-[var(--color-text-tertiary)] mt-0.5">{isAnon ? t('feed.browsingPublic') : t('feed.browsingPersonal')}</p>
               </div>
               <div className="flex items-center gap-1">
                 {/* Layout toggles — desktop only */}
@@ -1737,8 +1741,56 @@ export default function FeedPage() {
                   </button>
                 )}
               </div>
-              {/* Progressive filter panel */}
-              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)]/50 p-2.5 sm:p-3">
+              {/* Mobile compact filter row */}
+              <div className="sm:hidden flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setSortBy('date')
+                    const next = sortBy === 'date' ? (sortOrder === 'desc' ? 'asc' : 'desc') : 'desc'
+                    setSortOrder(next)
+                    if (isAnon) setLocalSortPref('date', next)
+                  }}
+                  className={`inline-flex items-center gap-1.5 !text-xs px-3 py-2 rounded-lg border font-medium transition-all ${sortBy === 'date'
+                    ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
+                    : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
+                    }`}
+                >
+                  {t('feed.sortDate')} {sortBy === 'date' ? (sortOrder === 'desc' ? '↓' : '↑') : ''}
+                </button>
+                <button
+                  onClick={() => {
+                    setSortBy('trust')
+                    const next = sortBy === 'trust' ? (sortOrder === 'desc' ? 'asc' : 'desc') : 'desc'
+                    setSortOrder(next)
+                    if (isAnon) setLocalSortPref('trust', next)
+                  }}
+                  className={`inline-flex items-center gap-1.5 !text-xs px-3 py-2 rounded-lg border font-medium transition-all ${sortBy === 'trust'
+                    ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
+                    : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
+                    }`}
+                  title={t('feed.trustTooltip')}
+                >
+                  {t('feed.sortTrust')} {sortBy === 'trust' ? (sortOrder === 'desc' ? '↓' : '↑') : ''}
+                </button>
+                <button
+                  onClick={() => setMobileFiltersOpen(true)}
+                  className={`ml-auto inline-flex items-center gap-1.5 !text-xs px-3 py-2 rounded-lg border font-medium transition-all ${hasActiveFilters
+                    ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
+                    : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
+                    }`}
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  {t('feed.advancedFilters')}
+                  {hasActiveFilters && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-[var(--color-ai-accent)] text-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {/* Progressive filter panel (desktop/tablet) */}
+              <div className="hidden sm:block rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)]/50 p-2.5 sm:p-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[11px] uppercase tracking-wide font-semibold text-[var(--color-text-tertiary)]">{t('feed.quickSort')}</span>
@@ -1822,6 +1874,27 @@ export default function FeedPage() {
 
                 {showAdvancedFilters && (
                   <div className="mt-3 pt-3 border-t border-[var(--color-border)]/70 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {topicList.length > 0 && (
+                      <div className="relative">
+                        <select
+                          value={selectedTopic ?? ''}
+                          onChange={(e) => handleSelectTopic(e.target.value || null)}
+                          className={`w-full !text-xs pl-2.5 pr-6 py-2 rounded-lg border appearance-none cursor-pointer transition-all ${selectedTopic
+                            ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                            : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]'
+                            }`}
+                        >
+                          <option value="">{t('feed.filterTopic')}</option>
+                          {topicList.map((topic) => (
+                            <option key={topic.name} value={topic.name}>
+                              {t(`topic.${topic.name}`, { defaultValue: topic.name })}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none text-[var(--color-text-tertiary)]" />
+                      </div>
+                    )}
+
                     {sources.length > 0 && (
                       <div className="relative">
                         <select
@@ -1908,6 +1981,154 @@ export default function FeedPage() {
                   </div>
                 )}
               </div>
+
+              {/* Mobile advanced filters bottom sheet */}
+              {mobileFiltersOpen && (
+                <div className="sm:hidden fixed inset-0 z-50">
+                  <button
+                    className="absolute inset-0 bg-black/45"
+                    onClick={() => setMobileFiltersOpen(false)}
+                    aria-label={t('common.close', { defaultValue: 'Close' })}
+                  />
+                  <div className="absolute inset-x-0 bottom-0 rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-2xl max-h-[82vh] overflow-y-auto">
+                    <div className="flex items-center justify-between mb-3">
+                      <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.advancedFilters')}</p>
+                      <button
+                        onClick={() => setMobileFiltersOpen(false)}
+                        className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)]"
+                        aria-label={t('common.close', { defaultValue: 'Close' })}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {topicList.length > 0 && (
+                        <div className="relative">
+                          <select
+                            value={selectedTopic ?? ''}
+                            onChange={(e) => handleSelectTopic(e.target.value || null)}
+                            className={`w-full text-sm pl-3 pr-8 py-2.5 rounded-lg border appearance-none cursor-pointer transition-all ${selectedTopic
+                              ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                              : 'border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface-card)]'
+                              }`}
+                          >
+                            <option value="">{t('feed.filterTopic')}</option>
+                            {topicList.map((topic) => (
+                              <option key={topic.name} value={topic.name}>
+                                {t(`topic.${topic.name}`, { defaultValue: topic.name })}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none text-[var(--color-text-tertiary)]" />
+                        </div>
+                      )}
+
+                      {sources.length > 0 && (
+                        <div className="relative">
+                          <select
+                            value={filterSource}
+                            onChange={(e) => setFilterSource(e.target.value)}
+                            className={`w-full text-sm pl-3 pr-8 py-2.5 rounded-lg border appearance-none cursor-pointer transition-all ${filterSource
+                              ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                              : 'border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface-card)]'
+                              }`}
+                          >
+                            <option value="">{t('feed.filterSource')}</option>
+                            {sources.map((s) => <option key={s.id} value={s.id}>{s.name || s.url}</option>)}
+                          </select>
+                          <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none text-[var(--color-text-tertiary)]" />
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-lg p-1.5">
+                        <button
+                          onClick={() => { setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all') }}
+                          className={`text-xs px-2 py-2 rounded-md font-medium transition-colors ${reviewMode === 'all'
+                            ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)]'
+                            : 'text-[var(--color-text-tertiary)]'
+                            }`}
+                        >
+                          {t('feed.reviewModeAll')}
+                        </button>
+                        <button
+                          onClick={() => { setReviewMode('focused'); localStorage.setItem('duki_feed_review_mode', 'focused') }}
+                          className={`text-xs px-2 py-2 rounded-md font-medium transition-colors ${reviewMode === 'focused'
+                            ? 'bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
+                            : 'text-[var(--color-text-tertiary)]'
+                            }`}
+                          title={t('feed.smartReviewHint')}
+                        >
+                          {t('feed.reviewModeFocused')}
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <select
+                          value={freshnessHours}
+                          onChange={(e) => { const h = Number(e.target.value); setFreshnessHours(h); localStorage.setItem('duki_feed_freshness_hours', String(h)) }}
+                          className={`w-full text-sm pl-3 pr-8 py-2.5 rounded-lg border appearance-none cursor-pointer transition-all ${freshnessHours > 0
+                            ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
+                            : 'border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface-card)]'
+                            }`}
+                          title={t('feed.freshnessWindow')}
+                        >
+                          <option value={0}>{t('feed.freshnessAny')}</option>
+                          <option value={24}>{t('feed.freshness24h')}</option>
+                          <option value={72}>{t('feed.freshness72h')}</option>
+                        </select>
+                        <Clock className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none text-[var(--color-text-tertiary)]" />
+                      </div>
+
+                      <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-card)] px-3 py-2.5">
+                        <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)] cursor-pointer w-full">
+                          <input
+                            type="checkbox"
+                            checked={filterMultiAngle}
+                            onChange={(e) => setFilterMultiAngle(e.target.checked)}
+                          />
+                          {t('feed.multiAngleOnly')}
+                        </label>
+                        <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)] cursor-pointer w-full">
+                          <input
+                            type="checkbox"
+                            checked={filterHighTrust}
+                            onChange={(e) => setFilterHighTrust(e.target.checked)}
+                          />
+                          {t('feed.highTrustOnly')}
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        {hasActiveFilters ? (
+                          <button
+                            onClick={() => {
+                              setSelectedTopic(null)
+                              setFilterSource('')
+                              setFilterMultiAngle(false)
+                              setFilterHighTrust(false)
+                              setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all')
+                              setFreshnessHours(0); localStorage.setItem('duki_feed_freshness_hours', '0')
+                              setSortBy(defaultSortBy)
+                              setSortOrder('desc')
+                              if (isAnon) setLocalSortPref('date', 'desc')
+                            }}
+                            className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
+                          >
+                            {t('feed.clearFilters')}
+                          </button>
+                        ) : <span />}
+                        <button
+                          onClick={() => setMobileFiltersOpen(false)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-[var(--color-ai-accent)] text-white"
+                        >
+                          {t('common.close', { defaultValue: 'Done' })}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Personalization nudge — shown once until dismissed */}
@@ -2084,7 +2305,7 @@ export default function FeedPage() {
                         data-article-id={article.id}
                         className={`group relative bg-[var(--color-surface-card)] ${feedLayout === 'list' ? 'rounded-xl' : 'rounded-2xl'} border transition-all duration-250 overflow-hidden ${selectedIds.has(article.id)
                           ? 'border-[var(--color-ai-accent)] ring-2 ring-[var(--color-ai-accent)]/20 shadow-md'
-                          : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] hover:-translate-y-[2px]'
+                          : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] sm:hover:-translate-y-[2px]'
                           } ${isHot ? 'fresh-article-glow' : ''}`}
                         onClick={selectMode ? () => toggleSelect(article.id) : undefined}
                         onTouchStart={(e) => handleArticleTouchStart(article.id, e)}
@@ -2137,11 +2358,11 @@ export default function FeedPage() {
                         )}
 
                         {/* Main card content */}
-                        <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-5 sm:p-6' : 'p-4 sm:p-5'}>
-                          <div className="flex gap-3.5">
+                        <div className={contentDensity === 'compact' ? 'p-2.5 sm:p-3' : contentDensity === 'spacious' ? 'p-4 sm:p-6' : 'p-3 sm:p-5'}>
+                          <div className="flex gap-2.5 sm:gap-3.5">
                             {/* Thumbnail — larger, with gradient fallback */}
                             <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
-                              <div className={`${feedLayout === 'list' ? 'w-[64px] h-[64px]' : 'w-[88px] h-[88px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
+                              <div className={`${feedLayout === 'list' ? 'w-[60px] h-[60px] sm:w-[64px] sm:h-[64px]' : 'w-[78px] h-[78px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
                                 {article.thumbnail_url ? (
                                   <img
                                     src={article.thumbnail_url}
@@ -2171,26 +2392,31 @@ export default function FeedPage() {
                               </div>
                             </Link>
 
-                            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                            <div className="flex-1 min-w-0 flex flex-col gap-1">
                               {/* Source + meta row */}
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {selectMode ? (
+                                    <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
+                                  ) : (
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isHot ? 'bg-[var(--color-trust-high)] unseen-dot-pulse' : 'bg-[var(--color-unseen-dot)]'}`} aria-label="Unseen" />
+                                  )}
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
+                                    className={`inline-flex items-center gap-0.5 !text-[11px] font-bold uppercase tracking-wide transition-colors leading-none truncate max-w-[11rem] sm:max-w-none ${followedSources.has(article.source_id)
+                                      ? 'text-[var(--color-trust-high)]'
+                                      : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
+                                      }`}
+                                    title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
+                                  >
+                                    {article.source_name || t('common.unknown')}
+                                    {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
+                                  </button>
+                                </div>
+                                <TrustBadge score={article.trust_score} />
+                              </div>
+
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                {selectMode ? (
-                                  <input type="checkbox" checked={selectedIds.has(article.id)} readOnly className="rounded border-[var(--color-border)] text-[var(--color-ai-accent)] w-3.5 h-3.5" />
-                                ) : (
-                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isHot ? 'bg-[var(--color-trust-high)] unseen-dot-pulse' : 'bg-[var(--color-unseen-dot)]'}`} aria-label="Unseen" />
-                                )}
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); handleFollowSource(article.source_id) }}
-                                  className={`inline-flex items-center gap-0.5 !text-[11px] font-bold uppercase tracking-wide transition-colors leading-none ${followedSources.has(article.source_id)
-                                    ? 'text-[var(--color-trust-high)]'
-                                    : 'text-[var(--color-ai-accent)] hover:text-[var(--color-trust-high)]'
-                                    }`}
-                                  title={followedSources.has(article.source_id) ? t('feed.unfollowSource') : t('feed.followSource')}
-                                >
-                                  {article.source_name || t('common.unknown')}
-                                  {followedSources.has(article.source_id) && <Heart className="w-2.5 h-2.5 fill-current ml-0.5" />}
-                                </button>
-                                <span className="text-[var(--color-border-hover)] text-xs">·</span>
                                 <span className={`text-[10px] flex items-center gap-0.5 ${freshnessClass}`}>
                                   <Clock className="w-3 h-3" />
                                   {article.published_at ? timeAgo(article.published_at, t) : timeAgo(article.ingested_at, t)}
@@ -2198,13 +2424,12 @@ export default function FeedPage() {
                                 </span>
                                 {article.reading_time_minutes != null && (
                                   <>
-                                    <span className="text-[var(--color-border-hover)] text-xs hidden sm:inline">·</span>
-                                    <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 hidden sm:flex">
+                                    <span className="text-[var(--color-border-hover)] text-xs">·</span>
+                                    <span className="text-[10px] text-[var(--color-text-tertiary)] items-center gap-0.5 flex">
                                       <BookOpen className="w-3 h-3" />{article.reading_time_minutes} {t('common.min')}
                                     </span>
                                   </>
                                 )}
-                                <TrustBadge score={article.trust_score} />
                               </div>
 
                               {/* Headline */}
@@ -2217,7 +2442,7 @@ export default function FeedPage() {
                               {/* AI Summary — always visible: AI-first experience */}
                               {article.extractive_summary && (
                                 <div className="ai-summary-accent mt-0.5">
-                                  <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${feedLayout === 'list' || contentDensity === 'compact' ? 'line-clamp-1' : 'line-clamp-2'} leading-relaxed`}>
+                                  <p className={`${fontSize === 'large' ? 'text-[13px]' : fontSize === 'small' ? 'text-[10px]' : 'text-xs'} text-[var(--color-text-secondary)] ${feedLayout === 'list' || contentDensity === 'compact' ? 'line-clamp-2' : 'line-clamp-2'} leading-relaxed`}>
                                     <HighlightedText text={stripMarkdown(article.extractive_summary)} />
                                   </p>
                                 </div>
@@ -2254,7 +2479,7 @@ export default function FeedPage() {
 
                           {/* Action bar */}
                           {!selectMode && (
-                            <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-[var(--color-border)]/60">
+                            <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-[var(--color-border)]/60">
                               <div className="flex items-center gap-2">
                                 <Link
                                   to={`/article/${article.id}`}
@@ -2278,7 +2503,7 @@ export default function FeedPage() {
                                   title={t('feed.analyzeArticle')}
                                 >
                                   <Sparkles className={`w-3.5 h-3.5 transition-all duration-300 group-hover:scale-110 group-hover:rotate-12${!analyzeSeen ? ' animate-pulse' : ''}`} />
-                                  <span className="sm:inline">{t('feed.analyze')}</span>
+                                  <span className="hidden sm:inline">{t('feed.analyze')}</span>
                                 </button>
                               </div>
 

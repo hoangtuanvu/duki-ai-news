@@ -355,6 +355,24 @@ export async function publishGenerationJob(jobId: string) {
   })
 }
 
+export async function suggestNewsforgeTitles(draft: string): Promise<{ titles: string[] }> {
+  return api('/api/v1/newsforge/suggest-titles', {
+    method: 'POST',
+    body: JSON.stringify({ draft }),
+  })
+}
+
+export async function suggestNewsforgeSeoDescript(draft: string): Promise<{ description: string }> {
+  return api(`/api/v1/newsforge/suggest-seo?draft=${encodeURIComponent(draft.slice(0, 3000))}`)
+}
+
+export async function searchArticlesForNewsforge(
+  q: string,
+  limit = 10
+): Promise<Array<{ id: string; title: string; source_name: string | null; published_at: string | null }>> {
+  return api(`/api/v1/newsforge/search-articles?q=${encodeURIComponent(q)}&limit=${limit}`)
+}
+
 // Personalization
 export async function getPreferences() {
   return api('/api/v1/personalization/preferences')

@@ -9,6 +9,7 @@ Tests:
 6. Search works
 """
 import sys
+import re
 from playwright.sync_api import sync_playwright, expect
 
 BASE_URL = "http://localhost:5173"
@@ -153,6 +154,37 @@ def run_tests():
         else:
             errors.append(f"Raw keys still visible: allCaughtUp={vi_raw_key.count()}, selectAngle={en_raw_key.count()}")
             print("  → Raw i18n keys still present ✗")
+
+        # ── TEST 10: Mobile search/filter redesign renders and opens ────────
+        print("TEST 10: Mobile search/filter controls work...")
+        mobile_context = browser.new_context(viewport={"width": 390, "height": 844})
+        mobile_page = mobile_context.new_page()
+        mobile_page.goto(f"{BASE_URL}/feed")
+        mobile_page.wait_for_load_state("networkidle", timeout=15000)
+        mobile_page.wait_for_timeout(2000)
+
+        mobile_search_input = mobile_page.locator('input[placeholder*="Search"], input[placeholder*="Tìm"]')
+        mobile_filter_button = mobile_page.get_by_text(re.compile(r"Advanced filters|Bộ lọc nâng cao"))
+
+        if mobile_search_input.count() == 0:
+            errors.append("Mobile search input not found")
+            print("  → Mobile search input missing ✗")
+        elif mobile_filter_button.count() == 0:
+            errors.append("Mobile filter button not found")
+            print("  → Mobile filter button missing ✗")
+        else:
+            mobile_filter_button.first.click()
+            mobile_page.wait_for_timeout(300)
+            filter_checkbox = mobile_page.get_by_text(re.compile(r"Multi-angle only|Chỉ đa chiều"))
+            topic_filter_option = mobile_page.get_by_text(re.compile(r"All topics|Tất cả chủ đề"))
+            if filter_checkbox.count() > 0 and topic_filter_option.count() > 0:
+                print("  → Mobile filter panel opens with topic + filter options ✓")
+            else:
+                errors.append("Mobile filter panel did not open expected topic/filter options")
+                print("  → Mobile filter panel missing expected topic/filter options ✗")
+
+        mobile_page.screenshot(path=f"{SCREENSHOTS_DIR}/04_feed_mobile_filters.png", full_page=True)
+        mobile_context.close()
 
         browser.close()
 

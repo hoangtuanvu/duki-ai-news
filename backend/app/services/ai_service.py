@@ -223,6 +223,40 @@ async def generate_draft(prompt: str, context: str) -> Optional[tuple[str, dict]
         return None
 
 
+async def suggest_titles(draft: str, count: int = 5) -> Optional[list[str]]:
+    """Generate compelling headline options for a NewsForge draft."""
+    result = await _chat_json(
+        system=(
+            "You are an expert news editor specialising in headline writing. "
+            "Given an article draft, generate compelling, accurate, and SEO-friendly headline options. "
+            "Vary the style: include a factual headline, a question-based headline, a 'how/why' headline, "
+            "and one with an emotional hook. Never use clickbait or misleading phrasing. "
+            f"Return ONLY valid JSON: {{\"titles\": [\"...\", ...]}} with exactly {count} strings."
+        ),
+        user=f"ARTICLE DRAFT:\n{draft[:4000]}",
+        temperature=0.7,
+        max_tokens=400,
+    )
+    if not result:
+        return None
+    titles = result.get("titles", [])
+    return [str(t) for t in titles if isinstance(t, str)][:count]
+
+
+async def generate_seo_description(draft: str) -> Optional[str]:
+    """Generate a concise SEO meta description (≤160 chars) for a NewsForge draft."""
+    return await _chat(
+        system=(
+            "You are an SEO specialist. Write a concise, compelling meta description for the following article. "
+            "Rules: ≤ 160 characters, no quotes, active voice, include the core topic and a mild call to action. "
+            "Return ONLY the description text, nothing else."
+        ),
+        user=f"ARTICLE DRAFT:\n{draft[:3000]}",
+        temperature=0.3,
+        max_tokens=80,
+    )
+
+
 async def answer_question(
     plaintext: str, question: str, language: str = "en"
 ) -> Optional[str]:

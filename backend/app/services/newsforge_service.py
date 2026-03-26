@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from app.config import settings
 from app.models.generation_job import GenerationJob, JobStatus
 from app.models.article import Article
 from app.services import ai_service
@@ -55,7 +56,7 @@ async def generate_draft(
         user_id=user_id,
         prompt=prompt,
         draft=draft,
-        model="gpt-4-turbo",
+        model=settings.OPENAI_MODEL,
         temperature=0.5,
         source_article_ids=source_article_ids,
         prompt_template="newsforge_v1",
