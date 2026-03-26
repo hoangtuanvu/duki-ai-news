@@ -66,6 +66,11 @@ class User(Base):
     locale = Column(String(10), default="en")
     theme = Column(String(10), default="system")  # light, dark, system
 
+    # Referral system (PLG growth)
+    referral_code = Column(String(20), nullable=True, unique=True, index=True)
+    referred_by_id = Column(UUID(as_uuid=True), nullable=True)  # user_id of referrer
+    referral_count = Column(Integer, default=0)  # how many users this user referred
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

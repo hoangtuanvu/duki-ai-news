@@ -26,6 +26,7 @@ const GoogleCallbackPage = lazy(() => import('./pages/GoogleCallbackPage'))
 const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'))
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
 const TermsPage = lazy(() => import('./pages/TermsPage'))
+const JoinPage = lazy(() => import('./pages/JoinPage'))
 
 function PageLoader() {
   return (
@@ -64,6 +65,7 @@ function AppRoutes() {
       <>
         <Routes location={bgLocation || location}>
           {/* Public routes (no auth) */}
+          <Route path="/join" element={<JoinPage />} />
           <Route path="/landing" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
@@ -111,6 +113,7 @@ function AppRoutes() {
             <Route path="/profile/account" element={<ProfilePage />} />
             <Route path="/profile/preferences" element={<ProfilePage />} />
             <Route path="/profile/plan" element={<ProfilePage />} />
+            <Route path="/profile/referral" element={<ProfilePage />} />
             <Route path="/admin" element={<AdminPage />} />
           </Route>
 

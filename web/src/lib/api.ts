@@ -545,11 +545,13 @@ export async function getGoogleAuthUrl(redirectUri?: string) {
   return data.url as string
 }
 
-export async function googleAuth(code: string, redirectUri?: string) {
+export async function googleAuth(code: string, redirectUri?: string, referralCode?: string) {
   const uri = redirectUri || getGoogleRedirectUri()
+  const body: Record<string, string> = { code, redirect_uri: uri }
+  if (referralCode) body.referral_code = referralCode
   const data = await api('/auth/google', {
     method: 'POST',
-    body: JSON.stringify({ code, redirect_uri: uri }),
+    body: JSON.stringify(body),
   })
   setTokens(data.access_token, data.refresh_token)
   setStoredUser(data.user)
@@ -700,6 +702,18 @@ export async function updateProfileFull(data: { name?: string; email?: string; l
   return api('/auth/profile', {
     method: 'PUT',
     body: JSON.stringify(data),
+  })
+}
+
+// Referral system
+export async function getMyReferralCode(): Promise<{ referral_code: string; referral_count: number; bonus_per_referral: number }> {
+  return api('/api/v1/referral/my-code')
+}
+
+export async function redeemReferralCode(code: string): Promise<{ status: string; bonus_credits: number; new_balance: number; referrer_name: string }> {
+  return api('/api/v1/referral/redeem', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
   })
 }
 

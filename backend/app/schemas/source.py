@@ -30,6 +30,8 @@ class SourceResponse(BaseModel):
     fetch_interval_minutes: Optional[int] = None
     paywall_flag: bool
     is_active: bool
+    political_lean: Optional[str] = None
+    ownership_type: Optional[str] = None
     created_at: datetime
     is_owner: bool = False
     is_subscribed: bool = False

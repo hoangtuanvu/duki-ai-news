@@ -11,7 +11,8 @@ import { useTranslation } from 'react-i18next'
 import {
   Shield, Plus, Loader2, Rss, Trash2, Zap, Database,
   Users, FileText, Activity, RefreshCw, AlertTriangle, Lock, KeyRound,
-  Bell, Send, Search, Crown, Mail, CheckCircle,
+  Bell, Send, Search, Crown, Mail, CheckCircle, TrendingUp, BarChart3,
+  Globe, DollarSign, Repeat2, ArrowUpRight, ArrowDownRight,
 } from 'lucide-react'
 
 interface AdminSource {
@@ -33,6 +34,26 @@ interface Stats {
   sources: number
   active_sources: number
   articles: number
+  // Growth
+  new_users_7d: number
+  new_users_30d: number
+  // North Star
+  war: number
+  // Conversion
+  pro_users: number
+  free_users: number
+  conversion_rate: number
+  // Retention
+  retention_7d: number | null
+  cohort_pro_size: number
+  // Language
+  vi_users: number
+  vi_pct: number
+  // Revenue
+  active_subscriptions: number
+  estimated_mrr: number
+  // Engagement
+  reads_7d: number
 }
 
 export default function AdminPage() {
@@ -49,7 +70,7 @@ export default function AdminPage() {
   const [adding, setAdding] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [ingestingIds, setIngestingIds] = useState<Set<string>>(new Set())
-  const [activeTab, setActiveTab] = useState<'sources' | 'users' | 'notifications' | 'emails'>('sources')
+  const [activeTab, setActiveTab] = useState<'sources' | 'users' | 'notifications' | 'emails' | 'metrics'>('sources')
 
   // User management state
   const [adminUsers, setAdminUsers] = useState<any[]>([])
@@ -387,8 +408,9 @@ export default function AdminPage() {
       )}
 
       {/* Tab navigation */}
-      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6">
+      <div className="flex gap-1 p-1 bg-[var(--color-surface)] rounded-xl w-fit mb-6 flex-wrap">
         {([
+          { key: 'metrics' as const, label: t('admin.metrics'), icon: BarChart3 },
           { key: 'sources' as const, label: t('admin.sourceList'), icon: Rss },
           { key: 'users' as const, label: t('admin.userManagement'), icon: Users },
           { key: 'notifications' as const, label: t('admin.notifications'), icon: Bell },
@@ -401,14 +423,137 @@ export default function AdminPage() {
               if (key === 'users' && adminUsers.length === 0) loadUsers()
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-all duration-150 min-h-[36px] ${activeTab === key
-                ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
-                : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
+              ? 'bg-[var(--color-surface-card)] text-[var(--color-ai-accent)] shadow-sm'
+              : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]'
               }`}
           >
             <Icon className="w-3.5 h-3.5" /> {label}
           </button>
         ))}
       </div>
+
+      {/* ── METRICS TAB (Product Strategy Dashboard) ── */}
+      {activeTab === 'metrics' && stats && (
+        <div className="space-y-6">
+          {/* North Star Section */}
+          <div className="bg-gradient-to-br from-[var(--color-ai-accent)]/10 to-transparent rounded-2xl border border-[var(--color-ai-accent)]/20 p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <TrendingUp className="w-4 h-4 text-[var(--color-ai-accent)]" />
+              <span className="text-xs font-bold text-[var(--color-ai-accent)] uppercase tracking-widest">{t('admin.metrics.northStarLabel')}</span>
+            </div>
+            <div className="flex items-end gap-4">
+              <div>
+                <div className="text-4xl font-black text-[var(--color-text-primary)] tabular-nums">{stats.war.toLocaleString()}</div>
+                <div className="text-sm font-medium text-[var(--color-text-secondary)] mt-0.5">{t('admin.metrics.war')}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('admin.metrics.warDesc')}</div>
+              </div>
+              <div className="ml-auto text-right">
+                <div className="text-xl font-bold text-[var(--color-text-primary)] tabular-nums">{stats.reads_7d.toLocaleString()}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)]">{t('admin.metrics.reads7d')}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2×2 Strategy Metrics Grid */}
+          <div className="grid grid-cols-2 gap-3">
+            {/* Conversion Rate */}
+            <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <ArrowUpRight className="w-4 h-4 text-[var(--color-trust-high)]" />
+                <span className="text-xs font-semibold text-[var(--color-text-secondary)]">{t('admin.metrics.conversion')}</span>
+              </div>
+              <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{stats.conversion_rate}%</div>
+              <div className="text-[11px] text-[var(--color-text-tertiary)] mt-1">
+                {stats.pro_users} Pro / {stats.free_users} Free · {t('admin.metrics.target')}: 8–12%
+              </div>
+              <div className="mt-2 h-1.5 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[var(--color-trust-high)]"
+                  style={{ width: `${Math.min(stats.conversion_rate / 12 * 100, 100)}%` }}
+                />
+              </div>
+            </div>
+
+            {/* 7-day Retention */}
+            <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <Repeat2 className="w-4 h-4 text-[var(--color-trust-mid)]" />
+                <span className="text-xs font-semibold text-[var(--color-text-secondary)]">{t('admin.metrics.retention7d')}</span>
+              </div>
+              <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">
+                {stats.retention_7d !== null ? `${stats.retention_7d}%` : '—'}
+              </div>
+              <div className="text-[11px] text-[var(--color-text-tertiary)] mt-1">
+                {stats.cohort_pro_size > 0
+                  ? `${stats.cohort_pro_size} ${t('admin.metrics.cohortSize')} · ${t('admin.metrics.target')}: ≥60%`
+                  : t('admin.metrics.cohortEmpty')}
+              </div>
+              {stats.retention_7d !== null && (
+                <div className="mt-2 h-1.5 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--color-trust-mid)]"
+                    style={{ width: `${Math.min(stats.retention_7d / 60 * 100, 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Estimated MRR */}
+            <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <DollarSign className="w-4 h-4 text-[var(--color-trust-high)]" />
+                <span className="text-xs font-semibold text-[var(--color-text-secondary)]">{t('admin.metrics.mrr')}</span>
+              </div>
+              <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">
+                ${stats.estimated_mrr.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[var(--color-text-tertiary)] mt-1">
+                {stats.active_subscriptions} {t('admin.metrics.activeSubscriptions')} · $9 {t('admin.metrics.avgArpu')}
+              </div>
+            </div>
+
+            {/* Vietnamese % */}
+            <div className="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <Globe className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                <span className="text-xs font-semibold text-[var(--color-text-secondary)]">{t('admin.metrics.viPct')}</span>
+              </div>
+              <div className="text-2xl font-bold text-[var(--color-text-primary)] tabular-nums">{stats.vi_pct}%</div>
+              <div className="text-[11px] text-[var(--color-text-tertiary)] mt-1">
+                {stats.vi_users} VI / {stats.users} {t('admin.metrics.totalUsers')} · {t('admin.metrics.target')}: ≥35%
+              </div>
+              <div className="mt-2 h-1.5 rounded-full bg-[var(--color-surface)] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[var(--color-ai-accent)]"
+                  style={{ width: `${Math.min(stats.vi_pct / 35 * 100, 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* User Growth */}
+          <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] p-5">
+            <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4">{t('admin.metrics.growth')}</h3>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="text-center">
+                <div className="text-xl font-bold text-[var(--color-text-primary)] tabular-nums">{stats.users.toLocaleString()}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('admin.metrics.totalUsers')}</div>
+              </div>
+              <div className="text-center">
+                <div className="text-xl font-bold text-[var(--color-trust-high)] tabular-nums">+{stats.new_users_7d}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('admin.metrics.newUsers7d')}</div>
+              </div>
+              <div className="text-center">
+                <div className="text-xl font-bold text-[var(--color-ai-accent)] tabular-nums">+{stats.new_users_30d}</div>
+                <div className="text-xs text-[var(--color-text-tertiary)] mt-0.5">{t('admin.metrics.newUsers30d')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {activeTab === 'metrics' && !stats && (
+        <div className="text-center py-12 text-sm text-[var(--color-text-tertiary)]">{t('admin.metrics.noData')}</div>
+      )}
 
       {/* ── SOURCES TAB ── */}
       {activeTab === 'sources' && (
@@ -673,7 +818,7 @@ export default function AdminPage() {
                     className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${emailMode === m
                       ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)]'
                       : 'bg-[var(--color-surface)] text-[var(--color-text-secondary)] border-[var(--color-border)]'
-                    }`}
+                      }`}
                   >
                     {t(`admin.email.mode.${m}`)}
                   </button>
@@ -855,7 +1000,7 @@ export default function AdminPage() {
               <div className={`mb-4 flex items-start gap-2 p-3 rounded-lg text-sm ${emailResult.ok
                 ? 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-800'
                 : 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800'
-              }`}>
+                }`}>
                 {emailResult.ok
                   ? <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" />
                   : <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />

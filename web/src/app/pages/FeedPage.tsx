@@ -224,12 +224,82 @@ export default function FeedPage() {
   const autoMarkObserverRef = useRef<IntersectionObserver | null>(null)
   // Always-current ref so the IntersectionObserver callback never captures a stale handleMarkSeen
   const handleMarkSeenRef = useRef<(id: string) => void>(() => { })
+  // Swipe-to-skip: direct DOM refs for 60fps touch performance (no React re-renders during gesture)
+  const swipingRef = useRef<{
+    id: string; el: HTMLElement; startX: number; startY: number; dx: number; cancelled: boolean
+  } | null>(null)
+  // Keyboard shortcut — tracks which article card the cursor is currently hovering
+  const hoveredArticleIdRef = useRef<string | null>(null)
 
   const showFeedbackToast = useCallback((message: string, type: 'success' | 'info' | 'warn' = 'success') => {
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
     setFeedbackToast({ message, type })
     feedbackTimerRef.current = setTimeout(() => setFeedbackToast(null), 2800)
   }, [])
+
+  // ── Mobile swipe-to-skip handlers ──────────────────────────────────────────
+  // Uses direct DOM manipulation for 60fps — avoids React re-renders per frame.
+  // touch-action: pan-y on each card lets the browser handle vertical scroll natively
+  // while passing horizontal touches to these handlers.
+  const handleArticleTouchStart = useCallback((articleId: string, e: React.TouchEvent<HTMLElement>) => {
+    if (selectMode) return
+    const touch = e.touches[0]
+    swipingRef.current = {
+      id: articleId, el: e.currentTarget as HTMLElement,
+      startX: touch.clientX, startY: touch.clientY, dx: 0, cancelled: false,
+    }
+  }, [selectMode])
+
+  const handleArticleTouchMove = useCallback((e: React.TouchEvent<HTMLElement>) => {
+    const state = swipingRef.current
+    if (!state || state.cancelled) return
+    const dx = e.touches[0].clientX - state.startX
+    const dy = e.touches[0].clientY - state.startY
+    // Cancel when the gesture is more vertical than horizontal (let list scroll)
+    if (state.dx === 0 && Math.abs(dy) > Math.abs(dx) + 8) { state.cancelled = true; return }
+    state.dx = dx
+    state.el.style.transform = `translateX(${dx * 0.75}px)`
+    state.el.style.opacity = String(Math.max(0.4, 1 - Math.abs(dx) / 280))
+    const lo = state.el.querySelector<HTMLElement>('[data-swipe="left"]')
+    const ro = state.el.querySelector<HTMLElement>('[data-swipe="right"]')
+    if (lo) lo.style.opacity = dx < -20 ? String(Math.min(1, (-dx - 20) / 70)) : '0'
+    if (ro) ro.style.opacity = dx > 20 ? String(Math.min(1, (dx - 20) / 70)) : '0'
+  }, [])
+
+  // handleArticleTouchEnd is NOT memoized intentionally — it closes over the current
+  // handleMarkSeen / handleToggleBookmark (which themselves are recreated each render).
+  const handleArticleTouchEnd = (article: Article) => {
+    const state = swipingRef.current
+    if (!state) return
+    swipingRef.current = null
+    const lo = state.el.querySelector<HTMLElement>('[data-swipe="left"]')
+    const ro = state.el.querySelector<HTMLElement>('[data-swipe="right"]')
+    const snapBack = () => {
+      state.el.style.transition = 'transform 0.3s cubic-bezier(0.34,1.56,0.64,1), opacity 0.2s'
+      state.el.style.transform = ''
+      state.el.style.opacity = ''
+      setTimeout(() => {
+        if (lo) lo.style.opacity = '0'
+        if (ro) ro.style.opacity = '0'
+        state.el.style.transition = ''
+      }, 300)
+    }
+    if (state.cancelled || Math.abs(state.dx) < 8) { snapBack(); return }
+    const THRESHOLD = 90
+    if (state.dx < -THRESHOLD) {
+      // Left swipe → skip / dismiss
+      state.el.style.transition = 'transform 0.25s cubic-bezier(0.4,0,0.6,1), opacity 0.2s'
+      state.el.style.transform = 'translateX(-110%)'
+      state.el.style.opacity = '0'
+      setTimeout(() => handleMarkSeen(article.id), 260)
+    } else if (state.dx > THRESHOLD) {
+      // Right swipe → bookmark
+      handleToggleBookmark(article.id)
+      snapBack()
+    } else {
+      snapBack()
+    }
+  }
 
   // Record visit for anonymous users
   useEffect(() => { if (isAnon) recordVisit() }, [isAnon, recordVisit])
@@ -444,6 +514,20 @@ export default function FeedPage() {
   }
   // Keep the IntersectionObserver callback pointing at the latest handleMarkSeen
   handleMarkSeenRef.current = handleMarkSeen
+
+  // Keyboard shortcut: press 's' while hovering an article card to skip / dismiss it
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const id = hoveredArticleIdRef.current
+        if (id) handleMarkSeenRef.current(id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, []) // stable — reads only refs
 
   const handleToggleBookmark = async (articleId: string) => {
     if (isAnon) {
@@ -2003,11 +2087,39 @@ export default function FeedPage() {
                           : 'border-[var(--color-border)]/40 hover:border-[var(--color-border)] hover:-translate-y-[2px]'
                           } ${isHot ? 'fresh-article-glow' : ''}`}
                         onClick={selectMode ? () => toggleSelect(article.id) : undefined}
+                        onTouchStart={(e) => handleArticleTouchStart(article.id, e)}
+                        onTouchMove={handleArticleTouchMove}
+                        onTouchEnd={() => handleArticleTouchEnd(article)}
+                        onMouseEnter={() => { hoveredArticleIdRef.current = article.id }}
+                        onMouseLeave={() => { if (hoveredArticleIdRef.current === article.id) hoveredArticleIdRef.current = null }}
                         style={{
                           boxShadow: selectedIds.has(article.id) ? undefined : 'var(--shadow-card)',
                           ...(selectMode ? { cursor: 'pointer' } : undefined),
+                          touchAction: 'pan-y',
                         }}
                       >
+                        {/* Swipe overlays — mobile gesture feedback (left = skip, right = bookmark) */}
+                        <div
+                          data-swipe="left"
+                          className="pointer-events-none absolute inset-0 z-20 flex items-center px-5"
+                          style={{ opacity: 0, background: 'linear-gradient(90deg, var(--color-trust-low) 30%, transparent 100%)', borderRadius: 'inherit' }}
+                        >
+                          <div className="flex items-center gap-2 text-white font-semibold text-sm drop-shadow">
+                            <EyeOff className="w-5 h-5 shrink-0" />
+                            {t('feed.swipeToSkip')}
+                          </div>
+                        </div>
+                        <div
+                          data-swipe="right"
+                          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-end px-5"
+                          style={{ opacity: 0, background: 'linear-gradient(270deg, var(--color-ai-accent) 30%, transparent 100%)', borderRadius: 'inherit' }}
+                        >
+                          <div className="flex items-center gap-2 text-white font-semibold text-sm drop-shadow">
+                            {t('feed.swipeToBookmark')}
+                            <Bookmark className="w-5 h-5 shrink-0 fill-current" />
+                          </div>
+                        </div>
+
                         {/* Trust accent bar — animates width on hover */}
                         <div className={`absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-[4px] transition-all duration-300 ${(article.trust_score ?? 0) >= 0.8 ? 'bg-[var(--color-trust-high)]'
                           : (article.trust_score ?? 0) >= 0.5 ? 'bg-[var(--color-trust-mid)]'
@@ -2172,6 +2284,16 @@ export default function FeedPage() {
 
                               {/* Inline bookmark button */}
                               <div className="flex items-center gap-0.5">
+                                {/* Skip — revealed on hover (desktop); press 's' to skip */}
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleMarkSeen(article.id) }}
+                                  className="hidden sm:inline-flex items-center gap-1 !text-xs font-medium px-2 py-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] hover:bg-[var(--color-trust-low)]/8 border border-transparent hover:border-[var(--color-trust-low)]/20 transition-all opacity-0 group-hover:opacity-100"
+                                  title={`${t('feed.skip')} — ${t('feed.skipKeyHint')}`}
+                                  aria-label={t('feed.skip')}
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>{t('feed.skip')}</span>
+                                </button>
                                 <button
                                   onClick={(e) => { e.stopPropagation(); handleToggleBookmark(article.id) }}
                                   className={`p-2 rounded-lg transition-all duration-150 active:scale-90 ${(isAnon ? isLocalBookmarked(article.id) : article.is_bookmarked)

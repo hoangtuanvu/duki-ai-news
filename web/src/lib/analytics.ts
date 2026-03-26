@@ -100,6 +100,49 @@ export function trackDwell(articleId: string, seconds: number) {
   })
 }
 
+/** Share event — article, analysis, or morning brief */
+export function trackShare(target: 'article' | 'analysis' | 'morning_brief', articleId?: string) {
+  gtag('event', 'share', {
+    share_target: target,
+    article_id: articleId,
+  })
+}
+
+/** Morning Brief completed (all articles read) */
+export function trackMorningBriefComplete(articleCount: number) {
+  gtag('event', 'morning_brief_complete', { article_count: articleCount })
+}
+
+/** Morning Brief shared — viral loop 1 entry point */
+export function trackMorningBriefShare() {
+  gtag('event', 'morning_brief_share')
+}
+
+/** Guest reached daily trial limit — conversion funnel signal */
+export function trackGuestTrialExhausted(limitType: 'summary' | 'qa' | 'agent' | 'newsforge') {
+  gtag('event', 'guest_trial_exhausted', { limit_type: limitType })
+}
+
+/** Upgrade / paywall modal was shown to user */
+export function trackUpgradeModalView(trigger: string) {
+  gtag('event', 'upgrade_modal_view', { trigger })
+}
+
+/** User completed a paid plan upgrade */
+export function trackPlanUpgrade(plan: string, packageId: string) {
+  gtag('event', 'plan_upgrade', { plan, package_id: packageId })
+}
+
+/** User purchased credits */
+export function trackCreditPurchase(packageId: string, credits: number, price: number) {
+  gtag('event', 'credit_purchase', { package_id: packageId, credits, price })
+}
+
+/** Referral link copied or shared */
+export function trackReferral(action: 'copy' | 'share') {
+  gtag('event', 'referral', { action })
+}
+
 /** Summary language switched */
 export function trackLanguageSwitch(from: string, to: string) {
   gtag('event', 'language_switch', { from_lang: from, to_lang: to })

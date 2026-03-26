@@ -246,19 +246,142 @@ async def admin_stats(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get platform stats (admin only)."""
+    """Get platform stats (admin only) — includes product strategy metrics."""
     _require_admin(current_user)
+    now = datetime.now(timezone.utc)
+    seven_days_ago = now - timedelta(days=7)
+    thirty_days_ago = now - timedelta(days=30)
+
+    # ── Basic counts ──────────────────────────────────────────────────────────
     user_count = (await db.execute(select(func.count(User.id)))).scalar() or 0
     source_count = (await db.execute(select(func.count(Source.id)))).scalar() or 0
     article_count = (await db.execute(select(func.count(Article.id)))).scalar() or 0
     active_sources = (
         await db.execute(select(func.count(Source.id)).where(Source.is_active == True))
     ).scalar() or 0
+
+    # ── Growth metrics ────────────────────────────────────────────────────────
+    new_users_7d = (
+        await db.execute(
+            select(func.count(User.id)).where(User.created_at >= seven_days_ago)
+        )
+    ).scalar() or 0
+
+    new_users_30d = (
+        await db.execute(
+            select(func.count(User.id)).where(User.created_at >= thirty_days_ago)
+        )
+    ).scalar() or 0
+
+    # ── North Star: Weekly Active Readers (WAR) ───────────────────────────────
+    # Unique users who read ≥1 article in the last 7 days
+    war = (
+        await db.execute(
+            select(func.count(func.distinct(UserArticleSeen.user_id))).where(
+                UserArticleSeen.seen_at >= seven_days_ago
+            )
+        )
+    ).scalar() or 0
+
+    # ── Pro/paid user metrics ─────────────────────────────────────────────────
+    pro_users = (
+        await db.execute(
+            select(func.count(User.id)).where(
+                User.plan.in_(["pro", "enterprise"])
+            )
+        )
+    ).scalar() or 0
+
+    free_users = (
+        await db.execute(
+            select(func.count(User.id)).where(User.plan == "free")
+        )
+    ).scalar() or 0
+
+    # Free → Pro conversion rate
+    conversion_rate = round((pro_users / user_count * 100), 1) if user_count > 0 else 0.0
+
+    # ── 7-day retention for new Pro subscribers ───────────────────────────────
+    # Pro users created in last 30-37 days who also read in last 7 days
+    cohort_start = now - timedelta(days=37)
+    cohort_end = now - timedelta(days=30)
+    cohort_pro = (
+        await db.execute(
+            select(func.count(User.id)).where(
+                User.plan.in_(["pro", "enterprise"]),
+                User.created_at >= cohort_start,
+                User.created_at <= cohort_end,
+            )
+        )
+    ).scalar() or 0
+
+    cohort_retained_q = (
+        select(func.count(func.distinct(UserArticleSeen.user_id)))
+        .join(User, User.id == UserArticleSeen.user_id)
+        .where(
+            User.plan.in_(["pro", "enterprise"]),
+            User.created_at >= cohort_start,
+            User.created_at <= cohort_end,
+            UserArticleSeen.seen_at >= seven_days_ago,
+        )
+    )
+    cohort_retained = (await db.execute(cohort_retained_q)).scalar() or 0
+    retention_7d = round((cohort_retained / cohort_pro * 100), 1) if cohort_pro > 0 else None
+
+    # ── Vietnamese language usage ─────────────────────────────────────────────
+    vi_users = (
+        await db.execute(
+            select(func.count(User.id)).where(User.locale == "vi")
+        )
+    ).scalar() or 0
+    vi_pct = round((vi_users / user_count * 100), 1) if user_count > 0 else 0.0
+
+    # ── MRR estimation (active subscriptions × base price) ───────────────────
+    active_subscriptions = (
+        await db.execute(
+            select(func.count(User.id)).where(
+                User.lemon_subscription_status == "active"
+            )
+        )
+    ).scalar() or 0
+    # Pro = $9/mo; Enterprise = $19/mo — estimate with Pro price for simplicity
+    estimated_mrr = active_subscriptions * 9
+
+    # ── Article engagement ────────────────────────────────────────────────────
+    reads_7d = (
+        await db.execute(
+            select(func.count(UserArticleSeen.id)).where(
+                UserArticleSeen.seen_at >= seven_days_ago
+            )
+        )
+    ).scalar() or 0
+
     return {
+        # Basic
         "users": user_count,
         "sources": source_count,
         "active_sources": active_sources,
         "articles": article_count,
+        # Growth
+        "new_users_7d": new_users_7d,
+        "new_users_30d": new_users_30d,
+        # North Star
+        "war": war,
+        # Conversion
+        "pro_users": pro_users,
+        "free_users": free_users,
+        "conversion_rate": conversion_rate,
+        # Retention
+        "retention_7d": retention_7d,
+        "cohort_pro_size": cohort_pro,
+        # Language
+        "vi_users": vi_users,
+        "vi_pct": vi_pct,
+        # Revenue
+        "active_subscriptions": active_subscriptions,
+        "estimated_mrr": estimated_mrr,
+        # Engagement
+        "reads_7d": reads_7d,
     }
 
 

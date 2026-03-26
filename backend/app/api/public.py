@@ -236,7 +236,10 @@ async def get_topics(
             FROM articles a
             JOIN sources s ON a.source_id = s.id
             CROSS JOIN LATERAL jsonb_array_elements_text(
-                COALESCE(a.topics, '[]'::jsonb)
+                CASE
+                    WHEN jsonb_typeof(a.topics) = 'array' THEN a.topics
+                    ELSE '[]'::jsonb
+                END
             ) AS t(topic)
             WHERE a.is_deleted = FALSE
               AND (a.status IS NULL OR a.status::text <> 'removed')

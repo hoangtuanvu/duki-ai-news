@@ -274,6 +274,7 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
             user.name = name
         user.email_verified = True
         await db.flush()
+        is_new_user = False
     else:
         # Create new user
         is_business = _is_business_email(email)
@@ -298,6 +299,7 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
         )
         db.add(user)
         await db.flush()
+        is_new_user = True
 
         # Send business verification email if applicable
         if is_business and (settings.GMAIL_REFRESH_TOKEN or settings.SMTP_HOST):
@@ -327,6 +329,26 @@ async def google_auth(body: GoogleAuthRequest, db: AsyncSession = Depends(get_db
                 )
             except Exception as e:
                 logger.error("Failed to send welcome email: %s", e)
+
+    # Apply referral code at registration if provided — skip the account-age guard
+    # since this is the exact moment the account is being created.
+    ref_code = (body.referral_code or "").strip().upper()
+    if is_new_user and ref_code and not user.referred_by_id:
+        referrer = (
+            await db.execute(select(User).where(User.referral_code == ref_code))
+        ).scalar_one_or_none()
+        if referrer and referrer.id != user.id:
+            from app.api.referral import REFERRAL_BONUS_CREDITS
+            user.referred_by_id = referrer.id
+            user.credits_balance = (user.credits_balance or 0) + REFERRAL_BONUS_CREDITS
+            referrer.referral_count = (referrer.referral_count or 0) + 1
+            referrer.credits_balance = (referrer.credits_balance or 0) + REFERRAL_BONUS_CREDITS
+            await db.flush()
+            logger.info(
+                "Referral applied: new Google user %s credited via code %s",
+                user.email,
+                ref_code,
+            )
 
     tokens = _issue_tokens(str(user.id))
     return {

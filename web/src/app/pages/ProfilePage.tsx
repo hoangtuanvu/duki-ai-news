@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react'
 import { Link, useSearchParams, useNavigate, useLocation } from 'react-router-dom'
-import { getPreferences, updatePreferences, getSources, getAiUsage, updateProfile, changePassword, resendVerification, updateProfileFull, getMe, setStoredUser, deleteAccount, logout } from '../../lib/api'
+import { getPreferences, updatePreferences, getSources, getAiUsage, updateProfile, changePassword, resendVerification, updateProfileFull, getMe, setStoredUser, deleteAccount, logout, getMyReferralCode, redeemReferralCode } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import { useTranslation } from 'react-i18next'
@@ -8,11 +8,12 @@ import {
   User, Plus, X, Loader2, Shield, Tag, Rss, Check, Crown,
   Zap, Mail, Sparkles, BarChart3, Sun, Moon, Monitor, Globe,
   Lock, CheckCircle2, AlertCircle, Trash2, AlertTriangle, Eye, EyeOff,
-  ChevronDown, ChevronUp, Sliders, Bell, BellOff, BarChart2
+  ChevronDown, ChevronUp, Sliders, Bell, BellOff, BarChart2, Share2, Gift, Copy, Users,
 } from 'lucide-react'
 import ReadingPreferencesPanel from '../components/ReadingPreferencesPanel'
 import InterestProfilerPanel from '../components/InterestProfilerPanel'
 import FeedbackWidget from '../components/FeedbackWidget'
+import { trackReferral } from '../../lib/analytics'
 
 interface Preferences {
   preferred_topics: string[]
@@ -78,10 +79,11 @@ export default function ProfilePage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  // Derive active tab from URL path: /profile/preferences → 'preferences', /profile/plan → 'plan', else 'profile'
-  const activeTab = useMemo((): 'profile' | 'preferences' | 'plan' => {
+  // Derive active tab from URL path: /profile/preferences → 'preferences', /profile/plan → 'plan', /profile/referral → 'referral', else 'profile'
+  const activeTab = useMemo((): 'profile' | 'preferences' | 'plan' | 'referral' => {
     if (location.pathname.endsWith('/preferences')) return 'preferences'
     if (location.pathname.endsWith('/plan')) return 'plan'
+    if (location.pathname.endsWith('/referral')) return 'referral'
     return 'profile'
   }, [location.pathname])
 
@@ -355,6 +357,7 @@ export default function ProfilePage() {
             { key: 'profile' as const, path: '/profile/account', label: t('profile.account'), icon: User },
             { key: 'preferences' as const, path: '/profile/preferences', label: t('profile.preferences'), icon: Sliders },
             { key: 'plan' as const, path: '/profile/plan', label: t('profile.planUsage'), icon: BarChart3 },
+            { key: 'referral' as const, path: '/profile/referral', label: t('profile.referral'), icon: Gift },
           ].map(({ key, path, label, icon: Icon }) => (
             <Link
               key={key}
@@ -945,19 +948,19 @@ export default function ProfilePage() {
 
             {/* Current Plan Card */}
             <div className={`relative overflow-hidden bg-[var(--color-surface-card)] rounded-2xl border shadow-[var(--shadow-card)] ${user?.plan === 'enterprise' ? 'border-amber-500/30' :
-                user?.plan === 'pro' ? 'border-[var(--color-ai-accent)]/30' :
-                  'border-[var(--color-border)]'
+              user?.plan === 'pro' ? 'border-[var(--color-ai-accent)]/30' :
+                'border-[var(--color-border)]'
               }`}>
               <div className={`absolute inset-x-0 top-0 h-[3px] rounded-t-2xl ${user?.plan === 'enterprise' ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-amber-300/40' :
-                  user?.plan === 'pro' ? 'bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40' :
-                    'bg-gradient-to-r from-[var(--color-border)] to-transparent'
+                user?.plan === 'pro' ? 'bg-gradient-to-r from-[var(--color-ai-accent)] via-purple-500 to-[var(--color-ai-accent)]/40' :
+                  'bg-gradient-to-r from-[var(--color-border)] to-transparent'
                 }`} />
               <div className="p-5 pt-6">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${user?.plan === 'enterprise' ? 'bg-amber-500/10 text-amber-500 dark:text-amber-400' :
-                        user?.plan === 'pro' ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' :
-                          'bg-[var(--color-surface)] text-[var(--color-text-secondary)]'
+                      user?.plan === 'pro' ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' :
+                        'bg-[var(--color-surface)] text-[var(--color-text-secondary)]'
                       }`}>
                       {(user?.plan === 'pro' || user?.plan === 'enterprise') ? <Crown className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
                     </div>
@@ -1010,8 +1013,8 @@ export default function ProfilePage() {
                     <div className="w-full h-2 rounded-full bg-[var(--color-surface)] overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${(usage.credits_balance ?? 0) <= 10
-                            ? 'bg-[var(--color-trust-low)]'
-                            : 'bg-gradient-to-r from-[var(--color-ai-accent)] to-purple-500'
+                          ? 'bg-[var(--color-trust-low)]'
+                          : 'bg-gradient-to-r from-[var(--color-ai-accent)] to-purple-500'
                           }`}
                         style={{ width: `${Math.min(100, Math.max(2, ((usage.credits_balance ?? 0) / 50) * 100))}%` }}
                       />
@@ -1094,8 +1097,199 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* Send Feedback */}
-        {/* <FeedbackWidget /> */}
+        {/* ── REFERRAL TAB ── */}
+        {activeTab === 'referral' && (
+          <div className="space-y-4">
+            <ReferralPanel />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ReferralPanel() {
+  const { t } = useTranslation()
+  const [code, setCode] = useState<string | null>(null)
+  const [referralCount, setReferralCount] = useState(0)
+  const [bonusPerReferral, setBonusPerReferral] = useState(50)
+  const [urlCopied, setUrlCopied] = useState(false)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const [redeemCode, setRedeemCode] = useState('')
+  const [redeeming, setRedeeming] = useState(false)
+  const [redeemMsg, setRedeemMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    getMyReferralCode()
+      .then((d) => {
+        setCode(d.referral_code)
+        setReferralCount(d.referral_count)
+        setBonusPerReferral(d.bonus_per_referral)
+      })
+      .catch(() => { })
+      .finally(() => setLoading(false))
+  }, [])
+
+  const inviteUrl = code ? `${window.location.origin}/join?ref=${code}` : ''
+
+  /** Map structured backend error codes to i18n strings */
+  const mapApiError = (err: any): string => {
+    const detail = err?.response?.data?.detail || err?.message || ''
+    if (detail === 'already_referred') return t('referral.alreadyReferred')
+    if (detail === 'self_referral') return t('referral.selfReferral')
+    if (detail === 'invalid_code') return t('referral.invalidCode')
+    return t('referral.redeemError')
+  }
+
+  const handleCopyUrl = () => {
+    if (!inviteUrl) return
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      setUrlCopied(true)
+      setTimeout(() => setUrlCopied(false), 2000)
+      trackReferral('copy')
+    }).catch(() => { })
+  }
+
+  const handleCopyCode = () => {
+    if (!code) return
+    navigator.clipboard.writeText(code).then(() => {
+      setCodeCopied(true)
+      setTimeout(() => setCodeCopied(false), 2000)
+      trackReferral('copy')
+    }).catch(() => { })
+  }
+
+  const handleShare = () => {
+    if (!inviteUrl) return
+    trackReferral('share')
+    if (navigator.share) {
+      navigator.share({
+        title: 'Join me on DukiNews',
+        text: t('referral.shareText', { credits: bonusPerReferral }),
+        url: inviteUrl,
+      }).catch(() => { })
+    } else {
+      handleCopyUrl()
+    }
+  }
+
+  const handleRedeem = async () => {
+    const trimmed = redeemCode.trim()
+    if (!trimmed) return
+    setRedeeming(true)
+    setRedeemMsg(null)
+    try {
+      const result = await redeemReferralCode(trimmed)
+      setRedeemMsg({ ok: true, text: t('referral.redeemSuccess', { credits: result.bonus_credits, name: result.referrer_name }) })
+      setRedeemCode('')
+    } catch (err: any) {
+      setRedeemMsg({ ok: false, text: mapApiError(err) })
+    } finally {
+      setRedeeming(false)
+    }
+  }
+
+  if (loading) return null
+
+  return (
+    <div className="bg-[var(--color-surface-card)] rounded-2xl border border-[var(--color-border)] overflow-hidden">
+      {/* Header */}
+      <div className="px-5 pt-5 pb-4">
+        <div className="flex items-center gap-2 mb-1">
+          <Gift className="w-4 h-4 text-[var(--color-ai-accent)]" />
+          <h2 className="text-sm font-bold text-[var(--color-text-primary)]">{t('referral.title')}</h2>
+        </div>
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          {t('referral.subtitle', { credits: bonusPerReferral })}
+        </p>
+      </div>
+
+      {code && (
+        <>
+          {/* Code display */}
+          <div className="px-5 pb-4">
+            <p className="text-[11px] font-semibold text-[var(--color-text-secondary)] mb-2 uppercase tracking-wide">
+              {t('referral.yourCode')}
+            </p>
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--color-surface)] border border-[var(--color-border)]">
+              <span className="flex-1 text-xl font-mono font-bold tracking-[0.2em] text-[var(--color-ai-accent)] select-all">
+                {code}
+              </span>
+              <button
+                onClick={handleCopyCode}
+                title={t('referral.copyCode')}
+                className="p-2 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] hover:text-[var(--color-ai-accent)] transition-colors"
+              >
+                {codeCopied ? <Check className="w-4 h-4 text-[var(--color-trust-high)]" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {referralCount > 0 && (
+              <div className="flex items-center gap-1.5 mt-2">
+                <Users className="w-3.5 h-3.5 text-[var(--color-trust-high)]" />
+                <p className="text-xs text-[var(--color-trust-high)] font-medium">
+                  {t('referral.referralCount', { count: referralCount })}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Share actions */}
+          <div className="px-5 pb-4 flex gap-2">
+            <button
+              onClick={handleCopyUrl}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-medium rounded-xl border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface)] transition-colors"
+            >
+              {urlCopied ? <Check className="w-3.5 h-3.5 text-[var(--color-trust-high)]" /> : <Copy className="w-3.5 h-3.5" />}
+              {urlCopied ? t('referral.copied') : t('referral.copyLink')}
+            </button>
+            <button
+              onClick={handleShare}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm font-semibold rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {t('referral.shareButton')}
+            </button>
+          </div>
+
+          {/* Divider */}
+          <div className="mx-5 border-t border-[var(--color-border)]" />
+        </>
+      )}
+
+      {/* Redeem code */}
+      <div className="px-5 py-4">
+        <p className="!text-[11px] font-semibold text-[var(--color-text-secondary)] mb-2 uppercase tracking-wide">
+          {t('referral.redeemTitle')}
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={redeemCode}
+            onChange={(e) => setRedeemCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            onKeyDown={(e) => e.key === 'Enter' && handleRedeem()}
+            placeholder={t('referral.redeemPlaceholder')}
+            maxLength={8}
+            className="flex-1 px-3 py-2 !text-sm font-mono bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-ai-accent)] uppercase"
+          />
+          <button
+            onClick={handleRedeem}
+            disabled={redeeming || redeemCode.trim().length < 4}
+            className="px-4 py-2 !text-sm font-semibold rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 flex items-center gap-1.5 transition-colors"
+          >
+            {redeeming ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+            {t('referral.redeemCta')}
+          </button>
+        </div>
+        {redeemMsg && (
+          <div className={`flex items-start gap-1.5 mt-2.5 !text-xs font-medium ${redeemMsg.ok ? 'text-[var(--color-trust-high)]' : 'text-[var(--color-trust-low)]'}`}>
+            {redeemMsg.ok
+              ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              : <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
+            <span>{redeemMsg.text}</span>
+          </div>
+        )}
       </div>
     </div>
   )

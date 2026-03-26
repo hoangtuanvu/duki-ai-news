@@ -19,6 +19,7 @@ from app.api import (
     trends,
     dashboard,
     reasoning,
+    referral,
 )
 from app.database import init_db, AsyncSessionLocal
 from app.config import settings
@@ -271,6 +272,7 @@ app.include_router(agent.router, prefix="/api/v1/agent", tags=["Agent Chatbot"])
 app.include_router(trends.router, prefix="/api/v1/trends", tags=["Trends"])
 app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
 app.include_router(reasoning.router, prefix="/api/v1/reasoning", tags=["Deep Analysis"])
+app.include_router(referral.router, prefix="/api/v1/referral", tags=["Referral"])
 
 
 @app.get("/")

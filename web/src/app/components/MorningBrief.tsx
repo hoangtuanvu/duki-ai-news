@@ -14,8 +14,9 @@ import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
     Sun, CheckCircle2, Clock, ChevronDown, ChevronUp,
-    X, Zap, Sparkles, ArrowRight, Check
+    X, Zap, Sparkles, ArrowRight, Check, Share2
 } from 'lucide-react'
+import { trackMorningBriefComplete, trackMorningBriefShare } from '../../lib/analytics'
 
 interface Article {
     id: string
@@ -80,6 +81,7 @@ export default function MorningBrief({ articles, onArticleRead }: Props) {
         if (allDone && !completedBannerShown.current) {
             completedBannerShown.current = true
             setShowCompleted(true)
+            trackMorningBriefComplete(brief.length)
         }
     }, [allDone])
 
@@ -96,6 +98,21 @@ export default function MorningBrief({ articles, onArticleRead }: Props) {
     const handleDismiss = () => {
         try { localStorage.setItem(DISMISS_KEY, '1') } catch { /* quota */ }
         setDismissed(true)
+    }
+
+    const [shareCopied, setShareCopied] = useState(false)
+    const handleShare = () => {
+        const titles = brief.map(a => `• ${a.title || ''}`).join('\n')
+        const shareText = `${t('brief.shareText')}\n${titles}\n\n${window.location.origin}?utm_source=morning_brief&utm_medium=share`
+        trackMorningBriefShare()
+        if (navigator.share) {
+            navigator.share({ title: t('brief.shareTitle'), text: shareText, url: `${window.location.origin}?utm_source=morning_brief&utm_medium=share` }).catch(() => { })
+        } else {
+            navigator.clipboard.writeText(shareText).then(() => {
+                setShareCopied(true)
+                setTimeout(() => setShareCopied(false), 2000)
+            }).catch(() => { })
+        }
     }
 
     if (dismissed || brief.length === 0) return null
@@ -120,6 +137,14 @@ export default function MorningBrief({ articles, onArticleRead }: Props) {
                                 className="!text-xs font-medium text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
                             >
                                 {t('brief.dismiss')}
+                            </button>
+                            <span className="text-[var(--color-border)]">·</span>
+                            <button
+                                onClick={handleShare}
+                                className="!text-xs font-semibold text-[var(--color-trust-high)] hover:underline transition-colors flex items-center gap-1"
+                            >
+                                <Share2 className="w-3 h-3" />
+                                {shareCopied ? t('brief.shareCopied') : t('brief.share')}
                             </button>
                             <span className="text-[var(--color-border)]">·</span>
                             <button

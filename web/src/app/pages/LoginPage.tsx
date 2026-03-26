@@ -1,14 +1,22 @@
-import { useState, FormEvent } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
-import { login, register, getGoogleAuthUrl, resendVerificationPublic } from '../../lib/api'
+import { useState, FormEvent, useEffect } from 'react'
+import { useNavigate, Link, useSearchParams } from 'react-router-dom'
+import { login, register, getGoogleAuthUrl, resendVerificationPublic, redeemReferralCode } from '../../lib/api'
 import { trackAuth } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
-import { Newspaper, ArrowRight, ArrowLeft, AlertCircle, CheckCircle2, Mail, Loader2 } from 'lucide-react'
+import { Newspaper, ArrowRight, ArrowLeft, AlertCircle, CheckCircle2, Mail, Loader2, Gift } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { PENDING_REF_KEY } from './JoinPage'
+
+const BONUS_CREDITS = 50 // Keep in sync with backend REFERRAL_BONUS_CREDITS
 
 export default function LoginPage() {
   const { t } = useTranslation()
-  const [isRegister, setIsRegister] = useState(false)
+  const [searchParams] = useSearchParams()
+  // ?ref=CODE from a /join link; ?mode=register opens the register tab directly
+  const refCode = (searchParams.get('ref') || localStorage.getItem(PENDING_REF_KEY) || '').trim().toUpperCase()
+  const openRegister = searchParams.get('mode') === 'register'
+
+  const [isRegister, setIsRegister] = useState(openRegister)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -18,8 +26,35 @@ export default function LoginPage() {
   const [verificationSent, setVerificationSent] = useState(false)
   const [resending, setResending] = useState(false)
   const [resendMsg, setResendMsg] = useState('')
+  const [inviteBanner, setInviteBanner] = useState<string | null>(null)
   const setUser = useAuthStore((s) => s.setUser)
   const navigate = useNavigate()
+
+  // Sync mode param when URL changes (e.g., user edits URL)
+  useEffect(() => {
+    if (openRegister) setIsRegister(true)
+  }, [openRegister])
+
+  // Show invite banner when a ref code is present and we're on register tab
+  useEffect(() => {
+    if (refCode && isRegister) {
+      setInviteBanner(t('referral.join.loginBanner', { credits: BONUS_CREDITS, code: refCode }))
+    } else {
+      setInviteBanner(null)
+    }
+  }, [refCode, isRegister, t])
+
+  /** Try to redeem a pending referral code after a successful registration. */
+  const tryRedeemPendingRef = async (code: string) => {
+    if (!code) return
+    try {
+      await redeemReferralCode(code)
+      localStorage.removeItem(PENDING_REF_KEY)
+    } catch {
+      // Silently ignore — user can redeem from profile if it fails
+      localStorage.removeItem(PENDING_REF_KEY)
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -36,21 +71,20 @@ export default function LoginPage() {
         }
         trackAuth('register')
         setUser(result)
+        // Attempt referral redemption before navigation (non-blocking on failure)
+        await tryRedeemPendingRef(refCode)
         navigate('/onboarding')
       } else {
         const user = await login(email, password)
         trackAuth('login')
         setUser(user)
+        // If they logged in via a join link, attempt redemption
+        await tryRedeemPendingRef(refCode)
         navigate(user.onboarding_completed ? '/' : '/onboarding')
       }
     } catch (err: any) {
       const msg = err.message || t('common.error')
-      // If login blocked due to unverified email, show verification UI
-      if (msg.includes('verify your email')) {
-        setError(msg)
-      } else {
-        setError(msg)
-      }
+      setError(msg)
     } finally {
       setLoading(false)
     }
@@ -156,6 +190,14 @@ export default function LoginPage() {
               <p className="text-sm text-[var(--color-text-tertiary)] mb-6">
                 {isRegister ? t('login.startFeed') : t('login.signinFeed')}
               </p>
+
+              {/* Invite banner — shown when arriving from a referral link */}
+              {inviteBanner && (
+                <div className="flex items-start gap-3 bg-[var(--color-ai-accent)]/8 border border-[var(--color-ai-accent)]/25 rounded-xl px-4 py-3 mb-5">
+                  <Gift className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0 mt-0.5" />
+                  <p className="text-xs font-medium text-[var(--color-ai-accent)] leading-relaxed">{inviteBanner}</p>
+                </div>
+              )}
 
               {/* Google Sign-In */}
               <button

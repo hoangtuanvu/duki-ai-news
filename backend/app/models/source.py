@@ -34,6 +34,9 @@ class Source(Base):
     )  # Per-source override; null = use global default
     paywall_flag = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
+    # ── Editorial trust dimensions (product strategy: political/ownership transparency) ──
+    political_lean = Column(String(20), nullable=True)   # left, center-left, center, center-right, right, unknown
+    ownership_type = Column(String(20), nullable=True)   # independent, corporate, state-funded, nonprofit, unknown
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

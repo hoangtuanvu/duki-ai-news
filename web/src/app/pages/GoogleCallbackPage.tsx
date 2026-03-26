@@ -4,6 +4,7 @@ import { googleAuth } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { useTranslation } from 'react-i18next'
 import { Loader2, AlertCircle } from 'lucide-react'
+import { PENDING_REF_KEY } from './JoinPage'
 
 export default function GoogleCallbackPage() {
     const { t } = useTranslation()
@@ -19,9 +20,14 @@ export default function GoogleCallbackPage() {
             return
         }
 
+        // Carry any pending referral code (set by JoinPage) into the auth call
+        const pendingRef = localStorage.getItem(PENDING_REF_KEY) || undefined
+
         const redirectUri = `${window.location.origin}/auth/google/callback`
-        googleAuth(code, redirectUri)
+        googleAuth(code, redirectUri, pendingRef)
             .then((user) => {
+                // Clear pending referral code after successful auth regardless of outcome
+                if (pendingRef) localStorage.removeItem(PENDING_REF_KEY)
                 setUser(user)
                 navigate(user.onboarding_completed ? '/' : '/onboarding', { replace: true })
             })

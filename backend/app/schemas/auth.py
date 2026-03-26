@@ -17,6 +17,9 @@ class UserLogin(BaseModel):
 class GoogleAuthRequest(BaseModel):
     code: str  # OAuth authorization code
     redirect_uri: Optional[str] = None
+    referral_code: Optional[str] = (
+        None  # Pending referral code to apply at registration
+    )
 
 
 class UserResponse(BaseModel):
