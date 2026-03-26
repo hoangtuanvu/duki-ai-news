@@ -106,6 +106,52 @@ function getFreshnessInfo(dateStr: string | null): { className: string; isHot: b
   return { className: '', isHot: false }
 }
 
+function SourceThumbnail({
+  src,
+  alt = '',
+  wrapperClassName,
+  imageClassName,
+  iconClassName = 'w-6 h-6 opacity-25 text-[var(--color-text-tertiary)]',
+}: {
+  src?: string | null
+  alt?: string
+  wrapperClassName: string
+  imageClassName: string
+  iconClassName?: string
+}) {
+  const [hasError, setHasError] = useState(false)
+
+  useEffect(() => {
+    setHasError(false)
+  }, [src])
+
+  const shouldRenderImage = !!src && !hasError
+
+  return (
+    <div
+      className={wrapperClassName}
+      style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}
+    >
+      {shouldRenderImage ? (
+        <img
+          src={src}
+          alt={alt}
+          className={imageClassName}
+          loading="lazy"
+          decoding="async"
+          fetchPriority="low"
+          referrerPolicy="no-referrer"
+          onError={() => setHasError(true)}
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center">
+          <Image className={iconClassName} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function FeedPage() {
   const { t, i18n } = useTranslation()
   const location = useLocation()
@@ -167,6 +213,7 @@ export default function FeedPage() {
   // Search
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState<Article[] | null>(null)
+  const searchRequestIdRef = useRef(0)
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -501,21 +548,37 @@ export default function FeedPage() {
   }, [isAnon])
 
   const handleSearch = async () => {
-    if (!searchQuery.trim()) { setSearchResults(null); return }
-    trackSearch(searchQuery.trim())
+    const query = searchQuery.trim()
+    if (!query) {
+      setSearchResults(null)
+      return
+    }
+
+    trackSearch(query)
+    const requestId = ++searchRequestIdRef.current
+
     if (isAnon) {
       // Client-side filter for anonymous
-      const q = searchQuery.trim().toLowerCase()
+      const q = query.toLowerCase()
       setSearchResults(articles.filter((a) => a.title?.toLowerCase().includes(q) || a.extractive_summary?.toLowerCase().includes(q)))
       return
     }
+
     try {
-      const data = await searchArticles(searchQuery.trim())
-      setSearchResults(data.results)
+      const data = await searchArticles(query)
+      if (requestId === searchRequestIdRef.current) {
+        setSearchResults(data.results)
+      }
     } catch (err: any) {
-      setError(err.message)
+      if (requestId === searchRequestIdRef.current) {
+        setError(err.message)
+      }
     }
   }
+
+  const handleSearchKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') handleSearch()
+  }, [handleSearch])
 
   const handleMarkSeen = async (articleId: string) => {
     const originalArticles = articles
@@ -693,9 +756,43 @@ export default function FeedPage() {
     try { await bulkMarkSeen(ids) } catch { loadArticles() }
   }
 
-  const toggleSelect = (id: string) => {
+  const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => { const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next })
-  }
+  }, [])
+
+  const setReviewModePersisted = useCallback((mode: 'all' | 'focused') => {
+    setReviewMode(mode)
+    localStorage.setItem('duki_feed_review_mode', mode)
+  }, [])
+
+  const setFreshnessHoursPersisted = useCallback((hours: number) => {
+    setFreshnessHours(hours)
+    localStorage.setItem('duki_feed_freshness_hours', String(hours))
+  }, [])
+
+  const applySort = useCallback((key: 'date' | 'trust') => {
+    const nextOrder = sortBy === key ? (sortOrder === 'desc' ? 'asc' : 'desc') : 'desc'
+    setSortBy(key)
+    setSortOrder(nextOrder)
+    if (isAnon) setLocalSortPref(key, nextOrder)
+  }, [isAnon, setLocalSortPref, sortBy, sortOrder])
+
+  const resetFeedFilters = useCallback(() => {
+    setSelectedTopic(null)
+    setFilterSource('')
+    setFilterMultiAngle(false)
+    setFilterHighTrust(false)
+    setReviewModePersisted('all')
+    setFreshnessHoursPersisted(0)
+    setSortBy(defaultSortBy)
+    setSortOrder('desc')
+    if (isAnon) setLocalSortPref('date', 'desc')
+  }, [defaultSortBy, isAnon, setFreshnessHoursPersisted, setLocalSortPref, setReviewModePersisted])
+
+  const handleToggleSelectMode = useCallback(() => {
+    setSelectMode((prev) => !prev)
+    setSelectedIds(new Set())
+  }, [])
 
   const [filterMultiAngle, setFilterMultiAngle] = useState(false)
   const [filterHighTrust, setFilterHighTrust] = useState(false)
@@ -860,22 +957,30 @@ export default function FeedPage() {
     return new Date(stamp).getTime() >= threshold
   }
 
-  const matchesFocusedReview = (article: Article) => {
-    if (reviewMode !== 'focused') return true
-    const topicSet = isAnon ? new Set(localSelectedTopics) : followedTopics
-    const hasFocusedTopic = topicSet.size > 0 && (article.topics || []).some((topic) => topicSet.has(topic))
-    const hasFocusedSource = !isAnon && followedSources.has(article.source_id)
-    // Avoid surprising empty feeds when users have no followed entities yet.
-    if (!hasFocusedTopic && !hasFocusedSource && topicSet.size === 0 && (isAnon || followedSources.size === 0)) return true
-    return hasFocusedTopic || hasFocusedSource
-  }
+  const focusedTopicSet = useMemo(() => {
+    if (isAnon) return new Set(localSelectedTopics)
+    return followedTopics
+  }, [followedTopics, isAnon, localSelectedTopics])
 
-  const matchesReviewFilters = (article: Article) => {
+  const hasFocusedConstraints = useMemo(() => {
+    return focusedTopicSet.size > 0 || (!isAnon && followedSources.size > 0)
+  }, [focusedTopicSet, followedSources, isAnon])
+
+  const matchesFocusedReview = useCallback((article: Article) => {
+    if (reviewMode !== 'focused') return true
+    if (!hasFocusedConstraints) return true
+
+    const hasFocusedTopic = focusedTopicSet.size > 0 && (article.topics || []).some((topic) => focusedTopicSet.has(topic))
+    const hasFocusedSource = !isAnon && followedSources.has(article.source_id)
+    return hasFocusedTopic || hasFocusedSource
+  }, [focusedTopicSet, followedSources, hasFocusedConstraints, isAnon, reviewMode])
+
+  const matchesReviewFilters = useCallback((article: Article) => {
     if (filterMultiAngle && article.angles_available.length === 0) return false
     if (filterHighTrust && (article.trust_score == null || article.trust_score < 0.8)) return false
     if (!matchesFocusedReview(article)) return false
     return true
-  }
+  }, [filterHighTrust, filterMultiAngle, matchesFocusedReview])
 
   const archiveOlderArticles = async () => {
     const ageWindow = freshnessHours > 0 ? freshnessHours : 72
@@ -911,16 +1016,7 @@ export default function FeedPage() {
   const displayArticles = useMemo(() => {
     const base = searchResults ?? articles
     return base.filter((a) => {
-      // matchesReviewFilters inlined
-      if (filterMultiAngle && a.angles_available.length === 0) return false
-      if (filterHighTrust && (a.trust_score == null || a.trust_score < 0.8)) return false
-      if (reviewMode === 'focused') {
-        const topicSet = isAnon ? new Set(localSelectedTopics) : followedTopics
-        const hasFocusedTopic = topicSet.size > 0 && (a.topics || []).some((t) => topicSet.has(t))
-        const hasFocusedSource = !isAnon && followedSources.has(a.source_id)
-        const noConstraints = topicSet.size === 0 && (isAnon || followedSources.size === 0)
-        if (!hasFocusedTopic && !hasFocusedSource && !noConstraints) return false
-      }
+      if (!matchesReviewFilters(a)) return false
       // isFreshWithinHours inlined
       if (freshnessHours > 0) {
         const stamp = a.published_at || a.ingested_at
@@ -928,7 +1024,7 @@ export default function FeedPage() {
       }
       return true
     })
-  }, [searchResults, articles, filterMultiAngle, filterHighTrust, reviewMode, freshnessHours, isAnon, localSelectedTopics, followedTopics, followedSources])
+  }, [searchResults, articles, matchesReviewFilters, freshnessHours])
 
   const hasLocalVisibilityFilters = localDismissedCount > 0 || localHiddenSourcesCount > 0
   const shouldSuggestLocalReset = isAnon && !loading && !searchResults && selectedTopic === null && displayArticles.length <= 2 && hasLocalVisibilityFilters
@@ -1150,7 +1246,12 @@ export default function FeedPage() {
                       className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--color-surface-card)] transition-colors group cursor-pointer"
                     >
                       {entry.thumbnail_url && (
-                        <img src={entry.thumbnail_url} alt="" className="w-8 h-6 rounded object-cover shrink-0" />
+                        <SourceThumbnail
+                          src={entry.thumbnail_url}
+                          wrapperClassName="w-8 h-6 rounded overflow-hidden shrink-0"
+                          imageClassName="w-full h-full object-cover"
+                          iconClassName="w-3.5 h-3.5 opacity-30 text-[var(--color-text-tertiary)]"
+                        />
                       )}
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-[var(--color-text-secondary)] line-clamp-1 group-hover:text-[var(--color-text-primary)] transition-colors">{entry.title}</p>
@@ -1371,7 +1472,12 @@ export default function FeedPage() {
                               className="flex items-start gap-3 p-2.5 rounded-xl border border-[var(--color-border)] hover:border-[var(--color-ai-accent)]/30 hover:bg-[var(--color-ai-accent)]/5 transition-all group"
                             >
                               {ra.thumbnail_url && (
-                                <img src={ra.thumbnail_url} alt="" className="w-12 h-9 rounded-lg object-cover shrink-0" />
+                                <SourceThumbnail
+                                  src={ra.thumbnail_url}
+                                  wrapperClassName="w-12 h-9 rounded-lg overflow-hidden shrink-0"
+                                  imageClassName="w-full h-full object-cover"
+                                  iconClassName="w-3.5 h-3.5 opacity-30 text-[var(--color-text-tertiary)]"
+                                />
                               )}
                               <div className="flex-1 min-w-0">
                                 <p className="text-xs font-medium text-[var(--color-text-primary)] line-clamp-2 group-hover:text-[var(--color-ai-accent)] transition-colors leading-snug">
@@ -1520,13 +1626,12 @@ export default function FeedPage() {
                         {digestArticles.map((article) => (
                           <Link key={article.id} to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="flex items-start gap-3 p-3 rounded-xl hover:bg-[var(--color-surface-card)] transition-colors group" onClick={() => handleMarkSeen(article.id)}>
                             <div className="w-14 h-10 rounded-lg overflow-hidden bg-[var(--color-surface)] shrink-0">
-                              {article.thumbnail_url ? (
-                                <img src={article.thumbnail_url} alt="" className="w-full h-full object-cover" loading="lazy" />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center">
-                                  <Image className="w-4 h-4 text-[var(--color-border)]" />
-                                </div>
-                              )}
+                              <SourceThumbnail
+                                src={article.thumbnail_url}
+                                wrapperClassName="w-full h-full"
+                                imageClassName="w-full h-full object-cover"
+                                iconClassName="w-4 h-4 text-[var(--color-border)] opacity-70"
+                              />
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{article.source_name}</p>
@@ -1578,7 +1683,12 @@ export default function FeedPage() {
                     {/* Article info */}
                     <div className="flex items-start gap-3 mb-4 p-3 rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)]/40">
                       {angleArticle.thumbnail_url && (
-                        <img src={angleArticle.thumbnail_url} alt="" className="w-14 h-10 rounded-lg object-cover shrink-0" />
+                        <SourceThumbnail
+                          src={angleArticle.thumbnail_url}
+                          wrapperClassName="w-14 h-10 rounded-lg overflow-hidden shrink-0"
+                          imageClassName="w-full h-full object-cover"
+                          iconClassName="w-3.5 h-3.5 opacity-30 text-[var(--color-text-tertiary)]"
+                        />
                       )}
                       <div className="flex-1 min-w-0">
                         <p className="!text-xs font-semibold text-[var(--color-ai-accent)] mb-0.5">{angleArticle.source_name}</p>
@@ -1713,9 +1823,11 @@ export default function FeedPage() {
                     <EyeOff className="w-3.5 h-3.5" /> {t('feed.markNSeen', { count: selectedIds.size })}
                   </button>
                 )}
-                <button onClick={() => { setSelectMode(!selectMode); setSelectedIds(new Set()) }} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')} style={isAnon ? { display: 'none' } : undefined}>
-                  <CheckSquare className="w-4 h-4" />
-                </button>
+                {!isAnon && (
+                  <button onClick={handleToggleSelectMode} className={`p-2 rounded-lg transition-colors ${selectMode ? 'bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)]' : 'text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface)]'}`} title={t('feed.selectMode')}>
+                    <CheckSquare className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1728,7 +1840,7 @@ export default function FeedPage() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                  onKeyDown={handleSearchKeyDown}
                   placeholder={t('feed.search')}
                   className="w-full pl-10 pr-10 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ai-accent)]/20 focus:border-[var(--color-ai-accent)] transition-all min-h-[44px]"
                 />
@@ -1744,12 +1856,7 @@ export default function FeedPage() {
               {/* Mobile compact filter row */}
               <div className="sm:hidden flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    setSortBy('date')
-                    const next = sortBy === 'date' ? (sortOrder === 'desc' ? 'asc' : 'desc') : 'desc'
-                    setSortOrder(next)
-                    if (isAnon) setLocalSortPref('date', next)
-                  }}
+                  onClick={() => applySort('date')}
                   className={`inline-flex items-center gap-1.5 !text-xs px-3 py-2 rounded-lg border font-medium transition-all ${sortBy === 'date'
                     ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
                     : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
@@ -1758,12 +1865,7 @@ export default function FeedPage() {
                   {t('feed.sortDate')} {sortBy === 'date' ? (sortOrder === 'desc' ? '↓' : '↑') : ''}
                 </button>
                 <button
-                  onClick={() => {
-                    setSortBy('trust')
-                    const next = sortBy === 'trust' ? (sortOrder === 'desc' ? 'asc' : 'desc') : 'desc'
-                    setSortOrder(next)
-                    if (isAnon) setLocalSortPref('trust', next)
-                  }}
+                  onClick={() => applySort('trust')}
                   className={`inline-flex items-center gap-1.5 !text-xs px-3 py-2 rounded-lg border font-medium transition-all ${sortBy === 'trust'
                     ? 'bg-[var(--color-ai-accent)]/10 border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)]'
                     : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)]'
@@ -1808,8 +1910,7 @@ export default function FeedPage() {
                               setSortOrder(v)
                               if (isAnon) setLocalSortPref(key, v)
                             } else {
-                              setSortBy(key)
-                              if (isAnon) setLocalSortPref(key, sortOrder)
+                              applySort(key)
                             }
                           }}
                           className={`inline-flex items-center gap-1 !text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-all ${isActive
@@ -1854,16 +1955,7 @@ export default function FeedPage() {
 
                     {hasActiveFilters && (
                       <button
-                        onClick={() => {
-                          setFilterSource('')
-                          setFilterMultiAngle(false)
-                          setFilterHighTrust(false)
-                          setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all')
-                          setFreshnessHours(0); localStorage.setItem('duki_feed_freshness_hours', '0')
-                          setSortBy(defaultSortBy)
-                          setSortOrder('desc')
-                          if (isAnon) setLocalSortPref('date', 'desc')
-                        }}
+                        onClick={resetFeedFilters}
                         className="shrink-0 !text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
                       >
                         {t('feed.clearFilters')}
@@ -1914,7 +2006,7 @@ export default function FeedPage() {
 
                     <div className="flex items-center gap-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg p-1">
                       <button
-                        onClick={() => { setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all') }}
+                        onClick={() => setReviewModePersisted('all')}
                         className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'all'
                           ? 'bg-[var(--color-surface-card)] text-[var(--color-text-primary)]'
                           : 'text-[var(--color-text-tertiary)]'
@@ -1923,7 +2015,7 @@ export default function FeedPage() {
                         {t('feed.reviewModeAll')}
                       </button>
                       <button
-                        onClick={() => { setReviewMode('focused'); localStorage.setItem('duki_feed_review_mode', 'focused') }}
+                        onClick={() => setReviewModePersisted('focused')}
                         className={`flex-1 !text-xs px-2 py-1.5 rounded-md font-medium transition-colors ${reviewMode === 'focused'
                           ? 'bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
                           : 'text-[var(--color-text-tertiary)]'
@@ -1937,7 +2029,7 @@ export default function FeedPage() {
                     <div className="relative">
                       <select
                         value={freshnessHours}
-                        onChange={(e) => { const h = Number(e.target.value); setFreshnessHours(h); localStorage.setItem('duki_feed_freshness_hours', String(h)) }}
+                        onChange={(e) => setFreshnessHoursPersisted(Number(e.target.value))}
                         className={`w-full !text-xs pl-2.5 pr-6 py-2 rounded-lg border appearance-none cursor-pointer transition-all ${freshnessHours > 0
                           ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
                           : 'border-[var(--color-border)] text-[var(--color-text-tertiary)] bg-[var(--color-surface)] hover:text-[var(--color-text-secondary)]'
@@ -2043,7 +2135,7 @@ export default function FeedPage() {
 
                       <div className="grid grid-cols-2 gap-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] rounded-lg p-1.5">
                         <button
-                          onClick={() => { setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all') }}
+                          onClick={() => setReviewModePersisted('all')}
                           className={`text-xs px-2 py-2 rounded-md font-medium transition-colors ${reviewMode === 'all'
                             ? 'bg-[var(--color-surface)] text-[var(--color-text-primary)]'
                             : 'text-[var(--color-text-tertiary)]'
@@ -2052,7 +2144,7 @@ export default function FeedPage() {
                           {t('feed.reviewModeAll')}
                         </button>
                         <button
-                          onClick={() => { setReviewMode('focused'); localStorage.setItem('duki_feed_review_mode', 'focused') }}
+                          onClick={() => setReviewModePersisted('focused')}
                           className={`text-xs px-2 py-2 rounded-md font-medium transition-colors ${reviewMode === 'focused'
                             ? 'bg-[var(--color-ai-accent)]/12 text-[var(--color-ai-accent)]'
                             : 'text-[var(--color-text-tertiary)]'
@@ -2066,7 +2158,7 @@ export default function FeedPage() {
                       <div className="relative">
                         <select
                           value={freshnessHours}
-                          onChange={(e) => { const h = Number(e.target.value); setFreshnessHours(h); localStorage.setItem('duki_feed_freshness_hours', String(h)) }}
+                          onChange={(e) => setFreshnessHoursPersisted(Number(e.target.value))}
                           className={`w-full text-sm pl-3 pr-8 py-2.5 rounded-lg border appearance-none cursor-pointer transition-all ${freshnessHours > 0
                             ? 'border-[var(--color-ai-accent)]/30 text-[var(--color-ai-accent)] bg-[var(--color-ai-accent)]/8'
                             : 'border-[var(--color-border)] text-[var(--color-text-secondary)] bg-[var(--color-surface-card)]'
@@ -2102,17 +2194,7 @@ export default function FeedPage() {
                       <div className="flex items-center justify-between gap-2 pt-1">
                         {hasActiveFilters ? (
                           <button
-                            onClick={() => {
-                              setSelectedTopic(null)
-                              setFilterSource('')
-                              setFilterMultiAngle(false)
-                              setFilterHighTrust(false)
-                              setReviewMode('all'); localStorage.setItem('duki_feed_review_mode', 'all')
-                              setFreshnessHours(0); localStorage.setItem('duki_feed_freshness_hours', '0')
-                              setSortBy(defaultSortBy)
-                              setSortOrder('desc')
-                              if (isAnon) setLocalSortPref('date', 'desc')
-                            }}
+                            onClick={resetFeedFilters}
                             className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-trust-low)] transition-colors"
                           >
                             {t('feed.clearFilters')}
@@ -2363,32 +2445,12 @@ export default function FeedPage() {
                             {/* Thumbnail — larger, with gradient fallback */}
                             <Link to={`/article/${article.id}`} state={{ backgroundLocation: location }} className="shrink-0 block" onClick={(e) => { if (selectMode) { e.preventDefault(); return; } handleMarkSeen(article.id); }}>
                               <div className={`${feedLayout === 'list' ? 'w-[60px] h-[60px] sm:w-[64px] sm:h-[64px]' : 'w-[78px] h-[78px] sm:w-[108px] sm:h-[88px]'} rounded-xl overflow-hidden bg-[var(--color-surface)] ring-1 ring-black/5 shadow-sm transition-all duration-300 group-hover:shadow-md group-hover:ring-[var(--color-ai-accent)]/25`}>
-                                {article.thumbnail_url ? (
-                                  <img
-                                    src={article.thumbnail_url}
-                                    alt=""
-                                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
-                                    loading="lazy"
-                                    onError={(e) => {
-                                      const el = e.target as HTMLImageElement
-                                      el.style.display = 'none'
-                                      const parent = el.parentElement
-                                      if (parent) {
-                                        parent.style.display = 'flex'
-                                        parent.style.alignItems = 'center'
-                                        parent.style.justifyContent = 'center'
-                                        parent.style.background = 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))'
-                                        const icon = document.createElement('div')
-                                        icon.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.25;color:var(--color-text-tertiary)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>'
-                                        parent.appendChild(icon)
-                                      }
-                                    }}
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center" style={{ background: 'linear-gradient(135deg, var(--color-surface), color-mix(in srgb, var(--color-ai-accent) 6%, var(--color-surface)))' }}>
-                                    <Newspaper className="w-7 h-7 opacity-20 text-[var(--color-text-secondary)]" />
-                                  </div>
-                                )}
+                                <SourceThumbnail
+                                  src={article.thumbnail_url}
+                                  wrapperClassName="w-full h-full"
+                                  imageClassName="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.06]"
+                                  iconClassName="w-7 h-7 opacity-25 text-[var(--color-text-secondary)]"
+                                />
                               </div>
                             </Link>
 

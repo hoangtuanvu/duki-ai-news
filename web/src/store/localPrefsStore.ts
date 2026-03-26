@@ -115,14 +115,43 @@ function saveToStorage(prefs: LocalPrefs) {
     localStorage.setItem(LS_KEY, JSON.stringify(capped))
 }
 
+function pickPersistedPrefs(state: LocalPrefs): LocalPrefs {
+    return {
+        selectedTopics: state.selectedTopics,
+        dismissedArticleIds: state.dismissedArticleIds,
+        dismissedLoginBanner: state.dismissedLoginBanner,
+        lastVisit: state.lastVisit,
+        hiddenSourceIds: state.hiddenSourceIds,
+        readHistory: state.readHistory,
+        topicAffinity: state.topicAffinity,
+        localBookmarks: state.localBookmarks,
+        sortPreference: state.sortPreference,
+        summaryLanguage: state.summaryLanguage,
+        visitCount: state.visitCount,
+        fontSize: state.fontSize,
+        contentDensity: state.contentDensity,
+        feedLayout: state.feedLayout,
+        autoMarkReadSeconds: state.autoMarkReadSeconds,
+        summaryLengthPref: state.summaryLengthPref,
+        highlightKeywords: state.highlightKeywords,
+        dailyReadingGoal: state.dailyReadingGoal,
+        dailyReadingProgress: state.dailyReadingProgress,
+    }
+}
+
 export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
     const initial = loadFromStorage()
+    const persist = (patch: Partial<LocalPrefs>) => {
+        const next = { ...pickPersistedPrefs(get() as LocalPrefs), ...patch }
+        saveToStorage(next)
+    }
+
     return {
         ...initial,
 
         setSelectedTopics: (topics) => {
             set({ selectedTopics: topics })
-            saveToStorage({ ...get(), selectedTopics: topics })
+            persist({ selectedTopics: topics })
         },
 
         toggleTopic: (topic) => {
@@ -131,7 +160,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
                 ? current.filter((t) => t !== topic)
                 : [...current, topic]
             set({ selectedTopics: next })
-            saveToStorage({ ...get(), selectedTopics: next })
+            persist({ selectedTopics: next })
         },
 
         dismissArticle: (articleId) => {
@@ -139,7 +168,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
             if (current.includes(articleId)) return
             const next = [...current, articleId]
             set({ dismissedArticleIds: next })
-            saveToStorage({ ...get(), dismissedArticleIds: next })
+            persist({ dismissedArticleIds: next })
         },
 
         isArticleDismissed: (articleId) => {
@@ -148,14 +177,14 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
 
         dismissLoginBanner: () => {
             set({ dismissedLoginBanner: true })
-            saveToStorage({ ...get(), dismissedLoginBanner: true })
+            persist({ dismissedLoginBanner: true })
         },
 
         recordVisit: () => {
             const now = new Date().toISOString()
             const count = get().visitCount + 1
             set({ lastVisit: now, visitCount: count })
-            saveToStorage({ ...get(), lastVisit: now, visitCount: count })
+            persist({ lastVisit: now, visitCount: count })
         },
 
         // ── Hidden sources ──
@@ -164,7 +193,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
             if (current.includes(sourceId)) return
             const next = [...current, sourceId]
             set({ hiddenSourceIds: next })
-            saveToStorage({ ...get(), hiddenSourceIds: next })
+            persist({ hiddenSourceIds: next })
         },
 
         isSourceHidden: (sourceId) => get().hiddenSourceIds.includes(sourceId),
@@ -172,7 +201,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
         unhideSource: (sourceId) => {
             const next = get().hiddenSourceIds.filter((id) => id !== sourceId)
             set({ hiddenSourceIds: next })
-            saveToStorage({ ...get(), hiddenSourceIds: next })
+            persist({ hiddenSourceIds: next })
         },
 
         // ── Reading history ──
@@ -187,7 +216,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
                 affinity[t] = (affinity[t] || 0) + 1
             }
             set({ readHistory: next, topicAffinity: affinity })
-            saveToStorage({ ...get(), readHistory: next, topicAffinity: affinity })
+            persist({ readHistory: next, topicAffinity: affinity })
         },
 
         hasRead: (articleId) => get().readHistory.some((h) => h.id === articleId),
@@ -199,7 +228,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
             const affinity = { ...get().topicAffinity }
             affinity[topic] = (affinity[topic] || 0) + 2
             set({ topicAffinity: affinity })
-            saveToStorage({ ...get(), topicAffinity: affinity })
+            persist({ topicAffinity: affinity })
         },
 
         reduceTopic: (topic) => {
@@ -207,7 +236,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
             affinity[topic] = Math.max(0, (affinity[topic] || 0) - 2)
             if (affinity[topic] === 0) delete affinity[topic]
             set({ topicAffinity: affinity })
-            saveToStorage({ ...get(), topicAffinity: affinity })
+            persist({ topicAffinity: affinity })
         },
 
         getTopTopics: (n = 5) => {
@@ -225,7 +254,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
                 ? current.filter((id) => id !== articleId)
                 : [...current, articleId]
             set({ localBookmarks: next })
-            saveToStorage({ ...get(), localBookmarks: next })
+            persist({ localBookmarks: next })
         },
 
         isLocalBookmarked: (articleId) => get().localBookmarks.includes(articleId),
@@ -234,19 +263,19 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
         setSortPreference: (sortBy, sortOrder) => {
             const pref = { sortBy, sortOrder }
             set({ sortPreference: pref })
-            saveToStorage({ ...get(), sortPreference: pref })
+            persist({ sortPreference: pref })
         },
 
         // ── Summary language ──
         setSummaryLanguage: (lang) => {
             set({ summaryLanguage: lang })
-            saveToStorage({ ...get(), summaryLanguage: lang })
+            persist({ summaryLanguage: lang })
         },
 
         // Restore all articles/sources that were hidden locally by anonymous feedback actions.
         resetFeedVisibility: () => {
             set({ dismissedArticleIds: [], hiddenSourceIds: [] })
-            saveToStorage({ ...get(), dismissedArticleIds: [], hiddenSourceIds: [] })
+            persist({ dismissedArticleIds: [], hiddenSourceIds: [] })
         },
 
         // ── Relevance scoring ──
@@ -264,32 +293,32 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
         // ── Reading preferences ──
         setFontSize: (size) => {
             set({ fontSize: size })
-            saveToStorage({ ...get(), fontSize: size })
+            persist({ fontSize: size })
         },
 
         setContentDensity: (density) => {
             set({ contentDensity: density })
-            saveToStorage({ ...get(), contentDensity: density })
+            persist({ contentDensity: density })
         },
 
         setFeedLayout: (layout) => {
             set({ feedLayout: layout })
-            saveToStorage({ ...get(), feedLayout: layout })
+            persist({ feedLayout: layout })
         },
 
         setAutoMarkReadSeconds: (seconds) => {
             set({ autoMarkReadSeconds: seconds })
-            saveToStorage({ ...get(), autoMarkReadSeconds: seconds })
+            persist({ autoMarkReadSeconds: seconds })
         },
 
         setSummaryLengthPref: (pref) => {
             set({ summaryLengthPref: pref })
-            saveToStorage({ ...get(), summaryLengthPref: pref })
+            persist({ summaryLengthPref: pref })
         },
 
         setHighlightKeywords: (keywords) => {
             set({ highlightKeywords: keywords })
-            saveToStorage({ ...get(), highlightKeywords: keywords })
+            persist({ highlightKeywords: keywords })
         },
 
         addHighlightKeyword: (keyword) => {
@@ -299,18 +328,18 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
             if (current.includes(trimmed)) return
             const next = [...current, trimmed].slice(0, 20) // max 20 keywords
             set({ highlightKeywords: next })
-            saveToStorage({ ...get(), highlightKeywords: next })
+            persist({ highlightKeywords: next })
         },
 
         removeHighlightKeyword: (keyword) => {
             const next = get().highlightKeywords.filter((k) => k !== keyword)
             set({ highlightKeywords: next })
-            saveToStorage({ ...get(), highlightKeywords: next })
+            persist({ highlightKeywords: next })
         },
 
         setDailyReadingGoal: (goal) => {
             set({ dailyReadingGoal: goal })
-            saveToStorage({ ...get(), dailyReadingGoal: goal })
+            persist({ dailyReadingGoal: goal })
         },
 
         incrementDailyProgress: () => {
@@ -320,7 +349,7 @@ export const useLocalPrefsStore = create<LocalPrefsState>((set, get) => {
                 ? { date: today, count: progress.count + 1 }
                 : { date: today, count: 1 }
             set({ dailyReadingProgress: updated })
-            saveToStorage({ ...get(), dailyReadingProgress: updated })
+            persist({ dailyReadingProgress: updated })
         },
 
         getDailyProgress: () => {

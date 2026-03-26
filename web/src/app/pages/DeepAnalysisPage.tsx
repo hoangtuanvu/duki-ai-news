@@ -169,6 +169,7 @@ export default function DeepAnalysisPage() {
   const [mobileJobsOpen, setMobileJobsOpen] = useState(false)
 
   const pollRef = useRef<NodeJS.Timeout | null>(null)
+  const pollInFlightRef = useRef(false)
 
   // Load jobs and templates on mount
   useEffect(() => {
@@ -219,6 +220,8 @@ export default function DeepAnalysisPage() {
   const startPolling = (jobId: string) => {
     stopPolling()
     pollRef.current = setInterval(async () => {
+      if (pollInFlightRef.current) return
+      pollInFlightRef.current = true
       try {
         const data = await getAnalysisJob(jobId)
         setSelectedJob(data)
@@ -226,7 +229,11 @@ export default function DeepAnalysisPage() {
           stopPolling()
           loadJobs()
         }
-      } catch { stopPolling() }
+      } catch {
+        stopPolling()
+      } finally {
+        pollInFlightRef.current = false
+      }
     }, 2000)
   }
 
@@ -235,6 +242,7 @@ export default function DeepAnalysisPage() {
       clearInterval(pollRef.current)
       pollRef.current = null
     }
+    pollInFlightRef.current = false
   }
 
   const handleAddUrl = () => {
@@ -347,266 +355,266 @@ export default function DeepAnalysisPage() {
   return (
     <>
       <div className="duki-page-shell flex h-[calc(100vh-3.5rem)] overflow-hidden">
-      {/* ── Left sidebar: Jobs list (collapsible) ── */}
-      <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
-        {/* Sidebar header */}
-        <div className="p-4 border-b border-[var(--color-border)] min-w-[18rem]">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
-                <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
-              </div>
-              <span className="text-sm font-semibold text-[var(--color-text-primary)]">
-                {t('reasoning.welcomeTitle')}
-              </span>
-            </div>
-            <button
-              onClick={toggleSidebar}
-              className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
-              title={t('feed.collapseSidebar')}
-              aria-label={t('feed.collapseSidebar')}
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          </div>
-          <button
-            onClick={() => { setShowForm(true); setSelectedJob(null) }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--color-ai-accent)] text-white font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-all duration-150 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            {t('reasoning.newAnalysis')}
-          </button>
-        </div>
-
-        {/* Jobs list */}
-        <div className="flex-1 overflow-y-auto">
-          {jobsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-secondary)]" />
-            </div>
-          ) : jobs.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-12 px-4 text-center">
-              <Activity className="w-8 h-8 text-[var(--color-border)]" />
-              <p className="text-xs text-[var(--color-text-secondary)]">{t('reasoning.noJobs')}</p>
-            </div>
-          ) : (
-            <div className="py-1">
-              {jobs.map(job => (
-                <div
-                  key={job.id}
-                  onClick={() => selectJob(job.id)}
-                  className={`group relative flex items-start gap-2.5 px-3 py-3 cursor-pointer border-b border-[var(--color-border)]/40 hover:bg-[var(--color-surface)] transition-colors duration-150 ${selectedJob?.id === job.id ? 'bg-[var(--color-surface)]' : ''}`}
-                >
-                  {/* Left accent bar for selected */}
-                  {selectedJob?.id === job.id && (
-                    <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--color-ai-accent)] rounded-r" />
-                  )}
-                  <div className="mt-0.5 shrink-0">{statusIcon(job.status)}</div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate leading-snug">
-                      {job.title || job.input_topic || job.input_urls?.[0] || t('reasoning.untitled')}
-                    </p>
-                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)] mt-0.5 flex-wrap">
-                      {job.input_topic ? (
-                        <span className="flex items-center gap-0.5">
-                          <Search className="w-2.5 h-2.5" />
-                          {t('reasoning.topicLabel')}
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-0.5">
-                          <Link2 className="w-2.5 h-2.5" />
-                          {job.input_urls?.length || 0} URL{(job.input_urls?.length || 0) !== 1 ? 's' : ''}
-                        </span>
-                      )}
-                      {job.template && (
-                        <span className="px-1.5 py-0 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-medium">
-                          {job.template}
-                        </span>
-                      )}
-                      <span className="text-[var(--color-border)]">·</span>
-                      <span>{timeAgo(job.created_at)}</span>
-                    </div>
-                    {isRunning(job.status) && (
-                      <div className="mt-1.5 h-1 bg-[var(--color-border)]/60 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent)]/70 rounded-full transition-all duration-700"
-                          style={{ width: `${Math.max(8, (job.steps_completed / job.total_steps) * 100)}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleDelete(job.id) }}
-                    aria-label="Delete analysis"
-                    className="opacity-0 group-hover:opacity-100 shrink-0 p-1.5 hover:bg-[var(--color-trust-low)]/10 rounded-lg transition-all duration-150 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-[var(--color-trust-low)]" />
-                  </button>
+        {/* ── Left sidebar: Jobs list (collapsible) ── */}
+        <aside className={`shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hidden lg:flex flex-col overflow-hidden transition-all duration-300 ease-in-out ${sidebarCollapsed ? 'w-0 !border-r-0' : 'w-72'}`}>
+          {/* Sidebar header */}
+          <div className="p-4 border-b border-[var(--color-border)] min-w-[18rem]">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
+                  <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {/* Sidebar expand strip — shown when collapsed (desktop only) */}
-      {sidebarCollapsed && (
-        <button
-          onClick={toggleSidebar}
-          className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer group"
-          title={t('feed.expandSidebar')}
-          aria-label={t('feed.expandSidebar')}
-        >
-          <PanelLeftOpen className="w-4 h-4 text-[var(--color-text-tertiary)] group-hover:text-[var(--color-ai-accent)] transition-colors" />
-        </button>
-      )}
-
-      {/* ── Main content ── */}
-      <main className="flex-1 overflow-y-auto duki-page-shell">
-        {/* Guest info banner */}
-        {!user && (
-          <div className="flex items-center gap-3 px-4 py-3 bg-[var(--color-ai-accent)]/5 border-b border-[var(--color-ai-accent)]/15">
-            <Brain className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
-            <p className="text-xs text-[var(--color-text-secondary)] flex-1">
-              {t('guestGate.deepAnalysis.desc')}
-            </p>
-            <Link to="/login" state={{ mode: 'register' }} className="shrink-0 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline">
-              {t('guestTrial.signUpFree')} →
-            </Link>
-          </div>
-        )}
-        {/* Mobile header — new analysis + my jobs buttons */}
-        <div className="duki-page-topbar lg:hidden sticky top-0 z-10 px-4 py-2.5 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
-              <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
-            </div>
-            <span className="duki-page-title text-[1rem]">{t('reasoning.welcomeTitle')}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {jobs.length > 0 && (
-              <button
-                onClick={() => setMobileJobsOpen(true)}
-                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] min-h-[36px] cursor-pointer"
-                aria-label={t('reasoning.myJobs')}
-              >
-                <Clock className="w-3.5 h-3.5" />
-                {t('reasoning.myJobs')}
-                <span className="inline-flex items-center justify-center w-4 h-4 !text-[10px] font-bold rounded-full bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]">
-                  {jobs.length > 9 ? '9+' : jobs.length}
+                <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                  {t('reasoning.welcomeTitle')}
                 </span>
+              </div>
+              <button
+                onClick={toggleSidebar}
+                className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] transition-colors"
+                title={t('feed.collapseSidebar')}
+                aria-label={t('feed.collapseSidebar')}
+              >
+                <PanelLeftClose className="w-4 h-4" />
               </button>
-            )}
+            </div>
             <button
               onClick={() => { setShowForm(true); setSelectedJob(null) }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 min-h-[36px] cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-[var(--color-ai-accent)] text-white font-medium text-sm hover:opacity-90 active:scale-[0.98] transition-all duration-150 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               {t('reasoning.newAnalysis')}
             </button>
           </div>
-        </div>
-        {showForm ? (
-          <NewAnalysisForm
-            t={t}
-            urlInputs={urlInputs}
-            topicInput={topicInput}
-            promptInput={promptInput}
-            selectedTemplate={selectedTemplate}
-            templates={templates}
-            submitting={submitting}
-            onAddUrl={handleAddUrl}
-            onRemoveUrl={handleRemoveUrl}
-            onUrlChange={handleUrlChange}
-            onTopicChange={setTopicInput}
-            onPromptChange={setPromptInput}
-            onSelectTemplate={handleSelectTemplate}
-            onSubmit={handleSubmit}
-            onCancel={() => setShowForm(false)}
-          />
-        ) : selectedJob ? (
-          <JobDetail
-            job={selectedJob}
-            t={t}
-            isLoading={isLoading}
-            onRetry={handleRetry}
-            onExport={handleExport}
-            onDraftNewsForge={handleDraftNewsForge}
-            copied={copiedJobId === selectedJob?.id}
-          />
-        ) : (
-          <EmptyState t={t} onNew={() => setShowForm(true)} onQuickStart={(prompt) => { setTopicInput(prompt); setShowForm(true) }} />
-        )}
-      </main>
 
-      {/* Mobile Jobs Bottom Sheet */}
-      {mobileJobsOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileJobsOpen(false)} />
-          <div className="relative bg-[var(--color-surface-card)] rounded-t-2xl max-h-[72vh] flex flex-col shadow-2xl">
-            <div className="flex justify-center pt-2.5 pb-1 shrink-0">
-              <div className="w-8 h-1 rounded-full bg-[var(--color-border)]" />
-            </div>
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
-              <div className="flex items-center gap-2">
-                <Brain className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
-                <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('reasoning.myJobs')}</span>
-                {jobs.length > 0 && <span className="text-xs text-[var(--color-text-tertiary)]">{jobs.length}</span>}
+          {/* Jobs list */}
+          <div className="flex-1 overflow-y-auto">
+            {jobsLoading ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-secondary)]" />
               </div>
+            ) : jobs.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 py-12 px-4 text-center">
+                <Activity className="w-8 h-8 text-[var(--color-border)]" />
+                <p className="text-xs text-[var(--color-text-secondary)]">{t('reasoning.noJobs')}</p>
+              </div>
+            ) : (
+              <div className="py-1">
+                {jobs.map(job => (
+                  <div
+                    key={job.id}
+                    onClick={() => selectJob(job.id)}
+                    className={`group relative flex items-start gap-2.5 px-3 py-3 cursor-pointer border-b border-[var(--color-border)]/40 hover:bg-[var(--color-surface)] transition-colors duration-150 ${selectedJob?.id === job.id ? 'bg-[var(--color-surface)]' : ''}`}
+                  >
+                    {/* Left accent bar for selected */}
+                    {selectedJob?.id === job.id && (
+                      <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--color-ai-accent)] rounded-r" />
+                    )}
+                    <div className="mt-0.5 shrink-0">{statusIcon(job.status)}</div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-[var(--color-text-primary)] truncate leading-snug">
+                        {job.title || job.input_topic || job.input_urls?.[0] || t('reasoning.untitled')}
+                      </p>
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)] mt-0.5 flex-wrap">
+                        {job.input_topic ? (
+                          <span className="flex items-center gap-0.5">
+                            <Search className="w-2.5 h-2.5" />
+                            {t('reasoning.topicLabel')}
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-0.5">
+                            <Link2 className="w-2.5 h-2.5" />
+                            {job.input_urls?.length || 0} URL{(job.input_urls?.length || 0) !== 1 ? 's' : ''}
+                          </span>
+                        )}
+                        {job.template && (
+                          <span className="px-1.5 py-0 rounded-full bg-[var(--color-ai-accent)]/10 text-[var(--color-ai-accent)] font-medium">
+                            {job.template}
+                          </span>
+                        )}
+                        <span className="text-[var(--color-border)]">·</span>
+                        <span>{timeAgo(job.created_at)}</span>
+                      </div>
+                      {isRunning(job.status) && (
+                        <div className="mt-1.5 h-1 bg-[var(--color-border)]/60 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-[var(--color-ai-accent)] to-[var(--color-ai-accent)]/70 rounded-full transition-all duration-700"
+                            style={{ width: `${Math.max(8, (job.steps_completed / job.total_steps) * 100)}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDelete(job.id) }}
+                      aria-label={t('common.delete')}
+                      className="opacity-0 group-hover:opacity-100 shrink-0 p-1.5 hover:bg-[var(--color-trust-low)]/10 rounded-lg transition-all duration-150 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-[var(--color-trust-low)]" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Sidebar expand strip — shown when collapsed (desktop only) */}
+        {sidebarCollapsed && (
+          <button
+            onClick={toggleSidebar}
+            className="hidden lg:flex items-center justify-center w-8 shrink-0 border-r border-[var(--color-border)] bg-[var(--color-surface-card)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer group"
+            title={t('feed.expandSidebar')}
+            aria-label={t('feed.expandSidebar')}
+          >
+            <PanelLeftOpen className="w-4 h-4 text-[var(--color-text-tertiary)] group-hover:text-[var(--color-ai-accent)] transition-colors" />
+          </button>
+        )}
+
+        {/* ── Main content ── */}
+        <main className="flex-1 overflow-y-auto duki-page-shell">
+          {/* Guest info banner */}
+          {!user && (
+            <div className="flex items-center gap-3 px-4 py-3 bg-[var(--color-ai-accent)]/5 border-b border-[var(--color-ai-accent)]/15">
+              <Brain className="w-4 h-4 text-[var(--color-ai-accent)] shrink-0" />
+              <p className="text-xs text-[var(--color-text-secondary)] flex-1">
+                {t('guestGate.deepAnalysis.desc')}
+              </p>
+              <Link to="/login" state={{ mode: 'register' }} className="shrink-0 text-xs font-semibold text-[var(--color-ai-accent)] hover:underline">
+                {t('guestTrial.signUpFree')} →
+              </Link>
+            </div>
+          )}
+          {/* Mobile header — new analysis + my jobs buttons */}
+          <div className="duki-page-topbar lg:hidden sticky top-0 z-10 px-4 py-2.5 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-[var(--color-ai-accent)]/10">
+                <Brain className="w-4 h-4 text-[var(--color-ai-accent)]" />
+              </div>
+              <span className="duki-page-title text-[1rem]">{t('reasoning.welcomeTitle')}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {jobs.length > 0 && (
+                <button
+                  onClick={() => setMobileJobsOpen(true)}
+                  className="relative inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-medium rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-card)] min-h-[36px] cursor-pointer"
+                  aria-label={t('reasoning.myJobs')}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  {t('reasoning.myJobs')}
+                  <span className="inline-flex items-center justify-center w-4 h-4 !text-[10px] font-bold rounded-full bg-[var(--color-ai-accent)]/15 text-[var(--color-ai-accent)]">
+                    {jobs.length > 9 ? '9+' : jobs.length}
+                  </span>
+                </button>
+              )}
               <button
-                onClick={() => setMobileJobsOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
-                aria-label={t('common.close')}
+                onClick={() => { setShowForm(true); setSelectedJob(null) }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 !text-xs font-semibold rounded-lg bg-[var(--color-ai-accent)] text-white hover:opacity-90 min-h-[36px] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
+                {t('reasoning.newAnalysis')}
               </button>
             </div>
-            <div className="overflow-y-auto flex-1 py-1">
-              {jobsLoading ? (
-                <div className="flex items-center justify-center py-10">
-                  <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-secondary)]" />
+          </div>
+          {showForm ? (
+            <NewAnalysisForm
+              t={t}
+              urlInputs={urlInputs}
+              topicInput={topicInput}
+              promptInput={promptInput}
+              selectedTemplate={selectedTemplate}
+              templates={templates}
+              submitting={submitting}
+              onAddUrl={handleAddUrl}
+              onRemoveUrl={handleRemoveUrl}
+              onUrlChange={handleUrlChange}
+              onTopicChange={setTopicInput}
+              onPromptChange={setPromptInput}
+              onSelectTemplate={handleSelectTemplate}
+              onSubmit={handleSubmit}
+              onCancel={() => setShowForm(false)}
+            />
+          ) : selectedJob ? (
+            <JobDetail
+              job={selectedJob}
+              t={t}
+              isLoading={isLoading}
+              onRetry={handleRetry}
+              onExport={handleExport}
+              onDraftNewsForge={handleDraftNewsForge}
+              copied={copiedJobId === selectedJob?.id}
+            />
+          ) : (
+            <EmptyState t={t} onNew={() => setShowForm(true)} onQuickStart={(prompt) => { setTopicInput(prompt); setShowForm(true) }} />
+          )}
+        </main>
+
+        {/* Mobile Jobs Bottom Sheet */}
+        {mobileJobsOpen && (
+          <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true">
+            <div className="absolute inset-0 bg-black/50" onClick={() => setMobileJobsOpen(false)} />
+            <div className="relative bg-[var(--color-surface-card)] rounded-t-2xl max-h-[72vh] flex flex-col shadow-2xl">
+              <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+                <div className="w-8 h-1 rounded-full bg-[var(--color-border)]" />
+              </div>
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)] shrink-0">
+                <div className="flex items-center gap-2">
+                  <Brain className="w-3.5 h-3.5 text-[var(--color-ai-accent)]" />
+                  <span className="text-sm font-semibold text-[var(--color-text-primary)]">{t('reasoning.myJobs')}</span>
+                  {jobs.length > 0 && <span className="text-xs text-[var(--color-text-tertiary)]">{jobs.length}</span>}
                 </div>
-              ) : jobs.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 py-10 px-4 text-center">
-                  <Activity className="w-8 h-8 text-[var(--color-border)]" />
-                  <p className="text-sm text-[var(--color-text-secondary)]">{t('reasoning.noJobs')}</p>
-                </div>
-              ) : jobs.map(job => (
-                <div
-                  key={job.id}
-                  onClick={() => { selectJob(job.id); setMobileJobsOpen(false) }}
-                  className={`group relative flex items-start gap-2.5 px-3 py-3 cursor-pointer border-b border-[var(--color-border)]/40 hover:bg-[var(--color-surface)] transition-colors duration-150 ${selectedJob?.id === job.id ? 'bg-[var(--color-surface)]' : ''}`}
+                <button
+                  onClick={() => setMobileJobsOpen(false)}
+                  className="p-1.5 rounded-lg text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface)] transition-colors cursor-pointer"
+                  aria-label={t('common.close')}
                 >
-                  {selectedJob?.id === job.id && (
-                    <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--color-ai-accent)] rounded-r" />
-                  )}
-                  <div className="mt-0.5 shrink-0">{statusIcon(job.status)}</div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[var(--color-text-primary)] truncate leading-snug">
-                      {job.title || job.input_topic || job.input_urls?.[0] || t('reasoning.untitled')}
-                    </p>
-                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)] mt-0.5 flex-wrap">
-                      {job.input_topic
-                        ? <span className="flex items-center gap-0.5"><Search className="w-2.5 h-2.5" />{t('reasoning.topicLabel')}</span>
-                        : <span className="flex items-center gap-0.5"><Link2 className="w-2.5 h-2.5" />{job.input_urls?.length || 0} URL{(job.input_urls?.length || 0) !== 1 ? 's' : ''}</span>
-                      }
-                      <span className="text-[var(--color-border)]">·</span>
-                      <span>{timeAgo(job.created_at)}</span>
-                    </div>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="overflow-y-auto flex-1 py-1">
+                {jobsLoading ? (
+                  <div className="flex items-center justify-center py-10">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--color-text-secondary)]" />
                   </div>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); handleDelete(job.id) }}
-                    aria-label="Delete"
-                    className="shrink-0 p-1.5 hover:bg-[var(--color-trust-low)]/10 rounded-lg transition-all cursor-pointer"
+                ) : jobs.length === 0 ? (
+                  <div className="flex flex-col items-center gap-2 py-10 px-4 text-center">
+                    <Activity className="w-8 h-8 text-[var(--color-border)]" />
+                    <p className="text-sm text-[var(--color-text-secondary)]">{t('reasoning.noJobs')}</p>
+                  </div>
+                ) : jobs.map(job => (
+                  <div
+                    key={job.id}
+                    onClick={() => { selectJob(job.id); setMobileJobsOpen(false) }}
+                    className={`group relative flex items-start gap-2.5 px-3 py-3 cursor-pointer border-b border-[var(--color-border)]/40 hover:bg-[var(--color-surface)] transition-colors duration-150 ${selectedJob?.id === job.id ? 'bg-[var(--color-surface)]' : ''}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5 text-[var(--color-trust-low)]" />
-                  </button>
-                </div>
-              ))}
+                    {selectedJob?.id === job.id && (
+                      <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-[var(--color-ai-accent)] rounded-r" />
+                    )}
+                    <div className="mt-0.5 shrink-0">{statusIcon(job.status)}</div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-[var(--color-text-primary)] truncate leading-snug">
+                        {job.title || job.input_topic || job.input_urls?.[0] || t('reasoning.untitled')}
+                      </p>
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)] mt-0.5 flex-wrap">
+                        {job.input_topic
+                          ? <span className="flex items-center gap-0.5"><Search className="w-2.5 h-2.5" />{t('reasoning.topicLabel')}</span>
+                          : <span className="flex items-center gap-0.5"><Link2 className="w-2.5 h-2.5" />{job.input_urls?.length || 0} URL{(job.input_urls?.length || 0) !== 1 ? 's' : ''}</span>
+                        }
+                        <span className="text-[var(--color-border)]">·</span>
+                        <span>{timeAgo(job.created_at)}</span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDelete(job.id) }}
+                      aria-label={t('common.delete')}
+                      className="shrink-0 p-1.5 hover:bg-[var(--color-trust-low)]/10 rounded-lg transition-all cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-[var(--color-trust-low)]" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
       </div>
       {guestModal && <GuestTrialModal variant="reasoning" onClose={() => setGuestModal(false)} />}
     </>
@@ -665,7 +673,7 @@ function NewAnalysisForm({
           </div>
           <button
             onClick={onCancel}
-            aria-label="Close form"
+            aria-label={t('common.close')}
             className="p-2 rounded-lg hover:bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -726,7 +734,7 @@ function NewAnalysisForm({
                   {urlInputs.length > 1 && (
                     <button
                       onClick={() => onRemoveUrl(i)}
-                      aria-label="Remove URL"
+                      aria-label={t('common.remove')}
                       className="p-3 hover:bg-[var(--color-trust-low)]/10 rounded-xl transition-colors duration-150 cursor-pointer"
                     >
                       <X className="w-4 h-4 text-[var(--color-trust-low)]" />
@@ -1470,7 +1478,7 @@ function InAppReader({ url, title, onClose }: { url: string; title: string; onCl
           </a>
           <button
             onClick={onClose}
-            aria-label="Close reader"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-surface-elevated)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
