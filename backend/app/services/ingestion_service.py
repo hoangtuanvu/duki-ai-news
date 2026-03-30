@@ -2,6 +2,7 @@
 
 import logging
 import re
+from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Optional
 from uuid import UUID
@@ -257,6 +258,36 @@ async def _acquire_source_ingest_lock(source_id: UUID, db: AsyncSession) -> bool
         return True
 
 
+def _backoff_wait_hours(error_count: int) -> float:
+    """Return minimum wait hours before next attempt for a source."""
+    if error_count >= 20:
+        return 12.0
+    if error_count >= 10:
+        return 4.0
+    if error_count >= 5:
+        return 1.0
+    return 0.0
+
+
+def source_is_in_backoff(
+    source: Source,
+    *,
+    now: datetime | None = None,
+) -> tuple[bool, float, float]:
+    """Check whether a source should be skipped due to exponential backoff.
+
+    Returns a tuple of: (is_backed_off, age_hours_since_last_fetch, min_wait_hours).
+    """
+    error_count = source.error_count or 0
+    if error_count < 5 or not source.last_fetched_at:
+        return False, 0.0, 0.0
+
+    check_now = now or datetime.now(timezone.utc)
+    age_hours = (check_now - source.last_fetched_at).total_seconds() / 3600
+    min_wait_hours = _backoff_wait_hours(error_count)
+    return age_hours < min_wait_hours, age_hours, min_wait_hours
+
+
 # ---------------------------------------------------------------------------
 # Main ingestion pipeline (Scrapy-based)
 # ---------------------------------------------------------------------------
@@ -276,32 +307,21 @@ async def ingest_source(
     Sources with high error counts are backed off exponentially to avoid
     hammering rate-limited or broken endpoints.
     """
-    from datetime import datetime, timezone
-
     # Exponential backoff: skip sources that keep failing.
     # Thresholds (error_count → minimum hours between attempts):
     #   5-9 errors  → wait at least 1 h
     #   10-19 errors → wait at least 4 h
     #   20+ errors  → wait at least 12 h
-    error_count = source.error_count or 0
-    if error_count >= 5 and source.last_fetched_at:
-        now = datetime.now(timezone.utc)
-        age_hours = (now - source.last_fetched_at).total_seconds() / 3600
-        if error_count >= 20:
-            min_wait_hours = 12
-        elif error_count >= 10:
-            min_wait_hours = 4
-        else:
-            min_wait_hours = 1
-        if age_hours < min_wait_hours:
-            logger.info(
-                "Skipping source %s (error_count=%d, last_fetched %.1fh ago, backoff=%.0fh)",
-                source.id,
-                error_count,
-                age_hours,
-                min_wait_hours,
-            )
-            return []
+    is_backed_off, age_hours, min_wait_hours = source_is_in_backoff(source)
+    if is_backed_off:
+        logger.info(
+            "Skipping source %s (error_count=%d, last_fetched %.1fh ago, backoff=%.0fh)",
+            source.id,
+            source.error_count or 0,
+            age_hours,
+            min_wait_hours,
+        )
+        return []
 
     locked = await _acquire_source_ingest_lock(source.id, db)
     if not locked:

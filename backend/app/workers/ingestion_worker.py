@@ -134,15 +134,24 @@ def ingest_all_sources_task():
 
 
 async def _ingest_all():
+    from datetime import datetime, timezone
     from app.database import AsyncSessionLocal
     from app.models.source import Source
+    from app.services import ingestion_service
     from sqlalchemy import select
 
     async with AsyncSessionLocal() as db:
         result = await db.execute(select(Source).where(Source.is_active.is_(True)))
         sources = result.scalars().all()
 
+    now = datetime.now(timezone.utc)
     for source in sources:
+        is_backed_off, _age_hours, _min_wait_hours = ingestion_service.source_is_in_backoff(
+            source,
+            now=now,
+        )
+        if is_backed_off:
+            continue
         ingest_source_task.delay(str(source.id), latest_only=True)
 
 
