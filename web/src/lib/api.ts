@@ -682,6 +682,23 @@ export async function adminDeleteUser(userId: string) {
   })
 }
 
+export type AdminCreditOperation = 'add' | 'adjust' | 'set'
+
+export async function adminAdjustUserCredits(
+  userId: string,
+  data: {
+    operation: AdminCreditOperation
+    amount?: number
+    target_balance?: number
+    reason: string
+  },
+) {
+  return api(`/api/v1/admin/users/${encodeURIComponent(userId)}/credits`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
 // Admin - Notifications
 export async function adminSendNotification(data: { user_id?: string; title: string; body: string; type?: string }) {
   return api('/api/v1/admin/notifications/send', {

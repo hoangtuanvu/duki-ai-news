@@ -15,6 +15,7 @@ from app.models.source_pool import SourcePool
 from app.models.chat import ChatSession, ChatMessage
 from app.models.trend import Trend
 from app.models.analysis_job import AnalysisJob
+from app.models.credit_adjustment import CreditAdjustment
 
 __all__ = [
     "User",
@@ -35,4 +36,5 @@ __all__ = [
     "ChatMessage",
     "Trend",
     "AnalysisJob",
+    "CreditAdjustment",
 ]

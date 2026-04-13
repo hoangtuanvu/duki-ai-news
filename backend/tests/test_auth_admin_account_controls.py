@@ -229,3 +229,143 @@ class TestAdminDeleteUser:
         assert result["status"] == "ok"
         assert result["deleted_user_id"] == str(target_user.id)
         mock_delete.assert_awaited_once_with(target_user.id, db)
+
+
+class TestAdminCreditAdjustments:
+    @pytest.mark.asyncio
+    async def test_non_admin_cannot_adjust_credits(self):
+        from app.api import admin as admin_api
+
+        non_admin = _make_user()
+        non_admin.is_admin = False
+
+        target_user = _make_user(user_id=uuid.uuid4())
+        target_user.credits_balance = 25
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_api.admin_adjust_user_credits(
+                user_id=str(target_user.id),
+                body={"operation": "add", "amount": 10, "reason": "support"},
+                current_user=non_admin,
+                db=db,
+            )
+
+        assert exc.value.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_adjust_credits_requires_reason(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+
+        target_user = _make_user(user_id=uuid.uuid4())
+        target_user.credits_balance = 25
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_api.admin_adjust_user_credits(
+                user_id=str(target_user.id),
+                body={"operation": "add", "amount": 10, "reason": "   "},
+                current_user=admin_user,
+                db=db,
+            )
+
+        assert exc.value.status_code == 400
+        assert "Reason is required" in str(exc.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_add_credits_creates_audit_and_notification(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+        admin_user.name = "Admin One"
+
+        target_user = _make_user(user_id=uuid.uuid4())
+        target_user.credits_balance = 25
+        target_user.locale = "en"
+
+        added = []
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+        db.flush = AsyncMock()
+        db.add = lambda obj: added.append(obj)
+
+        result = await admin_api.admin_adjust_user_credits(
+            user_id=str(target_user.id),
+            body={"operation": "add", "amount": 10, "reason": "manual support credit"},
+            current_user=admin_user,
+            db=db,
+        )
+
+        assert result["status"] == "ok"
+        assert result["user_id"] == str(target_user.id)
+        assert result["operation"] == "add"
+        assert result["balance_before"] == 25
+        assert result["balance_after"] == 35
+        assert result["delta"] == 10
+        assert target_user.credits_balance == 35
+
+        added_names = {obj.__class__.__name__ for obj in added}
+        assert "CreditAdjustment" in added_names
+        assert "Notification" in added_names
+
+    @pytest.mark.asyncio
+    async def test_adjust_credits_rejects_negative_balance(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+
+        target_user = _make_user(user_id=uuid.uuid4())
+        target_user.credits_balance = 8
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_api.admin_adjust_user_credits(
+                user_id=str(target_user.id),
+                body={"operation": "adjust", "amount": -10, "reason": "penalty"},
+                current_user=admin_user,
+                db=db,
+            )
+
+        assert exc.value.status_code == 400
+        assert "cannot be negative" in str(exc.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_set_credits_updates_balance(self):
+        from app.api import admin as admin_api
+
+        admin_user = _make_user(user_id=uuid.uuid4())
+        admin_user.is_admin = True
+
+        target_user = _make_user(user_id=uuid.uuid4())
+        target_user.credits_balance = 42
+        target_user.locale = "vi"
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_ScalarResult(target_user))
+        db.flush = AsyncMock()
+        db.add = lambda *_args, **_kwargs: None
+
+        result = await admin_api.admin_adjust_user_credits(
+            user_id=str(target_user.id),
+            body={"operation": "set", "target_balance": 7, "reason": "account correction"},
+            current_user=admin_user,
+            db=db,
+        )
+
+        assert result["operation"] == "set"
+        assert result["balance_before"] == 42
+        assert result["balance_after"] == 7
+        assert result["delta"] == -35
+        assert target_user.credits_balance == 7

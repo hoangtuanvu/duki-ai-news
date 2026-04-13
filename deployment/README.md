@@ -213,15 +213,20 @@ safe to run against a live database.
 | ---------- | ------ |
 | 2026-03-13 | `user_preferences.preferred_summary_language VARCHAR DEFAULT 'en'` — persists the user's chosen AI-summary language |
 | 2026-03-27 | `summaries.prompt_template VARCHAR(128)` auto-added if missing; summary cache invalidation now controlled by `SUMMARY_CACHE_VERSION` |
+| 2026-04-13 | `credit_adjustments` table added for admin credit-operation audit history (user/admin IDs, operation, balance before/after, reason, timestamp) |
 
 To apply manually on a running production instance (e.g. `--init` was already run):
 ```bash
 docker compose -f docker-compose.prod.yml exec postgres \
     psql -U dukinews -d dukinews -c \
     "ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS preferred_summary_language VARCHAR DEFAULT 'en';"
+
+docker compose -f docker-compose.prod.yml exec postgres \
+    psql -U dukinews -d dukinews -c \
+    "CREATE TABLE IF NOT EXISTS credit_adjustments (id UUID PRIMARY KEY DEFAULT uuid_generate_v4(), user_id UUID NOT NULL, admin_user_id UUID NOT NULL, operation VARCHAR(16) NOT NULL, amount_delta INTEGER NOT NULL, balance_before INTEGER NOT NULL, balance_after INTEGER NOT NULL, reason TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());"
 ```
-The column is also applied automatically on the next `./deploy.sh` restart
-because `init_db()` runs on every API boot.
+These schema updates are also applied automatically on the next `./deploy.sh`
+restart because `init_db()` runs on every API boot.
 
 ---
 

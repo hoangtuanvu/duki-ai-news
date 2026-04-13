@@ -14,6 +14,7 @@ from app.models.article import Article, ArticleStatus
 from app.models.notification import Notification, NotificationType
 from app.models.seen import UserArticleSeen
 from app.models.user_preference import UserPreference
+from app.models.credit_adjustment import CreditAdjustment
 from app.config import settings
 from app.schemas.source import SourceCreate, SourceResponse
 from app.services import ingestion_service, email_service
@@ -66,6 +67,10 @@ DEFAULT_SOURCES = [
 def _require_admin(user: User):
     if not user.is_admin:
         raise HTTPException(status_code=403, detail="Admin access required")
+
+
+def _pick_locale_text(locale: str, english: str, vietnamese: str) -> str:
+    return vietnamese if (locale or "en").lower().startswith("vi") else english
 
 
 @router.get("/sources", response_model=List[SourceResponse])
@@ -286,20 +291,18 @@ async def admin_stats(
     # ── Pro/paid user metrics ─────────────────────────────────────────────────
     pro_users = (
         await db.execute(
-            select(func.count(User.id)).where(
-                User.plan.in_(["pro", "enterprise"])
-            )
+            select(func.count(User.id)).where(User.plan.in_(["pro", "enterprise"]))
         )
     ).scalar() or 0
 
     free_users = (
-        await db.execute(
-            select(func.count(User.id)).where(User.plan == "free")
-        )
+        await db.execute(select(func.count(User.id)).where(User.plan == "free"))
     ).scalar() or 0
 
     # Free → Pro conversion rate
-    conversion_rate = round((pro_users / user_count * 100), 1) if user_count > 0 else 0.0
+    conversion_rate = (
+        round((pro_users / user_count * 100), 1) if user_count > 0 else 0.0
+    )
 
     # ── 7-day retention for new Pro subscribers ───────────────────────────────
     # Pro users created in last 30-37 days who also read in last 7 days
@@ -326,13 +329,13 @@ async def admin_stats(
         )
     )
     cohort_retained = (await db.execute(cohort_retained_q)).scalar() or 0
-    retention_7d = round((cohort_retained / cohort_pro * 100), 1) if cohort_pro > 0 else None
+    retention_7d = (
+        round((cohort_retained / cohort_pro * 100), 1) if cohort_pro > 0 else None
+    )
 
     # ── Vietnamese language usage ─────────────────────────────────────────────
     vi_users = (
-        await db.execute(
-            select(func.count(User.id)).where(User.locale == "vi")
-        )
+        await db.execute(select(func.count(User.id)).where(User.locale == "vi"))
     ).scalar() or 0
     vi_pct = round((vi_users / user_count * 100), 1) if user_count > 0 else 0.0
 
@@ -460,6 +463,128 @@ async def admin_update_user(
         "user_id": str(user.id),
         "plan": user.plan,
         "is_admin": user.is_admin,
+    }
+
+
+@router.post("/users/{user_id}/credits")
+async def admin_adjust_user_credits(
+    user_id: str,
+    body: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Adjust a user's credits with audit trail (admin only)."""
+    _require_admin(current_user)
+
+    result = await db.execute(select(User).where(User.id == UUID(user_id)))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    operation = str(body.get("operation") or "").strip().lower()
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Reason is required")
+
+    if operation not in {"add", "adjust", "set"}:
+        raise HTTPException(
+            status_code=400,
+            detail="operation must be one of: add, adjust, set",
+        )
+
+    before = int(user.credits_balance or 0)
+
+    if operation in {"add", "adjust"}:
+        raw_amount = body.get("amount")
+        if raw_amount is None:
+            raise HTTPException(status_code=400, detail="amount is required")
+        try:
+            amount = int(raw_amount)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="amount must be an integer")
+
+        if operation == "add" and amount <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="amount must be greater than 0 for add operation",
+            )
+        if operation == "adjust" and amount == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="amount must be non-zero for adjust operation",
+            )
+
+        delta = amount
+        after = before + delta
+    else:
+        raw_target = body.get("target_balance")
+        if raw_target is None:
+            raise HTTPException(status_code=400, detail="target_balance is required")
+        try:
+            target_balance = int(raw_target)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400,
+                detail="target_balance must be an integer",
+            )
+
+        if target_balance < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="target_balance must be greater than or equal to 0",
+            )
+
+        after = target_balance
+        delta = after - before
+
+    if after < 0:
+        raise HTTPException(
+            status_code=400, detail="Credits balance cannot be negative"
+        )
+
+    user.credits_balance = after
+
+    adjustment = CreditAdjustment(
+        user_id=user.id,
+        admin_user_id=current_user.id,
+        operation=operation,
+        amount_delta=delta,
+        balance_before=before,
+        balance_after=after,
+        reason=reason,
+    )
+    db.add(adjustment)
+
+    locale = (user.locale or "en").lower()
+    signed_delta = f"{delta:+d}"
+    notif_title = _pick_locale_text(
+        locale,
+        "Credits updated",
+        "Số credit đã được cập nhật",
+    )
+    notif_body = _pick_locale_text(
+        locale,
+        f"An admin adjusted your credits ({signed_delta}). New balance: {after}.",
+        f"Quản trị viên đã điều chỉnh credit của bạn ({signed_delta}). Số dư mới: {after}.",
+    )
+    db.add(
+        Notification(
+            user_id=user.id,
+            type=NotificationType.PLAN_UPDATE.value,
+            title=notif_title,
+            body=notif_body,
+        )
+    )
+
+    await db.flush()
+    return {
+        "status": "ok",
+        "user_id": str(user.id),
+        "operation": operation,
+        "balance_before": before,
+        "balance_after": after,
+        "delta": delta,
+        "reason": reason,
     }
 
 

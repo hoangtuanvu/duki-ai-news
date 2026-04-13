@@ -24,6 +24,7 @@ from app.api import (
 from app.database import init_db, AsyncSessionLocal
 from app.config import settings
 from sqlalchemy import select
+import app.models  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +179,10 @@ async def _seed_default_sources():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Create database tables on startup, seed sources, start auto-fetch."""
-    if settings.ENVIRONMENT.lower() == "production" and "localhost" in settings.FRONTEND_URL:
+    if (
+        settings.ENVIRONMENT.lower() == "production"
+        and "localhost" in settings.FRONTEND_URL
+    ):
         logger.warning(
             "FRONTEND_URL is set to %s in production; email verification links will point to localhost. "
             "Set FRONTEND_URL to your public web domain (for example: https://dukiai-news.com).",

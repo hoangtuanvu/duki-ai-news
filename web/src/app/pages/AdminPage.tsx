@@ -3,7 +3,7 @@ import {
   adminGetSources, adminAddSource, adminDeleteSource,
   adminTriggerIngest, adminSeedSources, adminGetStats, makeAdmin,
   adminGetUsers, adminUpdateUser, adminDeleteUser, adminSendNotification, adminSendAiDigest,
-  adminSendEmail, AdminEmailSendPayload,
+  adminSendEmail, adminAdjustUserCredits, AdminCreditOperation, AdminEmailSendPayload,
 } from '../../lib/api'
 import { useAuthStore } from '../../store/authStore'
 import { setStoredUser } from '../../lib/api'
@@ -77,6 +77,13 @@ export default function AdminPage() {
   const [userSearch, setUserSearch] = useState('')
   const [usersLoading, setUsersLoading] = useState(false)
   const [deletingUserIds, setDeletingUserIds] = useState<Set<string>>(new Set())
+  const [creditFormByUser, setCreditFormByUser] = useState<Record<string, {
+    operation: AdminCreditOperation
+    amount: string
+    targetBalance: string
+    reason: string
+  }>>({})
+  const [creditSubmittingIds, setCreditSubmittingIds] = useState<Set<string>>(new Set())
 
   // Notification state
   const [notifTitle, setNotifTitle] = useState('')
@@ -277,6 +284,108 @@ export default function AdminPage() {
       setDeletingUserIds((prev) => {
         const next = new Set(prev)
         next.delete(userId)
+        return next
+      })
+    }
+  }
+
+  const ensureCreditForm = (userId: string) => {
+    setCreditFormByUser((prev) => {
+      if (prev[userId]) return prev
+      return {
+        ...prev,
+        [userId]: {
+          operation: 'add',
+          amount: '',
+          targetBalance: '',
+          reason: '',
+        },
+      }
+    })
+  }
+
+  const updateCreditForm = (userId: string, patch: Partial<{ operation: AdminCreditOperation; amount: string; targetBalance: string; reason: string }>) => {
+    setCreditFormByUser((prev) => ({
+      ...prev,
+      [userId]: {
+        operation: prev[userId]?.operation || 'add',
+        amount: prev[userId]?.amount || '',
+        targetBalance: prev[userId]?.targetBalance || '',
+        reason: prev[userId]?.reason || '',
+        ...patch,
+      },
+    }))
+  }
+
+  const handleAdjustCredits = async (u: any) => {
+    const form = creditFormByUser[u.id] || {
+      operation: 'add' as AdminCreditOperation,
+      amount: '',
+      targetBalance: '',
+      reason: '',
+    }
+    const reason = form.reason.trim()
+    if (!reason) {
+      setError(t('admin.credits.reasonRequired'))
+      return
+    }
+
+    const payload: {
+      operation: AdminCreditOperation
+      amount?: number
+      target_balance?: number
+      reason: string
+    } = {
+      operation: form.operation,
+      reason,
+    }
+
+    if (form.operation === 'set') {
+      const target = Number(form.targetBalance)
+      if (!Number.isInteger(target) || target < 0) {
+        setError(t('admin.credits.invalidTarget'))
+        return
+      }
+      payload.target_balance = target
+    } else {
+      const amount = Number(form.amount)
+      if (!Number.isInteger(amount)) {
+        setError(t('admin.credits.invalidAmount'))
+        return
+      }
+      if (form.operation === 'add' && amount <= 0) {
+        setError(t('admin.credits.addPositive'))
+        return
+      }
+      if (form.operation === 'adjust' && amount === 0) {
+        setError(t('admin.credits.adjustNonZero'))
+        return
+      }
+      payload.amount = amount
+    }
+
+    setCreditSubmittingIds((prev) => new Set(prev).add(u.id))
+    try {
+      const res = await adminAdjustUserCredits(u.id, payload)
+      setAdminUsers((prev) => prev.map((x) => (
+        x.id === u.id ? { ...x, credits_balance: res.balance_after } : x
+      )))
+      setCreditFormByUser((prev) => ({
+        ...prev,
+        [u.id]: {
+          operation: form.operation,
+          amount: '',
+          targetBalance: '',
+          reason: '',
+        },
+      }))
+      setError('')
+    } catch (err: any) {
+      setError(err.message || t('admin.credits.applyFailed'))
+    } finally {
+      setCreditSubmittingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(u.id)
         return next
       })
     }
@@ -668,7 +777,7 @@ export default function AdminPage() {
               </div>
               <div className="divide-y divide-[var(--color-border)]">
                 {adminUsers.map((u) => (
-                  <div key={u.id} className="px-5 py-3 flex items-center gap-3">
+                  <div key={u.id} className="px-5 py-3 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm text-[var(--color-text-primary)]">{u.name || t('admin.noName')}</span>
@@ -685,12 +794,61 @@ export default function AdminPage() {
                       <div className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5">
                         AI: {u.ai_usage_count || 0} · Q&A: {u.qa_usage_count || 0} · {t('admin.joined', { date: new Date(u.created_at).toLocaleDateString() })}
                       </div>
+                      <div className="!text-[11px] text-[var(--color-text-tertiary)] mt-1">
+                        {t('admin.credits.currentBalance', { count: u.credits_balance || 0 })}
+                      </div>
+
+                      <div className="mt-2 grid grid-cols-1 sm:grid-cols-[120px_110px_1fr_auto] gap-2 items-center" onFocus={() => ensureCreditForm(u.id)}>
+                        <select
+                          value={creditFormByUser[u.id]?.operation || 'add'}
+                          onChange={(e) => updateCreditForm(u.id, { operation: e.target.value as AdminCreditOperation })}
+                          className="!text-xs px-2 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                        >
+                          <option value="add">{t('admin.credits.operation.add')}</option>
+                          <option value="adjust">{t('admin.credits.operation.adjust')}</option>
+                          <option value="set">{t('admin.credits.operation.set')}</option>
+                        </select>
+
+                        {(creditFormByUser[u.id]?.operation || 'add') === 'set' ? (
+                          <input
+                            type="number"
+                            value={creditFormByUser[u.id]?.targetBalance || ''}
+                            onChange={(e) => updateCreditForm(u.id, { targetBalance: e.target.value })}
+                            placeholder={t('admin.credits.targetPlaceholder')}
+                            className="!text-xs px-2 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                          />
+                        ) : (
+                          <input
+                            type="number"
+                            value={creditFormByUser[u.id]?.amount || ''}
+                            onChange={(e) => updateCreditForm(u.id, { amount: e.target.value })}
+                            placeholder={t('admin.credits.amountPlaceholder')}
+                            className="!text-xs px-2 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                          />
+                        )}
+
+                        <input
+                          type="text"
+                          value={creditFormByUser[u.id]?.reason || ''}
+                          onChange={(e) => updateCreditForm(u.id, { reason: e.target.value })}
+                          placeholder={t('admin.credits.reasonPlaceholder')}
+                          className="!text-xs px-2 py-1.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                        />
+
+                        <button
+                          onClick={() => handleAdjustCredits(u)}
+                          disabled={creditSubmittingIds.has(u.id)}
+                          className="inline-flex items-center justify-center px-3 py-1.5 !text-xs font-medium rounded-lg bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40"
+                        >
+                          {creditSubmittingIds.has(u.id) ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : t('admin.credits.apply')}
+                        </button>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <select
                         value={u.plan || 'free'}
                         onChange={(e) => handleUserPlanChange(u.id, e.target.value)}
-                        className="text-xs px-2 py-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
+                        className="!text-xs px-2 py-1 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)]"
                       >
                         <option value="free">Free</option>
                         <option value="pro">Plus</option>
