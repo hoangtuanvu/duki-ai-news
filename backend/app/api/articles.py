@@ -19,12 +19,26 @@ from app.models.user_preference import UserPreference
 from app.models.subscription import UserSourceSubscription
 from app.models.reading_streak import ReadingStreak
 from app.services import seen_service
-from app.schemas.article import ArticleResponse, UnseenResponse, MarkSeenRequest
+from app.schemas.article import (
+    ArticleResponse,
+    UnseenResponse,
+    MarkSeenRequest,
+    DigestPreviewCard,
+    DigestPreviewResponse,
+)
 from app.config import settings
 import logging
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+_RANKING_BLEND_WEIGHTS = {
+    "trust": 0.25,
+    "recency": 0.20,
+    "topic_match": 0.35,
+    "behavior": 0.20,
+}
 
 
 def _is_summary_cache_current(summary: Summary) -> bool:
@@ -476,11 +490,19 @@ async def get_unseen_articles(
             )
         )
 
+    ranking_meta = None
+    if sort_by == "relevance":
+        ranking_meta = {
+            "weights": _RANKING_BLEND_WEIGHTS,
+            "mode": "embedding" if use_relevance else "topic_priority",
+        }
+
     return UnseenResponse(
         articles=articles,
         total_unseen=total_unseen,
         has_more=(offset + limit) < total_unseen,
         next_offset=offset + len(articles),
+        ranking_meta=ranking_meta,
     )
 
 
@@ -562,6 +584,106 @@ async def get_unseen_topic_counts(
         ],
         "all_topics": ALL_TOPICS,
     }
+
+
+@router.get("/digest-preview", response_model=DigestPreviewResponse)
+async def get_digest_preview(
+    interest: Optional[str] = Query(None, max_length=100),
+    purpose: str = Query(
+        "daily_work",
+        pattern="^(daily_work|investing|research|learning|startup_ideas)$",
+    ),
+    limit: int = Query(5, ge=1, le=5),
+    request: Request = None,
+    current_user: Optional[User] = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return a short curated digest preview for activation flows.
+
+    Works for both authenticated and guest sessions. Guests are rate-limited
+    using the same lightweight guard used by summary generation.
+    """
+    if current_user is None:
+        await check_guest_limit("summary", request)
+
+    normalized_interest = (interest or "").strip()
+    use_interest_filter = len(normalized_interest) > 0
+
+    base_query = (
+        select(Article, Source.name)
+        .join(Source, Article.source_id == Source.id)
+        .where(
+            Article.is_deleted == False,
+            or_(
+                Article.status.is_(None),
+                Article.status != ArticleStatus.REMOVED,
+            ),
+            Source.user_id == None,
+            Source.is_active == True,
+        )
+    )
+
+    def _with_interest_filter(query):
+        if not use_interest_filter:
+            return query
+        return query.where(
+            Article.topics.op("@>")(cast(literal(f'["{normalized_interest}"]'), JSONB))
+        )
+
+    def _ordered(query):
+        return query.order_by(
+            desc(Article.trust_score),
+            desc(_date_sort_key()),
+            desc(Article.id),
+        ).limit(limit)
+
+    result = await db.execute(_ordered(_with_interest_filter(base_query)))
+    rows = result.all()
+
+    if use_interest_filter and not rows:
+        fallback_result = await db.execute(_ordered(base_query))
+        rows = fallback_result.all()
+
+    article_ids = [article.id for article, _ in rows]
+    summary_by_article: dict[UUID, str] = {}
+    if article_ids:
+        summary_result = await db.execute(
+            select(Summary.article_id, Summary.text)
+            .where(
+                Summary.article_id.in_(article_ids),
+                Summary.angle == SummaryAngle.SUMMARY,
+            )
+            .order_by(desc(Summary.created_at))
+        )
+        for art_id, text in summary_result.all():
+            if art_id not in summary_by_article and text:
+                summary_by_article[art_id] = text
+
+    cards: list[DigestPreviewCard] = []
+    for article, source_name in rows:
+        summary_text = summary_by_article.get(article.id)
+        if not summary_text and article.metadata_:
+            summary_text = article.metadata_.get("extractive_summary")
+        if not summary_text:
+            summary_text = "No summary available yet."
+        cards.append(
+            DigestPreviewCard(
+                id=str(article.id),
+                title=article.title or "Untitled",
+                source_name=source_name,
+                summary=summary_text,
+                trust_score=article.trust_score,
+                url=article.url,
+                published_at=article.published_at,
+                topics=article.topics or [],
+            )
+        )
+
+    return DigestPreviewResponse(
+        cards=cards,
+        interest=normalized_interest or None,
+        purpose=purpose,
+    )
 
 
 @router.get("/{article_id}")
@@ -1133,6 +1255,7 @@ async def get_article_summary_stream(
 
             # Save to cache + increment usage after success
             from app.database import AsyncSessionLocal
+
             usage_info = None
             persist_error = None
             try:

@@ -15,6 +15,7 @@ from tests.conftest import _make_user, _make_user_pref, _make_article
 # Test: Breaking news alert respects user interests
 # ---------------------------------------------------------------------------
 
+
 class TestBreakingNewsInterestFilter:
     """create_breaking_news_alert should only notify users whose interests match."""
 
@@ -142,7 +143,9 @@ class TestBreakingNewsInterestFilter:
         db = self._make_db(user_id, "user@example.com", "User", pref)
 
         # Patch the leaf send function in email_service to prevent actual sending
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await create_breaking_news_alert(article, "TestSource", db)
             # Email transport should have been triggered once
             mock_send.assert_called_once()
@@ -216,6 +219,7 @@ class TestBreakingNewsInterestFilter:
 # Test: Email template functions produce valid HTML
 # ---------------------------------------------------------------------------
 
+
 class TestEmailTemplates:
     """Email template functions should produce non-empty HTML strings."""
 
@@ -227,7 +231,9 @@ class TestEmailTemplates:
             _base_template,
         )
 
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_breaking_news_alert_email(
                 email="test@example.com",
                 name="Alice",
@@ -250,10 +256,22 @@ class TestEmailTemplates:
         from app.services.email_service import send_news_digest_email
 
         articles = [
-            {"title": "AI chip war heats up", "source_name": "TechCrunch", "id": "1", "trust_score": 0.9},
-            {"title": "Fed holds rates steady", "source_name": "Reuters", "id": "2", "trust_score": 0.85},
+            {
+                "title": "AI chip war heats up",
+                "source_name": "TechCrunch",
+                "id": "1",
+                "trust_score": 0.9,
+            },
+            {
+                "title": "Fed holds rates steady",
+                "source_name": "Reuters",
+                "id": "2",
+                "trust_score": 0.85,
+            },
         ]
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_news_digest_email("test@example.com", "Bob", articles)
             mock_send.assert_called_once()
             html = mock_send.call_args[0][2]
@@ -266,7 +284,9 @@ class TestEmailTemplates:
         """send_streak_milestone_email should include streak count and milestone badge."""
         from app.services.email_service import send_streak_milestone_email
 
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_streak_milestone_email("test@example.com", "Carol", 30, 150)
             mock_send.assert_called_once()
             html = mock_send.call_args[0][2]
@@ -279,7 +299,9 @@ class TestEmailTemplates:
         """send_weekly_reading_report_email should include articles read and topics."""
         from app.services.email_service import send_weekly_reading_report_email
 
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_weekly_reading_report_email(
                 email="test@example.com",
                 name="Dave",
@@ -302,7 +324,9 @@ class TestEmailTemplates:
         """Weekly report with zero streak/unseen articles should omit those sections."""
         from app.services.email_service import send_weekly_reading_report_email
 
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_weekly_reading_report_email(
                 email="test@example.com",
                 name=None,
@@ -323,8 +347,17 @@ class TestEmailTemplates:
         """Digest with 1 article should use singular 'article'."""
         from app.services.email_service import send_news_digest_email
 
-        articles = [{"title": "Single story", "source_name": "BBC", "id": "x", "trust_score": 0.7}]
-        with patch("app.services.email_service.send_email", new_callable=AsyncMock) as mock_send:
+        articles = [
+            {
+                "title": "Single story",
+                "source_name": "BBC",
+                "id": "x",
+                "trust_score": 0.7,
+            }
+        ]
+        with patch(
+            "app.services.email_service.send_email", new_callable=AsyncMock
+        ) as mock_send:
             await send_news_digest_email("a@b.com", None, articles)
             html = mock_send.call_args[0][2]
             assert "1 unseen article" in html
@@ -333,12 +366,14 @@ class TestEmailTemplates:
     def test_streak_milestones_map_is_complete(self):
         """All expected milestone values should be in the STREAK_MILESTONES dict."""
         from app.services.email_service import _STREAK_MILESTONES
+
         expected = {7, 14, 30, 50, 100}
         assert expected.issubset(set(_STREAK_MILESTONES.keys()))
 
     def test_breaking_news_email_xss_safe(self):
         """HTML-escaping should prevent XSS in user-controlled fields."""
         from app.services.email_service import escape
+
         malicious = '<script>alert("xss")</script>'
         escaped = escape(malicious)
         assert "<script>" not in escaped
@@ -349,12 +384,14 @@ class TestEmailTemplates:
 # Test: Email preference fields in UserPreference model
 # ---------------------------------------------------------------------------
 
+
 class TestEmailPreferenceFields:
     """UserPreference model should have all email notification columns."""
 
     def test_all_email_pref_fields_exist(self):
         """UserPreference model has all required email notification columns."""
         from app.models.user_preference import UserPreference
+
         expected_columns = {
             "email_digest_enabled",
             "email_digest_hour",
@@ -369,6 +406,7 @@ class TestEmailPreferenceFields:
     def test_email_digest_defaults(self):
         """email_digest_enabled defaults to True, email_digest_hour defaults to 7."""
         from app.models.user_preference import UserPreference
+
         cols = {c.key: c for c in UserPreference.__table__.columns}
         assert cols["email_digest_enabled"].default.arg is True
         assert cols["email_digest_hour"].default.arg == 7
@@ -376,18 +414,21 @@ class TestEmailPreferenceFields:
     def test_breaking_news_default_off(self):
         """email_breaking_news_enabled defaults to False (opt-in)."""
         from app.models.user_preference import UserPreference
+
         cols = {c.key: c for c in UserPreference.__table__.columns}
         assert cols["email_breaking_news_enabled"].default.arg is False
 
     def test_streak_alerts_default_on(self):
         """email_streak_alerts_enabled defaults to True."""
         from app.models.user_preference import UserPreference
+
         cols = {c.key: c for c in UserPreference.__table__.columns}
         assert cols["email_streak_alerts_enabled"].default.arg is True
 
     def test_weekly_report_default_off(self):
         """email_weekly_report_enabled defaults to False (opt-in)."""
         from app.models.user_preference import UserPreference
+
         cols = {c.key: c for c in UserPreference.__table__.columns}
         assert cols["email_weekly_report_enabled"].default.arg is False
 
@@ -396,35 +437,47 @@ class TestEmailPreferenceFields:
 # Test: Celery beat schedule includes all email tasks
 # ---------------------------------------------------------------------------
 
+
 class TestCeleryBeatSchedule:
     """Celery beat schedule should include all email notification tasks."""
 
     def test_daily_digest_scheduled(self):
         from app.workers.ingestion_worker import celery_app
+
         assert "send-daily-digest" in celery_app.conf.beat_schedule
 
     def test_streak_milestone_scheduled(self):
         from app.workers.ingestion_worker import celery_app
+
         assert "check-streak-milestones" in celery_app.conf.beat_schedule
 
     def test_weekly_report_scheduled(self):
         from app.workers.ingestion_worker import celery_app
+
         assert "send-weekly-report" in celery_app.conf.beat_schedule
+
+    def test_weekly_intelligence_digest_scheduled(self):
+        from app.workers.ingestion_worker import celery_app
+
+        assert "send-weekly-intelligence-digest" in celery_app.conf.beat_schedule
 
     def test_reengagement_scheduled(self):
         from app.workers.ingestion_worker import celery_app
+
         assert "send-reengagement-emails" in celery_app.conf.beat_schedule
 
     def test_digest_task_runs_hourly(self):
         """Daily digest task uses crontab(minute=0) — runs every hour."""
         from app.workers.ingestion_worker import celery_app
         import celery.schedules
+
         sched = celery_app.conf.beat_schedule["send-daily-digest"]["schedule"]
         assert isinstance(sched, celery.schedules.crontab)
 
     def test_weekly_report_runs_on_sunday(self):
         """Weekly report task should run on Sunday (day_of_week=0)."""
         from app.workers.ingestion_worker import celery_app
+
         sched = celery_app.conf.beat_schedule["send-weekly-report"]["schedule"]
         # crontab.day_of_week is stored as a crontab_parser result
         assert "0" in str(sched.day_of_week)
@@ -434,13 +487,16 @@ class TestCeleryBeatSchedule:
 # Test: Streak milestone deduplification
 # ---------------------------------------------------------------------------
 
+
 class TestStreakMilestoneDedup:
     """create_streak_milestone_notification avoids double-sending."""
 
     @pytest.mark.asyncio
     async def test_valid_milestone_returns_true(self):
         """A valid milestone with no existing notification returns True."""
-        from app.services.notification_service import create_streak_milestone_notification
+        from app.services.notification_service import (
+            create_streak_milestone_notification,
+        )
 
         uid = uuid.uuid4()
         db = AsyncMock()
@@ -457,7 +513,9 @@ class TestStreakMilestoneDedup:
     @pytest.mark.asyncio
     async def test_duplicate_milestone_returns_false(self):
         """If a notification already exists for this milestone, return False."""
-        from app.services.notification_service import create_streak_milestone_notification
+        from app.services.notification_service import (
+            create_streak_milestone_notification,
+        )
 
         uid = uuid.uuid4()
         db = AsyncMock()
@@ -473,7 +531,9 @@ class TestStreakMilestoneDedup:
     @pytest.mark.asyncio
     async def test_non_milestone_day_returns_false(self):
         """Days not in milestone set return False without touching DB."""
-        from app.services.notification_service import create_streak_milestone_notification
+        from app.services.notification_service import (
+            create_streak_milestone_notification,
+        )
 
         uid = uuid.uuid4()
         db = AsyncMock()
@@ -487,6 +547,7 @@ class TestStreakMilestoneDedup:
 # Test: Suggest questions are content-aware
 # ---------------------------------------------------------------------------
 
+
 class TestSuggestQuestions:
     """suggest_questions endpoint should return context-aware questions."""
 
@@ -496,7 +557,9 @@ class TestSuggestQuestions:
         article.title = "Apple announces new AI chip for iPhones"
         article.topics = ["AI", "Hardware"]
         article.plaintext = "Apple announced a new AI chip that will power..."
-        article.metadata_ = {"extractive_summary": "Apple launched a new chip for AI tasks."}
+        article.metadata_ = {
+            "extractive_summary": "Apple launched a new chip for AI tasks."
+        }
 
         title = article.title or ""
         topics = article.topics or []
@@ -506,11 +569,18 @@ class TestSuggestQuestions:
         if title:
             suggestions.append(f'What are the key takeaways from "{title[:60]}"?')
         if topics:
-            topic_str = topics[0] if len(topics) == 1 else f"{topics[0]} and {topics[1]}"
-            suggestions.append(f"How does this relate to recent developments in {topic_str}?")
+            topic_str = (
+                topics[0] if len(topics) == 1 else f"{topics[0]} and {topics[1]}"
+            )
+            suggestions.append(
+                f"How does this relate to recent developments in {topic_str}?"
+            )
         suggestions.append("Who are the main stakeholders and how are they affected?")
 
-        if any(kw in (title + " " + snippet).lower() for kw in ["announce", "launch", "release", "introduce", "unveil"]):
+        if any(
+            kw in (title + " " + snippet).lower()
+            for kw in ["announce", "launch", "release", "introduce", "unveil"]
+        ):
             suggestions.append("What problem does this solve and who benefits?")
 
         assert len(suggestions) == 4
@@ -523,12 +593,17 @@ class TestSuggestQuestions:
         article = _make_article()
         article.title = "EU passes landmark AI regulation bill"
         article.topics = ["AI", "Policy"]
-        article.metadata_ = {"extractive_summary": "The EU regulation imposes new rules on AI companies."}
+        article.metadata_ = {
+            "extractive_summary": "The EU regulation imposes new rules on AI companies."
+        }
 
         title = article.title
         snippet = article.metadata_["extractive_summary"]
 
-        has_regulation = any(kw in (title + " " + snippet).lower() for kw in ["regulation", "law", "policy", "government", "ban"])
+        has_regulation = any(
+            kw in (title + " " + snippet).lower()
+            for kw in ["regulation", "law", "policy", "government", "ban"]
+        )
         assert has_regulation
 
     def test_no_topics_still_returns_questions(self):
@@ -540,7 +615,9 @@ class TestSuggestQuestions:
 
         suggestions = []
         if article.title:
-            suggestions.append(f'What are the key takeaways from "{article.title[:60]}"?')
+            suggestions.append(
+                f'What are the key takeaways from "{article.title[:60]}"?'
+            )
         suggestions.append("Who are the main stakeholders and how are they affected?")
         suggestions.append("What are the counterarguments to this?")
         suggestions.append("What could happen next?")
@@ -551,6 +628,7 @@ class TestSuggestQuestions:
 # ---------------------------------------------------------------------------
 # Test: Notification delete API
 # ---------------------------------------------------------------------------
+
 
 class TestNotificationDelete:
     """The notification delete endpoints should exist and handle properly."""
@@ -581,6 +659,7 @@ class TestNotificationDelete:
 # Test: Daily digest links + locale filtering
 # ---------------------------------------------------------------------------
 
+
 class TestDailyDigestNotification:
     """Daily digest should include direct article links and locale-aware selection."""
 
@@ -608,8 +687,20 @@ class TestDailyDigestNotification:
 
         query_result = MagicMock()
         query_result.all.return_value = [
-            (vi_article_id, "Amazon duoc cho la dang phat trien smartphone moi", 0.91, "Dantri News", {"language": "vi"}),
-            (en_article_id, "Are AI tokens the new signing bonus?", 0.89, "TechCrunch", {"language": "en"}),
+            (
+                vi_article_id,
+                "Amazon duoc cho la dang phat trien smartphone moi",
+                0.91,
+                "Dantri News",
+                {"language": "vi"},
+            ),
+            (
+                en_article_id,
+                "Are AI tokens the new signing bonus?",
+                0.89,
+                "TechCrunch",
+                {"language": "en"},
+            ),
         ]
 
         db = AsyncMock()
@@ -660,7 +751,13 @@ class TestDailyDigestNotification:
 
         query_result = MagicMock()
         query_result.all.return_value = [
-            (article_id, "OpenAI cuts enterprise API pricing by 40%", 0.94, "Reuters", {"language": "en"}),
+            (
+                article_id,
+                "OpenAI cuts enterprise API pricing by 40%",
+                0.94,
+                "Reuters",
+                {"language": "en"},
+            ),
         ]
 
         db = AsyncMock()

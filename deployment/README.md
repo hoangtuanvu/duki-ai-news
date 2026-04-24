@@ -120,6 +120,9 @@ nano .env
 | `FRONTEND_ORIGINS`    | `https://dukiai-news.com,https://app.dukiai-news.com` |
 | `FRONTEND_URL`        | `https://dukiai-news.com` (used in verification emails) |
 | `SMTP_PASSWORD`       | Gmail App Password (if using SMTP fallback)            |
+| `RETENTION_WEEKLY_DIGEST_HOUR` | Hour (0–23 UTC) to fire the weekly intelligence digest Celery task (default `11`) |
+| `PREFERENCE_GRAPH_ENABLED` | `true` / `false` — enables preference-graph ranking signals from `010_add_preference_graph_v1.sql` |
+| `ANALYTICS_WRITE_KEY` | Segment / PostHog write key for funnel event tracking (optional — leave blank to disable) |
 
 > **Tip**: After editing, verify no `REPLACE_WITH_` placeholders remain:
 > ```bash
@@ -203,10 +206,12 @@ This rebuilds the API image, restarts services, and reloads Nginx — zero-downt
 
 ## 8. Schema migrations
 
-This project does **not** use Alembic. Schema changes are applied automatically
-on every API startup via `init_db()` in `backend/app/database.py` using
-`ALTER TABLE … ADD COLUMN IF NOT EXISTS` statements — these are idempotent and
-safe to run against a live database.
+This project does **not** use Alembic. Production schema updates are applied via
+versioned SQL files in `backend/migrations/` by `deployment/deploy.sh`.
+
+`init_db()` in `backend/app/database.py` still contains legacy compatibility
+`ALTER TABLE … ADD COLUMN IF NOT EXISTS` steps, but new changes should ship as
+explicit SQL migration files.
 
 **Changelog**
 | Date | Change |
@@ -214,6 +219,9 @@ safe to run against a live database.
 | 2026-03-13 | `user_preferences.preferred_summary_language VARCHAR DEFAULT 'en'` — persists the user's chosen AI-summary language |
 | 2026-03-27 | `summaries.prompt_template VARCHAR(128)` auto-added if missing; summary cache invalidation now controlled by `SUMMARY_CACHE_VERSION` |
 | 2026-04-13 | `credit_adjustments` table added for admin credit-operation audit history (user/admin IDs, operation, balance before/after, reason, timestamp) |
+| 2026-04-24 | `010_add_preference_graph_v1.sql` adds `objective`, `preferred_depth`, `trust_sensitivity`, `reading_time_budget`, `preferred_topics_v2` to `user_preferences` |
+| 2026-04-24 | `011_add_retention_rule_tables.sql` adds `user_watchlists` and `retention_delivery_log` for weekly retention-loop delivery audits |
+| 2026-04-24 | `012_add_relevance_event_log.sql` adds `user_relevance_events` for ranking-behavior signal logging and relevance blending |
 
 To apply manually on a running production instance (e.g. `--init` was already run):
 ```bash
@@ -227,6 +235,53 @@ docker compose -f docker-compose.prod.yml exec postgres \
 ```
 These schema updates are also applied automatically on the next `./deploy.sh`
 restart because `init_db()` runs on every API boot.
+
+To apply the new preference graph migration manually on a running production instance:
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres \
+    psql -U dukinews -d dukinews < /app/backend/migrations/010_add_preference_graph_v1.sql
+```
+
+To apply the retention rule tables migration (011) manually:
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres \
+    psql -U dukinews -d dukinews < /app/backend/migrations/011_add_retention_rule_tables.sql
+```
+
+To apply the relevance event log migration (012) manually:
+```bash
+docker compose -f docker-compose.prod.yml exec -T postgres \
+    psql -U dukinews -d dukinews < /app/backend/migrations/012_add_relevance_event_log.sql
+```
+
+> All three migrations are idempotent (`CREATE TABLE IF NOT EXISTS`) — safe to re-run.
+
+---
+
+## Post-deploy smoke checklist
+
+After every deploy, verify the following manually or in CI:
+
+```bash
+# 1. API health
+curl -sf https://$DOMAIN/health | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['status']=='healthy', d"
+
+# 2. Guest digest preview (preference graph + ranking pipeline)
+curl -sf "https://$DOMAIN/api/v1/public/digest-preview?interest=AI&purpose=work&limit=3" \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); assert len(d.get('cards',[]))>0, 'no cards'"
+
+# 3. Celery beat schedule (weekly digest task registered)
+docker compose -f docker-compose.prod.yml exec celery-worker \
+    celery -A app.workers.ingestion_worker inspect registered \
+    | grep send_weekly_intelligence_digest
+
+# 4. Migration verification
+docker compose -f docker-compose.prod.yml exec -T postgres \
+    psql -U dukinews -d dukinews -c "\dt user_watchlists user_relevance_events" 2>&1 \
+    | grep -E "user_watchlists|user_relevance_events"
+```
+
+Expected: all four commands succeed without errors.
 
 ---
 

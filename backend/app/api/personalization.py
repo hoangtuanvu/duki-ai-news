@@ -18,12 +18,68 @@ from app.schemas.personalization import (
     UserPreferenceUpdate,
     DwellTimeReport,
     PersonalizationFeedbackRequest,
+    OnboardingIntentRequest,
+    OnboardingIntentResponse,
     SuggestedSourceItem,
     SuggestedSourcesResponse,
 )
 from app.services.ai_service import _chat_json
 
 router = APIRouter()
+
+
+_PURPOSE_CODE: dict[str, int] = {
+    "daily_work": 1,
+    "investing": 2,
+    "research": 3,
+    "learning": 2,
+    "startup_ideas": 3,
+}
+
+
+def _encode_time_budget(minutes: int) -> int:
+    # Compact 1..3 bucket so we can persist in topic_priorities (int-only map)
+    # without introducing a DB migration in Task 3.
+    if minutes <= 7:
+        return 1
+    if minutes <= 15:
+        return 2
+    return 3
+
+
+@router.post("/onboarding-intent", response_model=OnboardingIntentResponse)
+async def save_onboarding_intent(
+    body: OnboardingIntentRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Persist interest-first onboarding selections for activation flow v1.
+
+    Task 3 stores purpose/time-budget as compact codes in topic_priorities so
+    we can ship the API contract without an immediate DB migration.
+    """
+    pref = await personalization_service.get_or_create_preferences(current_user.id, db)
+
+    if body.interests:
+        pref.preferred_topics = list(dict.fromkeys(body.interests))[:20]
+
+    topic_priorities = dict(pref.topic_priorities or {})
+    topic_priorities["__onboarding_purpose_code"] = _PURPOSE_CODE.get(body.purpose, 1)
+    topic_priorities["__onboarding_time_budget_bucket"] = _encode_time_budget(
+        body.time_budget_minutes
+    )
+    pref.topic_priorities = personalization_service.normalize_topic_priorities(
+        topic_priorities
+    )
+
+    await db.commit()
+
+    return OnboardingIntentResponse(
+        saved=True,
+        interests=pref.preferred_topics or [],
+        purpose=body.purpose,
+        time_budget_minutes=body.time_budget_minutes,
+    )
 
 
 @router.get("/preferences", response_model=UserPreferenceResponse)
@@ -465,8 +521,7 @@ async def analyze_interest_profile(
     # Top 8 topics for the radar chart, expressed as percentages
     top8 = topic_counter.most_common(8)
     topic_distribution = [
-        {"topic": t, "pct": round(w / total_weight * 100, 1)}
-        for t, w in top8
+        {"topic": t, "pct": round(w / total_weight * 100, 1)} for t, w in top8
     ]
 
     # --- 3. Load preferences to compute suggestion delta -----------------
@@ -476,27 +531,29 @@ async def analyze_interest_profile(
 
     # Topics to ADD: read ≥3 times but not followed
     suggest_add = [
-        t for t, w in topic_counter.most_common(15)
+        t
+        for t, w in topic_counter.most_common(15)
         if t not in already_following and t not in blocked and w >= 3
     ][:5]
 
     # Topics to REVIEW: followed but barely read (<2 weight in 90 days)
-    suggest_remove = [
-        t for t in already_following
-        if topic_counter.get(t, 0) < 2
-    ][:3]
+    suggest_remove = [t for t in already_following if topic_counter.get(t, 0) < 2][:3]
 
     # --- 4. AI-generated insight paragraph -------------------------------
     # Build a compact context string so GPT can write a short insight
-    top_str = ", ".join(f"{t} ({d['pct']}%)" for t, d in zip(
-        [x["topic"] for x in topic_distribution],
-        topic_distribution,
-    ))
+    top_str = ", ".join(
+        f"{t} ({d['pct']}%)"
+        for t, d in zip(
+            [x["topic"] for x in topic_distribution],
+            topic_distribution,
+        )
+    )
     add_str = ", ".join(suggest_add) if suggest_add else "none"
     remove_str = ", ".join(suggest_remove) if suggest_remove else "none"
 
     lang_instruction = (
-        "Write the insight in Vietnamese." if lang == "vi"
+        "Write the insight in Vietnamese."
+        if lang == "vi"
         else "Write the insight in English."
     )
     system_prompt = (
@@ -505,7 +562,7 @@ async def analyze_interest_profile(
         "describing their reading personality and how to improve their feed. "
         "Be specific, positive, and actionable. "
         f"{lang_instruction} "
-        "Reply with JSON: {\"insight\": \"...\"}."
+        'Reply with JSON: {"insight": "..."}.'
     )
     user_prompt = (
         f"Topic distribution: {top_str}. "
@@ -513,7 +570,9 @@ async def analyze_interest_profile(
         f"Followed topics barely read recently: {remove_str}."
     )
 
-    ai_result = await _chat_json(system_prompt, user_prompt, temperature=0.6, max_tokens=120)
+    ai_result = await _chat_json(
+        system_prompt, user_prompt, temperature=0.6, max_tokens=120
+    )
     insight = (ai_result or {}).get("insight", "")
 
     return {

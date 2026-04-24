@@ -33,6 +33,7 @@ class UnseenResponse(BaseModel):
     total_unseen: int
     has_more: bool
     next_offset: int  # offset callers should use for the next page
+    ranking_meta: Optional[dict] = None
 
 
 class MarkSeenRequest(BaseModel):
@@ -44,3 +45,20 @@ class ArticleSearchResponse(BaseModel):
     query: str
     results: list[ArticleResponse]
     total: int
+
+
+class DigestPreviewCard(BaseModel):
+    id: str
+    title: str
+    source_name: Optional[str] = None
+    summary: str
+    trust_score: Optional[float] = None
+    url: str
+    published_at: Optional[datetime] = None
+    topics: list[str] = []
+
+
+class DigestPreviewResponse(BaseModel):
+    cards: list[DigestPreviewCard]
+    interest: Optional[str] = None
+    purpose: str

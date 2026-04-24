@@ -6,8 +6,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
+from collections import Counter
 
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -551,6 +552,173 @@ async def run_scheduled_notifications(db: AsyncSession):
 
 
 _STREAK_MILESTONE_DAYS = {3, 7, 14, 30, 50, 100, 365}
+
+
+def _start_of_utc_week(now: datetime) -> datetime:
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight - timedelta(days=midnight.weekday())
+
+
+async def _weekly_digest_already_sent(
+    user_id: UUID, week_start: datetime, db: AsyncSession
+) -> bool:
+    result = await db.execute(
+        sa_text(
+            """
+            SELECT id
+            FROM retention_delivery_log
+            WHERE user_id = :user_id
+              AND delivery_type = 'weekly_digest'
+              AND delivered_at >= :week_start
+            LIMIT 1
+            """
+        ),
+        {"user_id": str(user_id), "week_start": week_start},
+    )
+    return result.first() is not None
+
+
+async def _record_retention_delivery(
+    *,
+    user_id: UUID,
+    delivery_type: str,
+    payload: dict[str, Any],
+    db: AsyncSession,
+) -> None:
+    await db.execute(
+        sa_text(
+            """
+            INSERT INTO retention_delivery_log (user_id, delivery_type, payload)
+            VALUES (:user_id, :delivery_type, CAST(:payload AS JSONB))
+            """
+        ),
+        {
+            "user_id": str(user_id),
+            "delivery_type": delivery_type,
+            "payload": json.dumps(payload, ensure_ascii=False),
+        },
+    )
+
+
+async def _build_weekly_digest_payload(
+    user_id: UUID, locale: str, db: AsyncSession
+) -> dict[str, Any] | None:
+    now_utc = datetime.now(timezone.utc)
+    week_ago = now_utc - timedelta(days=7)
+
+    seen_week_result = await db.execute(
+        select(UserArticleSeen.article_id).where(
+            UserArticleSeen.user_id == user_id,
+            UserArticleSeen.seen_at >= week_ago,
+        )
+    )
+    seen_week_ids = [row[0] for row in seen_week_result.all()]
+    if not seen_week_ids:
+        return None
+
+    topics_result = await db.execute(
+        select(Article.topics).where(Article.id.in_(seen_week_ids))
+    )
+    topic_counter: Counter[str] = Counter()
+    for (topics,) in topics_result.all():
+        for topic in topics or []:
+            topic_counter[topic] += 1
+
+    top_topics = [topic for topic, _count in topic_counter.most_common(3)]
+
+    seen_all_result = await db.execute(
+        select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user_id)
+    )
+    seen_all_ids = {row[0] for row in seen_all_result.all()}
+
+    unseen_query = select(func.count(Article.id)).where(
+        Article.is_deleted.is_(False),
+        Article.status == ArticleStatus.READY,
+    )
+    if seen_all_ids:
+        unseen_query = unseen_query.where(Article.id.notin_(seen_all_ids))
+    unseen_count = (await db.execute(unseen_query)).scalar_one() or 0
+
+    articles_read = len(seen_week_ids)
+    if articles_read == 0 and unseen_count == 0:
+        return None
+
+    topics_line = (
+        ", ".join(top_topics)
+        if top_topics
+        else _text(locale, "No dominant topic yet", "Chưa có chủ đề nổi bật")
+    )
+
+    title = _text(locale, "Weekly Intelligence Brief", "Tổng hợp trí tuệ tuần")
+    body = _text(
+        locale,
+        (
+            f"You read {articles_read} articles this week. "
+            f"Top topics: {topics_line}. "
+            f"{unseen_count} unseen stories are waiting for your next session."
+        ),
+        (
+            f"Bạn đã đọc {articles_read} bài trong tuần này. "
+            f"Chủ đề nổi bật: {topics_line}. "
+            f"Hiện còn {unseen_count} bài chưa đọc đang chờ bạn."
+        ),
+    )
+
+    metadata = {
+        "kind": "weekly_digest",
+        "articles_read": articles_read,
+        "top_topics": top_topics,
+        "unseen_count": unseen_count,
+    }
+    return {
+        "title": title,
+        "body": body,
+        "action_url": "/feed",
+        "metadata": metadata,
+    }
+
+
+async def run_weekly_intelligence_digest(db: AsyncSession) -> int:
+    """Create weekly in-app intelligence digests and audit deliveries."""
+    now_utc = datetime.now(timezone.utc)
+    week_start = _start_of_utc_week(now_utc)
+
+    users_result = await db.execute(
+        select(User.id, User.locale).where(User.email_verified.is_(True))
+    )
+    users = users_result.all()
+
+    delivered = 0
+    for user_id, user_locale in users:
+        locale = _normalize_locale(user_locale)
+        if await _weekly_digest_already_sent(user_id, week_start, db):
+            continue
+
+        payload = await _build_weekly_digest_payload(user_id, locale, db)
+        if not payload:
+            continue
+
+        notif = Notification(
+            user_id=user_id,
+            type=NotificationType.AI_NEWS_DIGEST.value,
+            title=payload["title"],
+            body=payload["body"],
+            action_url=payload["action_url"],
+            metadata_=json.dumps(payload["metadata"], ensure_ascii=False),
+        )
+        db.add(notif)
+
+        await _record_retention_delivery(
+            user_id=user_id,
+            delivery_type="weekly_digest",
+            payload=payload["metadata"],
+            db=db,
+        )
+        delivered += 1
+
+    if delivered:
+        await db.commit()
+    return delivered
 
 
 async def create_streak_milestone_notification(

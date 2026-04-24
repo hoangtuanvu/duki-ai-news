@@ -817,6 +817,23 @@ export async function getPublicTrendsSummary(language = 'en', limit = 10) {
   return publicApi(`/api/v1/public/trends-summary?language=${encodeURIComponent(language)}&limit=${limit}`)
 }
 
+export interface DigestPreviewCard {
+  id: string
+  title: string
+  source_name?: string
+  summary: string
+  trust_score?: number
+  url: string
+  published_at?: string | null
+  topics: string[]
+}
+
+export async function getDigestPreview(interest: string, purpose: string, limit = 3): Promise<{ cards: DigestPreviewCard[] }> {
+  return api(
+    `/api/v1/articles/digest-preview?interest=${encodeURIComponent(interest)}&purpose=${encodeURIComponent(purpose)}&limit=${limit}`,
+  )
+}
+
 export async function checkEmbed(url: string): Promise<{ allowed: boolean }> {
   try {
     return await publicApi(`/api/v1/public/check-embed?url=${encodeURIComponent(url)}`)

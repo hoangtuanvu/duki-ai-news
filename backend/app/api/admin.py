@@ -5,7 +5,7 @@ from typing import List
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, exists as sa_exists
 from app.database import get_db, AsyncSessionLocal
 from app.api.deps import get_current_user
 from app.models.user import User, PlanTier
@@ -857,20 +857,18 @@ async def admin_email_delivery_diagnostic(
             reasons.append("hour_mismatch")
 
         # Mirrors ingestion_worker.send_daily_digest_task logic: unseen READY articles in 24h.
+        # Uses NOT EXISTS subquery instead of notin_() to avoid unbounded IN-list params.
         cutoff = now_utc - timedelta(hours=24)
-        seen_result = await db.execute(
-            select(UserArticleSeen.article_id).where(UserArticleSeen.user_id == user.id)
+        unseen_subq = select(UserArticleSeen.article_id).where(
+            UserArticleSeen.user_id == user.id,
+            UserArticleSeen.article_id == Article.id,
         )
-        seen_ids = {row[0] for row in seen_result.all()}
-
         unseen_query = select(func.count(Article.id)).where(
             Article.is_deleted == False,
             Article.status == ArticleStatus.READY,
             Article.ingested_at >= cutoff,
+            ~sa_exists(unseen_subq),
         )
-        if seen_ids:
-            unseen_query = unseen_query.where(Article.id.notin_(seen_ids))
-
         unseen_24h = (await db.execute(unseen_query)).scalar_one() or 0
         if unseen_24h == 0:
             reasons.append("no_unseen_articles")

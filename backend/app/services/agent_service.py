@@ -17,9 +17,10 @@ import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional, AsyncIterator
 from collections import Counter
+from uuid import UUID
 
 from openai import AsyncOpenAI
-from sqlalchemy import select, func, desc, or_
+from sqlalchemy import select, func, desc, or_, text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -31,6 +32,41 @@ from app.models.subscription import UserSourceSubscription
 from app.services.ai_service import LANGUAGE_NAMES
 
 logger = logging.getLogger(__name__)
+
+
+async def log_user_relevance_event(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+    article_id: UUID,
+    event_type: str,
+    event_value: float | None = None,
+) -> None:
+    """Persist a relevance interaction signal for downstream ranking jobs."""
+    await db.execute(
+        sa_text(
+            """
+            INSERT INTO user_relevance_events (
+                user_id,
+                article_id,
+                event_type,
+                event_value
+            )
+            VALUES (
+                :user_id,
+                :article_id,
+                :event_type,
+                :event_value
+            )
+            """
+        ),
+        {
+            "user_id": str(user_id),
+            "article_id": str(article_id),
+            "event_type": event_type,
+            "event_value": event_value,
+        },
+    )
 
 
 def _build_ref(a: Article, source_map: dict | None = None) -> dict:

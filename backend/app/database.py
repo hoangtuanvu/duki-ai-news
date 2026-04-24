@@ -16,7 +16,7 @@ engine = create_async_engine(
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,  # Detect stale connections before handing them out
-    pool_recycle=1800,   # Recycle connections every 30 min to avoid timeout kills
+    pool_recycle=1800,  # Recycle connections every 30 min to avoid timeout kills
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -45,6 +45,9 @@ async def init_db():
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
         # Add columns that create_all won't add to existing tables
+        # NOTE: New schema changes should prefer explicit SQL files in
+        # backend/migrations/ to keep production rollout deterministic.
+        # Runtime ALTERs below are legacy compatibility steps.
         alter_statements = [
             "ALTER TABLE sources ADD COLUMN IF NOT EXISTS fetch_interval_minutes INTEGER",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(20) DEFAULT 'local'",
@@ -123,4 +126,6 @@ async def init_db():
             except Exception as exc:
                 # Log at DEBUG — most failures are benign "column already exists"
                 # but surfacing them helps diagnose genuine migration errors.
-                logger.debug("Migration step skipped (%s): %s", type(exc).__name__, stmt)
+                logger.debug(
+                    "Migration step skipped (%s): %s", type(exc).__name__, stmt
+                )

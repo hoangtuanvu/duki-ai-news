@@ -35,15 +35,13 @@ class TestAdminEmailDiagnostics:
         pref_result = MagicMock()
         pref_result.scalar_one_or_none.return_value = pref
 
-        seen_result = MagicMock()
-        seen_result.all.return_value = []
-
+        # NOT EXISTS subquery merged seen_ids + unseen into one query (no separate seen fetch).
         unseen_count_result = MagicMock()
         unseen_count_result.scalar_one.return_value = 0
 
         db = AsyncMock()
         db.execute = AsyncMock(
-            side_effect=[user_result, pref_result, seen_result, unseen_count_result]
+            side_effect=[user_result, pref_result, unseen_count_result]
         )
 
         result = await admin_api.admin_email_delivery_diagnostic(
@@ -80,15 +78,13 @@ class TestAdminEmailDiagnostics:
         pref_result = MagicMock()
         pref_result.scalar_one_or_none.return_value = pref
 
-        seen_result = MagicMock()
-        seen_result.all.return_value = []
-
+        # NOT EXISTS subquery merged seen_ids + unseen into one query (no separate seen fetch).
         unseen_count_result = MagicMock()
-        unseen_count_result.scalar_one.return_value = 3
+        unseen_count_result.scalar_one.return_value = 0
 
         db = AsyncMock()
         db.execute = AsyncMock(
-            side_effect=[user_result, pref_result, seen_result, unseen_count_result]
+            side_effect=[user_result, pref_result, unseen_count_result]
         )
 
         monkeypatch.setattr(admin_api.settings, "GMAIL_REFRESH_TOKEN", "")
@@ -240,5 +236,7 @@ class TestAdminEmailBroadcastSecurity:
         call_args = db.execute.call_args_list
         assert call_args, "DB execute should have been called"
         query_str = str(call_args[0][0][0])
-        assert "email_verified" in query_str.lower() or result["status"] in ("queued", "sent"), \
-            "broadcast_all must filter by email_verified"
+        assert "email_verified" in query_str.lower() or result["status"] in (
+            "queued",
+            "sent",
+        ), "broadcast_all must filter by email_verified"

@@ -18,9 +18,42 @@ error() { echo -e "${RED}[error]${NC} $*"; exit 1; }
 # ── Preflight checks ──────────────────────────────────────────────────────────
 [[ -f "$SCRIPT_DIR/.env" ]] || error ".env not found. Copy .env.example → .env and fill in values."
 source "$SCRIPT_DIR/.env"
-[[ -z "${DOMAIN:-}" ]]           && error "DOMAIN is not set in .env"
-[[ -z "${SECRET_KEY:-}" ]]       && error "SECRET_KEY is not set in .env"
+[[ -z "${DOMAIN:-}" ]]            && error "DOMAIN is not set in .env"
+[[ -z "${SECRET_KEY:-}" ]]        && error "SECRET_KEY is not set in .env"
 [[ -z "${POSTGRES_PASSWORD:-}" ]] && error "POSTGRES_PASSWORD is not set in .env"
+
+# ── Intelligence OS feature env checks (Task 9) ────────────────────────────
+info "Verifying required env for retention and ranking..."
+[[ -z "${RETENTION_WEEKLY_DIGEST_HOUR:-}" ]]   && error "RETENTION_WEEKLY_DIGEST_HOUR is not set in .env (add from .env.example)"
+[[ -z "${PREFERENCE_GRAPH_ENABLED:-}" ]]        && error "PREFERENCE_GRAPH_ENABLED is not set in .env (add from .env.example)"
+if [[ -z "${ANALYTICS_WRITE_KEY:-}" ]]; then
+    warn "ANALYTICS_WRITE_KEY is not set — funnel analytics will be disabled."
+fi
+info "  ✓ RETENTION_WEEKLY_DIGEST_HOUR=${RETENTION_WEEKLY_DIGEST_HOUR}"
+info "  ✓ PREFERENCE_GRAPH_ENABLED=${PREFERENCE_GRAPH_ENABLED}"
+
+# ── Email transport check ──────────────────────────────────────────────────
+# At least one transport must be configured for automated emails to work.
+# Without this, ALL emails (digest, streak, re-engagement, etc.) fail silently.
+info "Verifying email transport configuration..."
+_gmail_ok=false
+_smtp_ok=false
+if [[ -n "${GMAIL_REFRESH_TOKEN:-}" ]] && [[ "${GMAIL_REFRESH_TOKEN}" != "REPLACE_WITH_REFRESH_TOKEN" ]] \
+   && [[ -n "${GOOGLE_CLIENT_ID:-}" ]] && [[ -n "${GOOGLE_CLIENT_SECRET:-}" ]]; then
+    _gmail_ok=true
+fi
+if [[ -n "${SMTP_HOST:-}" ]] && [[ "${SMTP_HOST}" != "smtp.gmail.com" || ( -n "${SMTP_USER:-}" && "${SMTP_USER}" != "REPLACE_WITH_GMAIL_ADDRESS" ) ]]; then
+    _smtp_ok=true
+fi
+if [[ "$_gmail_ok" == "false" ]] && [[ "$_smtp_ok" == "false" ]]; then
+    warn "⚠️  No email transport configured. All automated emails (digest, streak, re-engagement) will fail."
+    warn "   Set GMAIL_REFRESH_TOKEN (+ GOOGLE_CLIENT_ID/SECRET) or SMTP_HOST/USER/PASSWORD."
+    warn "   Verify after deploy: curl -H 'Authorization: Bearer <token>' https://\$DOMAIN/api/admin/email/delivery-diagnostic/<user_id>"
+elif [[ "$_gmail_ok" == "true" ]]; then
+    info "  ✓ Email transport: Gmail API (OAuth2)"
+else
+    info "  ✓ Email transport: SMTP (${SMTP_HOST}:${SMTP_PORT:-587})"
+fi
 
 if [[ -z "${FRONTEND_URL:-}" ]]; then
     warn "FRONTEND_URL is not set. Backend will default to localhost links in emails. Set FRONTEND_URL=https://dukiai-news.com"
@@ -126,8 +159,8 @@ info "Running database migrations..."
 until $COMPOSE exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; do
     sleep 2
 done
-for migration in "$SCRIPT_DIR/../backend/migrations/"*.sql; do
-    [[ -f "$migration" ]] || continue
+mapfile -t MIGRATIONS < <(find "$SCRIPT_DIR/../backend/migrations" -maxdepth 1 -type f -name "*.sql" | sort)
+for migration in "${MIGRATIONS[@]}"; do
     info "  Applying $(basename "$migration")..."
     PGPASSWORD="$POSTGRES_PASSWORD" $COMPOSE exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
         psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$migration" \

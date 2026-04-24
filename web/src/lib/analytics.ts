@@ -15,6 +15,25 @@ function gtag(...args: any[]) {
   }
 }
 
+export const FUNNEL_EVENTS = {
+  LANDING_VIEW: 'landing_view',
+  CTA_DIGEST_PREVIEW_CLICK: 'cta_digest_preview_click',
+  SIGNUP_START: 'signup_start',
+  ONBOARDING_INTENT_SELECTED: 'onboarding_intent_selected',
+  ONBOARDING_PURPOSE_SELECTED: 'onboarding_purpose_selected',
+  FIRST_DIGEST_VIEWED: 'first_digest_viewed',
+  FIRST_THREE_ARTICLES_CLICKED: 'first_three_articles_clicked',
+  FIRST_SAVE: 'first_save',
+  D1_RETURN: 'd1_return',
+  D7_RETURN: 'd7_return',
+} as const
+
+export type FunnelEventName = (typeof FUNNEL_EVENTS)[keyof typeof FUNNEL_EVENTS]
+
+export function trackFunnelEvent(eventName: FunnelEventName, params?: Record<string, unknown>) {
+  gtag('event', eventName, params)
+}
+
 /** Track SPA page navigation */
 export function trackPageView(path: string, title?: string) {
   gtag('event', 'page_view', {

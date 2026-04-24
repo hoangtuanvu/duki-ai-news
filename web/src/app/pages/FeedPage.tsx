@@ -4,13 +4,14 @@ import { useTranslation } from 'react-i18next'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { getUnseenArticles, getUnseenCount, getUnseenTopicCounts, markSeen, bulkMarkSeen, toggleBookmark, searchArticles, getSources, sendPersonalizationFeedback, updatePreferences, getPreferences, getSmartDigest, getPublicArticles, getPublicTopics, getPublicSources, getArticleSummaryStream, getSummaryCache, setSummaryCache, getRelatedArticles, getSuggestedTopics } from '../../lib/api'
-import { trackSearch, trackTopicSelect, trackBookmark, trackSourceAction } from '../../lib/analytics'
+import { FUNNEL_EVENTS, trackBookmark, trackFunnelEvent, trackSearch, trackSourceAction, trackTopicSelect } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
 import LoginPromoBanner from '../components/LoginPromoBanner'
 import MorningBrief from '../components/MorningBrief'
 import HighlightedText from '../components/HighlightedText'
 import GuestTrialModal, { type GuestTrialVariant } from '../components/GuestTrialModal'
+import TrustExplainCard from '../components/TrustExplainCard'
 import {
   Shield, Clock, ChevronRight, RefreshCw,
   EyeOff, Sparkles, AlertTriangle, Rss, CheckCircle2,
@@ -1282,27 +1283,18 @@ export default function FeedPage() {
                       {angleArticle.source_name}
                       {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
                     </p>
-                    {angleArticle.trust_score != null && (
-                      <div className="mt-2">
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1">
-                          {t('feed.sourceTrustScore')}
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-1.5 rounded-full bg-[var(--color-border)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `${Math.round(angleArticle.trust_score * 100)}%`,
-                                backgroundColor: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)',
-                              }}
-                            />
-                          </div>
-                          <span className="text-xs font-bold" style={{ color: angleArticle.trust_score >= 0.8 ? 'var(--color-trust-high)' : angleArticle.trust_score >= 0.5 ? 'var(--color-trust-mid)' : 'var(--color-trust-low)' }}>
-                            {Math.round(angleArticle.trust_score * 100)}%
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                    <div className="mt-2">
+                      <TrustExplainCard
+                        scope="feed"
+                        score={angleArticle.trust_score}
+                        compact
+                        sources={[
+                          angleArticle.source_name || '',
+                          ...(analyzedHistory.find((entry) => entry.id === angleArticle.id)?.related || [])
+                            .map((ra) => ra.source_name || ''),
+                        ]}
+                      />
+                    </div>
                   </div>
 
                   {/* Angle tabs */}
@@ -1431,6 +1423,14 @@ export default function FeedPage() {
                       {angleArticle.source_name}
                       {angleArticle.published_at && <> · {timeAgo(angleArticle.published_at, t)}</>}
                     </p>
+                    <div className="mt-2">
+                      <TrustExplainCard
+                        scope="feed"
+                        score={angleArticle.trust_score}
+                        compact
+                        sources={[angleArticle.source_name || '']}
+                      />
+                    </div>
                   </div>
                   {/* How-to prompt */}
                   <div className="flex flex-col items-center text-center gap-3 py-2">
@@ -1606,6 +1606,14 @@ export default function FeedPage() {
                         <p className="!text-sm font-medium text-[var(--color-text-primary)] line-clamp-2 leading-snug">{angleArticle.title}</p>
                       </div>
                     </div>
+                    <div className="mb-4">
+                      <TrustExplainCard
+                        scope="feed"
+                        score={angleArticle.trust_score}
+                        compact
+                        sources={[angleArticle.source_name || '']}
+                      />
+                    </div>
                     {/* Angle tabs */}
                     <div className="flex gap-1.5 mb-4 overflow-x-auto pb-1">
                       {(['summary', 'context', 'implications', 'counterpoint'] as const).map(angle => (
@@ -1684,7 +1692,21 @@ export default function FeedPage() {
           )}
 
           {/* Login promo banner */}
-          {isAnon && <div className="px-4 pt-3 shrink-0"><LoginPromoBanner /></div>}
+          {isAnon && (
+            <div
+              data-testid="feed-login-promo"
+              className="px-4 pt-3 shrink-0"
+              onClickCapture={(event) => {
+                const target = event.target as HTMLElement | null
+                const loginLink = target?.closest('a[href="/login"]')
+                if (loginLink) {
+                  trackFunnelEvent(FUNNEL_EVENTS.SIGNUP_START, { placement: 'feed_login_promo' })
+                }
+              }}
+            >
+              <LoginPromoBanner />
+            </div>
+          )}
 
           {/* Feed content with padding */}
           <div className="px-4 sm:px-5 py-4 flex-1 min-w-0 max-w-4xl mx-auto w-full">
@@ -2274,21 +2296,34 @@ export default function FeedPage() {
             ) : (
               <>
                 {showAnalyzeTip && (
-                  <div className="mb-4 flex items-start gap-3 rounded-2xl border border-[var(--color-ai-accent)]/25 bg-gradient-to-r from-[var(--color-ai-accent)]/8 to-transparent p-3.5">
-                    <div className="w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0">
-                      <Columns3 className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                  <div className="mb-4 rounded-2xl border border-[var(--color-ai-accent)]/25 bg-gradient-to-r from-[var(--color-ai-accent)]/8 to-transparent p-3.5">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-[var(--color-ai-accent)]/15 flex items-center justify-center shrink-0">
+                        <Columns3 className="w-4 h-4 text-[var(--color-ai-accent)]" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.analyzeTipTitle')}</p>
+                        <p className="text-xs text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">{t('feed.analyzeTipDesc')}</p>
+                      </div>
+                      <button
+                        onClick={dismissAnalyzeTip}
+                        className="shrink-0 p-1 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] transition-colors"
+                        aria-label={t('common.close', { defaultValue: 'Close' })}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-[var(--color-text-primary)]">{t('feed.analyzeTipTitle')}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)] mt-0.5 leading-relaxed">{t('feed.analyzeTipDesc')}</p>
+                    <div className="mt-3 pl-12">
+                      <TrustExplainCard
+                        scope="feed"
+                        compact
+                        score={displayArticles[0]?.trust_score ?? null}
+                        sources={[
+                          displayArticles[0]?.source_name || 'Source 1',
+                          displayArticles[1]?.source_name || 'Source 2',
+                        ]}
+                      />
                     </div>
-                    <button
-                      onClick={dismissAnalyzeTip}
-                      className="shrink-0 p-1 rounded-lg hover:bg-[var(--color-surface-card)] text-[var(--color-text-tertiary)] transition-colors"
-                      aria-label={t('common.close', { defaultValue: 'Close' })}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
                   </div>
                 )}
                 <div className={

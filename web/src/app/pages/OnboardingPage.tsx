@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { completeOnboarding, createSource } from '../../lib/api'
+import { api, completeOnboarding, createSource } from '../../lib/api'
+import { FUNNEL_EVENTS, trackFunnelEvent } from '../../lib/analytics'
 import { useAuthStore } from '../../store/authStore'
 import { useTranslation } from 'react-i18next'
+import OnboardingIntentStep from '../components/OnboardingIntentStep'
+import OnboardingPurposeStep, { OnboardingPurpose } from '../components/OnboardingPurposeStep'
+import DigestPreviewPanel from '../components/DigestPreviewPanel'
 import {
   Newspaper, ArrowRight, Sparkles, Check, X,
   Eye, Shield, BookMarked, Zap, MessageSquare, Plus, Globe,
@@ -58,10 +62,19 @@ export default function OnboardingPage() {
   const [addedSources, setAddedSources] = useState<Set<string>>(new Set())
   const [sourceError, setSourceError] = useState<string | null>(null)
   const [completing, setCompleting] = useState(false)
+  const [intentStep, setIntentStep] = useState<'interest' | 'purpose'>('interest')
+  const [onboardingPurpose, setOnboardingPurpose] = useState<OnboardingPurpose>('daily_work')
+  const [timeBudgetMinutes, setTimeBudgetMinutes] = useState<number>(5)
+  const [intentSaving, setIntentSaving] = useState(false)
+  const [intentError, setIntentError] = useState<string | null>(null)
   const [activeAngle, setActiveAngle] = useState<'summary' | 'context' | 'implications' | 'debate'>('summary')
   const setUser = useAuthStore((s) => s.setUser)
   const user = useAuthStore((s) => s.user)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    trackFunnelEvent(FUNNEL_EVENTS.SIGNUP_START, { placement: 'onboarding_page_view' })
+  }, [])
 
   const toggleTopic = (topic: string) => {
     setSelected((prev) => {
@@ -110,6 +123,33 @@ export default function OnboardingPage() {
       setUser({ ...user!, onboarding_completed: true })
     }
     navigate('/feeds', { state: { initialTopics } })
+  }
+
+  const handleSaveIntentAndContinue = async () => {
+    setIntentError(null)
+    setIntentSaving(true)
+    try {
+      await api('/api/v1/personalization/onboarding-intent', {
+        method: 'POST',
+        body: JSON.stringify({
+          interests: Array.from(selected),
+          purpose: onboardingPurpose,
+          time_budget_minutes: timeBudgetMinutes,
+        }),
+      })
+      trackFunnelEvent(FUNNEL_EVENTS.ONBOARDING_INTENT_SELECTED, {
+        count: selected.size,
+      })
+      trackFunnelEvent(FUNNEL_EVENTS.ONBOARDING_PURPOSE_SELECTED, {
+        purpose: onboardingPurpose,
+        time_budget_minutes: timeBudgetMinutes,
+      })
+      setStep(3)
+    } catch (err: any) {
+      setIntentError(err?.message ?? t('common.error'))
+    } finally {
+      setIntentSaving(false)
+    }
   }
 
   const remainingTopics = ALL_TOPICS.filter((topic) => !selected.has(topic))
@@ -195,7 +235,10 @@ export default function OnboardingPage() {
             </div>
 
             <button
-              onClick={() => setStep(2)}
+              onClick={() => {
+                trackFunnelEvent(FUNNEL_EVENTS.SIGNUP_START, { placement: 'onboarding_welcome_cta' })
+                setStep(2)
+              }}
               className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 transition-colors shadow-sm"
             >
               {t('onboarding.welcome.cta')} <ArrowRight className="w-4 h-4" />
@@ -214,49 +257,61 @@ export default function OnboardingPage() {
                 {t('onboarding.stepLabel', { current: 1, total: 5 })}
               </p>
               <h1 className="text-2xl font-bold text-[var(--color-text-primary)] mb-2">
-                {t('onboarding.step1Title')}
+                {intentStep === 'interest' ? t('onboarding.step1Title') : t('onboarding.purpose.title')}
               </h1>
               <p className="text-sm text-[var(--color-text-tertiary)]">
-                {t('onboarding.step1Subtitle')}
+                {intentStep === 'interest' ? t('onboarding.step1Subtitle') : t('onboarding.purpose.subtitle')}
               </p>
-              {selected.size > 0 && (
-                <p className="text-xs font-medium text-[var(--color-ai-accent)] mt-2">
-                  ✓ {t('onboarding.topicsSelected', { count: selected.size })}
-                </p>
-              )}
             </div>
 
-            <div className="flex flex-wrap justify-center gap-2 mb-8">
-              {ALL_TOPICS.map((topic) => {
-                const isSelected = selected.has(topic)
-                return (
-                  <button
-                    key={topic}
-                    onClick={() => toggleTopic(topic)}
-                    title={isSelected ? t('onboarding.clickToRemove') : t('onboarding.clickToAdd')}
-                    className={`px-3.5 py-2 text-sm font-medium rounded-full border transition-all duration-150 flex items-center gap-1.5 ${isSelected
-                      ? 'bg-[var(--color-ai-accent)] text-white border-[var(--color-ai-accent)] shadow-sm hover:bg-[var(--color-ai-accent)]/80 hover:border-[var(--color-ai-accent)]/80'
-                      : 'bg-[var(--color-surface-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-ai-accent)] hover:text-[var(--color-ai-accent)]'
-                      }`}
-                  >
-                    <span className="text-base leading-none">{TOPIC_EMOJIS[topic]}</span>
-                    <span>{t(`topic.${topic}`, topic)}</span>
-                    {isSelected && <X className="w-3 h-3 flex-shrink-0 opacity-80" />}
-                  </button>
-                )
-              })}
-            </div>
+            {intentStep === 'interest' ? (
+              <OnboardingIntentStep
+                topics={ALL_TOPICS}
+                selected={selected}
+                topicEmojis={TOPIC_EMOJIS}
+                onToggle={toggleTopic}
+              />
+            ) : (
+              <>
+                <OnboardingPurposeStep
+                  purpose={onboardingPurpose}
+                  onPurposeChange={setOnboardingPurpose}
+                  timeBudgetMinutes={timeBudgetMinutes}
+                  onTimeBudgetChange={setTimeBudgetMinutes}
+                />
+                <DigestPreviewPanel
+                  interests={Array.from(selected)}
+                  purpose={onboardingPurpose}
+                />
+              </>
+            )}
+
+            {intentError && (
+              <p className="text-xs text-red-400 mb-4 text-center">{intentError}</p>
+            )}
 
             <div className="flex justify-between items-center">
               <button
-                onClick={() => setStep(1)}
+                onClick={() => {
+                  if (intentStep === 'purpose') {
+                    setIntentStep('interest')
+                    return
+                  }
+                  setStep(1)
+                }}
                 className="text-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
               >
                 {t('onboarding.back')}
               </button>
               <button
-                onClick={() => setStep(3)}
-                disabled={selected.size < 1}
+                onClick={() => {
+                  if (intentStep === 'interest') {
+                    setIntentStep('purpose')
+                    return
+                  }
+                  void handleSaveIntentAndContinue()
+                }}
+                disabled={selected.size < 1 || intentSaving}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-medium rounded-xl bg-[var(--color-ai-accent)] text-white hover:bg-[var(--color-ai-accent)]/90 disabled:opacity-40 transition-colors"
               >
                 {t('onboarding.next')} <ArrowRight className="w-4 h-4" />

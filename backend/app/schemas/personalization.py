@@ -78,3 +78,22 @@ class SuggestedSourceItem(BaseModel):
 class SuggestedSourcesResponse(BaseModel):
     suggestions: list[SuggestedSourceItem]
     based_on_topics: list[str]
+
+
+class OnboardingIntentRequest(BaseModel):
+    interests: list[str] = Field(default_factory=list, max_length=20)
+    purpose: Literal[
+        "daily_work",
+        "investing",
+        "research",
+        "learning",
+        "startup_ideas",
+    ]
+    time_budget_minutes: int = Field(..., ge=3, le=30)
+
+
+class OnboardingIntentResponse(BaseModel):
+    saved: bool
+    interests: list[str]
+    purpose: str
+    time_budget_minutes: int

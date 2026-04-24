@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { FUNNEL_EVENTS, trackFunnelEvent } from '../../lib/analytics'
 import {
   Eye, Sparkles, Shield, PenTool, Globe,
   MessageCircle, Newspaper, ArrowRight, TrendingUp, Bot, Tag, Zap, BarChart3, CheckCircle2,
@@ -26,6 +27,14 @@ export default function LandingPage() {
   const { t, i18n } = useTranslation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
+  const handleDigestPreviewClick = (placement: string) => {
+    trackFunnelEvent(FUNNEL_EVENTS.CTA_DIGEST_PREVIEW_CLICK, { placement })
+  }
+
+  const handleSignupStart = (placement: string) => {
+    trackFunnelEvent(FUNNEL_EVENTS.SIGNUP_START, { placement })
+  }
+
   // Scroll-reveal via IntersectionObserver
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>('[data-lp-reveal]')
@@ -41,6 +50,10 @@ export default function LandingPage() {
     )
     els.forEach((el) => io.observe(el))
     return () => io.disconnect()
+  }, [])
+
+  useEffect(() => {
+    trackFunnelEvent(FUNNEL_EVENTS.LANDING_VIEW)
   }, [])
 
   return (
@@ -63,10 +76,24 @@ export default function LandingPage() {
               <a href="#how" onClick={() => setMobileMenuOpen(false)}>{t('landing.navHow')}</a>
               <a href="#extension" onClick={() => setMobileMenuOpen(false)}>{t('landing.navExtension')}</a>
               <a href="#newsforge" onClick={() => setMobileMenuOpen(false)}>{t('landing.navNewsforge')}</a>
-              <Link to="/login" className="lp-nav-mobile-signin" onClick={() => setMobileMenuOpen(false)}>
+              <Link
+                to="/login"
+                className="lp-nav-mobile-signin"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  handleSignupStart('mobile_nav_signin')
+                }}
+              >
                 {t('nav.signin')}
               </Link>
-              <Link to="/feeds" className="lp-nav-mobile-cta" onClick={() => setMobileMenuOpen(false)}>
+              <Link
+                to="/feeds"
+                className="lp-nav-mobile-cta"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  handleDigestPreviewClick('mobile_nav_get_started')
+                }}
+              >
                 {t('landing.getStarted')}
               </Link>
             </div>
@@ -80,10 +107,18 @@ export default function LandingPage() {
                 <Globe className="w-4 h-4" />
                 <span>{i18n.language === 'vi' ? 'EN' : 'VI'}</span>
               </button>
-              <Link to="/login" className="lp-btn lp-btn-outline lp-nav-cta lp-nav-signin">
+              <Link
+                to="/login"
+                className="lp-btn lp-btn-outline lp-nav-cta lp-nav-signin"
+                onClick={() => handleSignupStart('nav_signin')}
+              >
                 {t('nav.signin')}
               </Link>
-              <Link to="/feeds" className="lp-btn lp-btn-primary lp-nav-cta">
+              <Link
+                to="/feeds"
+                className="lp-btn lp-btn-primary lp-nav-cta"
+                onClick={() => handleDigestPreviewClick('nav_get_started')}
+              >
                 {t('landing.getStarted')}
               </Link>
               <button
@@ -112,15 +147,19 @@ export default function LandingPage() {
                 <span>{t('landing.heroBadge')}</span>
               </div>
               <h1 className="lp-hero-h1">
-                {t('landing.heroTitle1')}<br />
-                <span className="lp-gradient-text">{t('landing.heroTitle2')}</span><br />
-                {t('landing.heroTitle3')}
+                {t('landing.heroOutcomeTitle1', { defaultValue: t('landing.heroTitle1') })}<br />
+                <span className="lp-gradient-text">{t('landing.heroOutcomeTitle2', { defaultValue: t('landing.heroTitle2') })}</span><br />
+                {t('landing.heroOutcomeTitle3', { defaultValue: t('landing.heroTitle3') })}
               </h1>
               <p className="lp-hero-sub">
-                {t('landing.heroSub')}
+                {t('landing.heroOutcomeSub', { defaultValue: t('landing.heroSub') })}
               </p>
               <div className="lp-hero-actions">
-                <Link to="/feeds" className="lp-btn lp-btn-primary lp-btn-lg">
+                <Link
+                  to="/feeds"
+                  className="lp-btn lp-btn-primary lp-btn-lg"
+                  onClick={() => handleDigestPreviewClick('hero_get_started')}
+                >
                   {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
                 </Link>
                 <a href="#features" className="lp-btn lp-btn-outline lp-btn-lg">{t('landing.seeFeatures')}</a>
@@ -131,7 +170,7 @@ export default function LandingPage() {
                 <span>{t('landing.heroNote2')}</span>
               </div>
               <p className="lp-hero-member">
-                {t('login.hasAccount')} <Link to="/login">→</Link>
+                {t('login.hasAccount')} <Link to="/login" onClick={() => handleSignupStart('hero_has_account')}>→</Link>
               </p>
             </div>
 
@@ -342,15 +381,23 @@ export default function LandingPage() {
             <div className="lp-section-label" style={{ color: 'rgba(255,255,255,.7)', justifyContent: 'center' }}>
               {t('landing.ctaLabel')}
             </div>
-            <h2 className="lp-cta-title">{t('landing.ctaTitle1')}<br />{t('landing.ctaTitle2')}</h2>
+            <h2 className="lp-cta-title">{t('landing.ctaOutcomeTitle1', { defaultValue: t('landing.ctaTitle1') })}<br />{t('landing.ctaOutcomeTitle2', { defaultValue: t('landing.ctaTitle2') })}</h2>
             <p className="lp-cta-sub">
-              {t('landing.ctaSub')}
+              {t('landing.ctaOutcomeSub', { defaultValue: t('landing.ctaSub') })}
             </p>
             <div className="lp-cta-buttons">
-              <Link to="/feeds" className="lp-btn lp-btn-white lp-btn-lg">
+              <Link
+                to="/feeds"
+                className="lp-btn lp-btn-white lp-btn-lg"
+                onClick={() => handleDigestPreviewClick('bottom_cta_get_started')}
+              >
                 {t('landing.getStarted')} <ArrowRight className="w-4 h-4" style={{ display: 'inline', marginLeft: 4 }} />
               </Link>
-              <Link to="/login" className="lp-btn lp-btn-outline-white lp-btn-lg">
+              <Link
+                to="/login"
+                className="lp-btn lp-btn-outline-white lp-btn-lg"
+                onClick={() => handleSignupStart('bottom_cta_signin')}
+              >
                 {t('nav.signin')}
               </Link>
             </div>

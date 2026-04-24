@@ -102,6 +102,17 @@ class Settings(BaseSettings):
     # Auto-fetch interval (minutes)
     AUTO_FETCH_INTERVAL_MINUTES: int = 30
 
+    # Retention loop schedule (UTC)
+    RETENTION_WEEKLY_DIGEST_HOUR: int = 11
+    RETENTION_WEEKLY_DIGEST_MINUTE: int = 0
+    RETENTION_WEEKLY_DIGEST_DAY: str = "1"  # Monday
+
+    # Preference Graph feature flag (set false to disable ranking signals)
+    PREFERENCE_GRAPH_ENABLED: bool = True
+
+    # Analytics write key (Segment / PostHog — optional; frontend uses this via env)
+    ANALYTICS_WRITE_KEY: str = ""
+
     # Admin setup key — set this env var to promote a user to admin via the API.
     # Defaults to a random key on startup, so set it explicitly in .env for predictability.
     ADMIN_SETUP_KEY: str = "change-me-admin-setup-key"

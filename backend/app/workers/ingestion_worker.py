@@ -73,10 +73,35 @@ celery_app.conf.update(
 )
 
 
+def _email_transport_ready(task_name: str) -> bool:
+    """Return True if an email transport is configured; log a clear error if not.
+
+    Call this at the top of every email-sending async function so misconfiguration
+    is immediately visible in worker logs rather than swallowed per-user.
+    """
+    from app.services.email_service import get_email_transport_diagnostic
+
+    diag = get_email_transport_diagnostic()
+    if not diag["transport_configured"]:
+        logger.error(
+            "[%s] No email transport configured (active_transport=%r). "
+            "Emails cannot be sent. "
+            "Set GMAIL_REFRESH_TOKEN (+ GOOGLE_CLIENT_ID/SECRET) or SMTP_HOST in the environment.",
+            task_name,
+            diag["active_transport"],
+        )
+        return False
+    logger.debug("[%s] Email transport active: %s", task_name, diag["active_transport"])
+    return True
+
+
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=60)
 def ingest_source_task(self, source_id: str, latest_only: bool = True):
     """Fetch + dedup + store new articles for one source."""
-    _run_async(_ingest_source(source_id, latest_only=latest_only))
+    try:
+        _run_async(_ingest_source(source_id, latest_only=latest_only))
+    except Exception as exc:
+        raise self.retry(exc=exc)
 
 
 async def _ingest_source(source_id: str, *, latest_only: bool = True):
@@ -146,9 +171,11 @@ async def _ingest_all():
 
     now = datetime.now(timezone.utc)
     for source in sources:
-        is_backed_off, _age_hours, _min_wait_hours = ingestion_service.source_is_in_backoff(
-            source,
-            now=now,
+        is_backed_off, _age_hours, _min_wait_hours = (
+            ingestion_service.source_is_in_backoff(
+                source,
+                now=now,
+            )
         )
         if is_backed_off:
             continue
@@ -172,6 +199,9 @@ async def _send_daily_digest():
         create_daily_digest,
         get_daily_digest_articles_for_user,
     )
+
+    if not _email_transport_ready("send_daily_digest"):
+        return
 
     now_utc = datetime.now(timezone.utc)
 
@@ -231,18 +261,25 @@ async def _send_daily_digest():
 
                 # Commit in-app notification BEFORE sending email so the
                 # duplicate-check prevents re-sending if the email then fails.
+                # If the notification already exists for today (dedup), skip
+                # this user entirely to avoid duplicate emails.
                 try:
                     created = await create_daily_digest(user.id, db)
-                    if created:
-                        await db.commit()
-                        logger.info(
-                            "Created in-app digest notification for %s", user.email
+                    if not created:
+                        logger.debug(
+                            "Digest already sent today for %s — skipping", user.email
                         )
+                        continue
+                    await db.commit()
+                    logger.info("Created in-app digest notification for %s", user.email)
                 except Exception as notif_err:
                     await db.rollback()
                     logger.warning(
-                        "In-app digest notification failed for %s: %s", user.email, notif_err
+                        "In-app digest notification failed for %s: %s",
+                        user.email,
+                        notif_err,
                     )
+                    continue
 
                 await send_news_digest_email(
                     user.email,
@@ -274,6 +311,9 @@ async def _check_streak_milestones():
         create_streak_milestone_notification,
         _STREAK_MILESTONE_DAYS,
     )
+
+    if not _email_transport_ready("check_streak_milestones"):
+        return
 
     async with AsyncSessionLocal() as db:
         streaks = (await db.execute(select(ReadingStreak))).scalars().all()
@@ -332,10 +372,31 @@ def send_weekly_report_task():
     _run_async(_send_weekly_report())
 
 
+@celery_app.task
+def send_weekly_intelligence_digest_task():
+    """Create weekly in-app intelligence digests for eligible users."""
+    _run_async(_send_weekly_intelligence_digest())
+
+
+async def _send_weekly_intelligence_digest():
+    from app.database import AsyncSessionLocal
+    from app.services.notification_service import run_weekly_intelligence_digest
+
+    # Weekly intelligence digest is in-app only (no email transport needed).
+    # No transport pre-check required here.
+    async with AsyncSessionLocal() as db:
+        try:
+            delivered = await run_weekly_intelligence_digest(db)
+            logger.info("Weekly intelligence digest delivered to %d users", delivered)
+        except Exception as exc:
+            await db.rollback()
+            logger.error("Weekly intelligence digest task failed: %s", exc)
+
+
 async def _send_weekly_report():
     from datetime import datetime, timedelta, timezone
     from collections import Counter
-    from sqlalchemy import select, func
+    from sqlalchemy import select, func, exists as sa_exists
     from app.database import AsyncSessionLocal
     from app.models.user import User
     from app.models.user_preference import UserPreference
@@ -343,6 +404,9 @@ async def _send_weekly_report():
     from app.models.seen import UserArticleSeen
     from app.models.article import Article, ArticleStatus
     from app.services.email_service import send_weekly_reading_report_email
+
+    if not _email_transport_ready("send_weekly_report"):
+        return
 
     now_utc = datetime.now(timezone.utc)
     week_ago = now_utc - timedelta(days=7)
@@ -395,18 +459,16 @@ async def _send_weekly_report():
                 streak = streak_result.scalar_one_or_none()
                 current_streak = streak.current_streak if streak else 0
 
-                # Unseen count
-                seen_all_result = await db.execute(
-                    select(UserArticleSeen.article_id).where(
-                        UserArticleSeen.user_id == user.id
-                    )
+                # Unseen count via NOT EXISTS (avoids unbounded notin_ params)
+                unseen_subq = select(UserArticleSeen.article_id).where(
+                    UserArticleSeen.user_id == user.id,
+                    UserArticleSeen.article_id == Article.id,
                 )
-                seen_all_ids = {row[0] for row in seen_all_result.all()}
                 unseen_result = await db.execute(
                     select(func.count(Article.id)).where(
                         Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
-                        Article.id.notin_(seen_all_ids),
+                        ~sa_exists(unseen_subq),
                     )
                 )
                 unseen_count = unseen_result.scalar_one() or 0
@@ -434,12 +496,16 @@ def send_reengagement_emails_task():
 
 async def _send_reengagement_emails():
     from datetime import datetime, timedelta, timezone
-    from sqlalchemy import select, desc, func
+    from sqlalchemy import select, desc, func, exists as sa_exists
     from app.database import AsyncSessionLocal
     from app.models.user import User
     from app.models.seen import UserArticleSeen
     from app.models.article import Article, ArticleStatus
     from app.services.email_service import send_reengagement_email
+    from app.services.notification_service import create_re_engagement_notification
+
+    if not _email_transport_ready("send_reengagement_emails"):
+        return
 
     now_utc = datetime.now(timezone.utc)
     two_days_ago = now_utc - timedelta(days=2)
@@ -472,18 +538,16 @@ async def _send_reengagement_emails():
 
                 days_away = (now_utc - last_seen_at).days
 
-                # Count unseen articles
-                seen_all_result = await db.execute(
-                    select(UserArticleSeen.article_id).where(
-                        UserArticleSeen.user_id == user.id
-                    )
+                # Count unseen articles via NOT EXISTS (avoids unbounded notin_ params)
+                unseen_subq = select(UserArticleSeen.article_id).where(
+                    UserArticleSeen.user_id == user.id,
+                    UserArticleSeen.article_id == Article.id,
                 )
-                seen_ids = {row[0] for row in seen_all_result.all()}
                 unseen_result = await db.execute(
                     select(func.count(Article.id)).where(
                         Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
-                        Article.id.notin_(seen_ids),
+                        ~sa_exists(unseen_subq),
                     )
                 )
                 unseen_count = unseen_result.scalar_one() or 0
@@ -491,13 +555,24 @@ async def _send_reengagement_emails():
                 if unseen_count < 5:
                     continue  # Not enough content to re-engage with
 
-                # Top recent titles
+                # Dedup: create_re_engagement_notification enforces max once per 7 days.
+                # Only send email if the in-app notification was created (not a duplicate).
+                notif_created = await create_re_engagement_notification(user.id, db)
+                if not notif_created:
+                    logger.debug(
+                        "Re-engagement notification already sent recently for %s — skipping",
+                        user.email,
+                    )
+                    continue
+                await db.commit()
+
+                # Top recent titles via NOT EXISTS
                 top_result = await db.execute(
                     select(Article.title)
                     .where(
                         Article.is_deleted.is_(False),
                         Article.status == ArticleStatus.READY,
-                        Article.id.notin_(seen_ids),
+                        ~sa_exists(unseen_subq),
                     )
                     .order_by(desc(Article.trust_score))
                     .limit(3)
@@ -567,6 +642,14 @@ celery_app.conf.beat_schedule = {
     "send-weekly-report": {
         "task": "app.workers.ingestion_worker.send_weekly_report_task",
         "schedule": celery.schedules.crontab(hour=9, minute=0, day_of_week=0),
+    },
+    "send-weekly-intelligence-digest": {
+        "task": "app.workers.ingestion_worker.send_weekly_intelligence_digest_task",
+        "schedule": celery.schedules.crontab(
+            hour=settings.RETENTION_WEEKLY_DIGEST_HOUR,
+            minute=settings.RETENTION_WEEKLY_DIGEST_MINUTE,
+            day_of_week=settings.RETENTION_WEEKLY_DIGEST_DAY,
+        ),
     },
     # Re-engagement emails — daily at 10am UTC
     "send-reengagement-emails": {

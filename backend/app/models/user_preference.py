@@ -37,6 +37,13 @@ class UserPreference(Base):
     prefer_streaming = Column(Boolean, default=True)
     preferred_summary_language = Column(String, nullable=True, default=None)
 
+    # Preference Graph v1 (2026-04)
+    objective = Column(String(64), nullable=True)
+    preferred_depth = Column(String(32), nullable=True)
+    trust_sensitivity = Column(Float, nullable=False, default=0.5)
+    reading_time_budget = Column(Integer, nullable=False, default=5)
+    preferred_topics_v2 = Column(JSONB, nullable=False, default=list)
+
     # Reading preferences (synced from client)
     font_size = Column(String, default="medium")  # small | medium | large
     content_density = Column(

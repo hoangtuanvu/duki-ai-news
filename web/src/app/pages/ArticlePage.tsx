@@ -6,6 +6,7 @@ import Markdown from 'react-markdown'
 import { useTranslation } from 'react-i18next'
 import { useAuthStore } from '../../store/authStore'
 import { useLocalPrefsStore } from '../../store/localPrefsStore'
+import TrustExplainCard from '../components/TrustExplainCard'
 import {
   ArrowLeft, Shield, Clock, Eye, Anchor as AnchorIcon,
   Sparkles, AlertTriangle, ChevronDown, ChevronUp, BookOpen,
@@ -564,9 +565,19 @@ export default function ArticlePage() {
         </h1>
 
         {article.trust_score != null && (
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.sourceTrust')}</span>
-            <TrustGauge score={article.trust_score} />
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-[var(--color-text-tertiary)]">{t('article.sourceTrust')}</span>
+              <TrustGauge score={article.trust_score} />
+            </div>
+            <TrustExplainCard
+              scope="article"
+              score={article.trust_score}
+              sources={[
+                article.source_name || '',
+                ...relatedArticles.map((item) => item?.source_name || ''),
+              ]}
+            />
           </div>
         )}
       </div>
